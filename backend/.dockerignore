@@ -6,3 +6,6 @@ secrets/
 .env
 README.md
 install.sh
+.venv/
+config.yml
+logs/

@@ -1,0 +1,92 @@
+# MatrixChatBridge 机器人后台配置（复制为 config.yml 后修改）
+# 相对路径均以本文件所在目录为基准。
+
+matrix:
+  # Matrix 服务器（homeserver）地址，必须是 https://
+  homeserver: "https://matrix.example.org"
+  # 机器人账号的完整 ID
+  user_id: "@chatbot:matrix.example.org"
+  # 机器人密码。二选一：直接填写，或填写 password_file 指向只含密码的文件。
+  # 首次登录成功后会保存会话，之后可以清空此项。
+  password: ""
+  password_file: ""
+  # 主房间的内部 ID（! 开头，Element：房间设置 → 高级）。
+  # Matrix 消息只从这个房间转发进游戏，#list 等命令也在这里使用。
+  room_id: "!replace-with-internal-room-id:matrix.example.org"
+  # 与插件 bridge.relay-group 相同的服务器才会转发到 Matrix
+  relay_group: "main"
+  # 使用 #server 等管理命令需要的房间权限等级
+  admin_power_level: 50
+  # Matrix → 游戏单条消息最大长度
+  max_message_length: 256
+  # 按事件类型分发到不同房间；留空表示使用 room_id。
+  # 机器人会在启动时自动加入这些房间（需要先邀请它）。
+  # 各 MC 服的插件 config.yml 中 rooms 段可再覆盖本服的设置。
+  rooms:
+    chat: ""            # 玩家聊天
+    join_quit: ""       # 上线 / 下线
+    death: ""           # 死亡公告
+    advancement: ""     # 进度公告
+    server_status: ""   # 开服报告、关服通知、连接异常 / 恢复
+
+websocket:
+  # 插件连接的监听地址。插件与后台在同一台机器时保持 127.0.0.1；
+  # 需要让其他机器连接时改为 0.0.0.0，并务必在前面加 TLS 反向代理（wss://）。
+  host: "127.0.0.1"
+  port: 8766
+
+storage:
+  database: "data/bridge.db"
+
+binding:
+  # scoped：按服务器绑定（离线服）；online_uuid：正版 UUID 全服通用
+  mode: "scoped"
+  token_ttl_seconds: 600
+  unbound_reminder_cooldown_seconds: 300
+
+formatting:
+  # 双向富文本：游戏颜色/加粗等 → Matrix HTML；Matrix 加粗/颜色等 → 游戏格式
+  enabled: true
+
+health:
+  # 插件与后台断开后的连接异常通知
+  enabled: true
+  # 断开持续多少秒才发通知（超时时间）
+  grace_seconds: 60
+  # 同一服务器两条状态通知的最小间隔（秒）
+  min_notice_interval_seconds: 60
+  # 每天的豁免时段（如路由器定时重启）。时段内的断线不通知；
+  # 若时段结束后仍未恢复，再发送异常通知。支持跨零点，如 "23:50-00:20"。
+  quiet_windows: []
+  #  - "04:00-04:15"
+  # 豁免时段使用的时区：local 表示本机时区，也可填 Asia/Shanghai 等
+  timezone: "local"
+
+notifications:
+  server_start: true    # 开服报告（服务端版本、插件状态、有无更新）
+  server_stop: true     # 关服通知
+
+update_check:
+  enabled: true
+  repository: "JiangQiYan713/serverchatbot-seallomver"
+  include_prereleases: true
+  interval_hours: 6
+
+avatar:
+  enabled: true
+  # text：所有客户端干净显示；emote：支持自定义表情的客户端显示头像
+  display_mode: "text"
+  directory: "data/avatars"
+  lookup_timeout_seconds: 8
+
+reconnect_guard:
+  # 玩家掉线重连刷屏保护
+  enabled: true
+  window_seconds: 600
+  min_session_seconds: 60
+  max_session_seconds: 180
+  threshold: 2
+  quiet_seconds: 900
+  rapid_window_seconds: 60
+  rapid_max_session_seconds: 30
+  rapid_threshold: 3

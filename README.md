@@ -2,166 +2,353 @@
 
 简体中文 | [English](README.en.md)
 
-## 文档
+把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-- [管理员操作手册 0.4.9](docs/管理员操作手册-0.4.9.md)
-- [跨 VPS 与多服务端部署指南](docs/跨VPS与多服务端部署指南.md)
-- [多平台与多版本适配规划](docs/多平台与多版本适配规划.md)
-- [WebSocket 协议 v2](docs/protocol.zh-CN.md)
+> 当前版本 **0.5.0-alpha.2**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
 
-管理与运维请参阅 [管理员操作手册 0.4.9](docs/管理员操作手册-0.4.9.md)。
-跨机器部署及一机多服请参阅
-[跨 VPS 与多服务端部署指南](docs/跨VPS与多服务端部署指南.md)。
-多 Minecraft 服务端接入以及 Paper、Fabric、Forge/NeoForge 的演进路线参阅
-[多平台与多版本适配规划](docs/多平台与多版本适配规划.md)。
+---
 
-项目名词统一为：Minecraft 插件是“插件端（前端）”，Docker 中的 Python
-桥接机器人是“机器人后端（后端）”；Matrix Homeserver 和机器人账号分别指
-外部 Matrix 服务与其账号，不与机器人后端混称。
+## 目录
 
-面向 Minecraft 1.21 Leaf/Paper 的服务器插件。它把玩家加入、退出、聊天、死亡和进度（成就）事件发送给 Matrix 机器人后台，也把后台收到的 Matrix 房间消息广播到游戏内。
+- [它由哪几部分组成](#它由哪几部分组成)
+- [功能一览](#功能一览)
+- [快速开始](#快速开始)
+- [配置说明](#配置说明)
+- [命令大全](#命令大全)
+- [从源码构建](#从源码构建)
+- [安全与可靠性](#安全与可靠性)
+- [更多文档](#更多文档)
 
-Leaf 与 Paper 插件 API 兼容，因此项目直接依赖 Paper API，不使用 NMS 或 Leaf 内部类。编译目标为 Java 21，适合 Minecraft 1.21.x 服务器。
+---
 
-## 通信架构
+## 它由哪几部分组成
 
 ```text
-Minecraft / Leaf
-      │ Bukkit/Paper events
-      ▼
-MatrixChatBridge ── WebSocket + JSON ──► Matrix bot backend ──► Matrix room
-      ▲                 │     │
-      └─ matrix_message ┘     └─ relay_message ─► 同组的其他服务器
+ Minecraft 服务器                  机器人后端                         Matrix
+┌─────────────────────┐  WebSocket  ┌─────────────────────────┐  机器人账号  ┌──────────┐
+│ MatrixChatBridge    │ ──────────► │ Python 程序              │ ───────────► │ 聊天房间 │
+│ 插件（前端 .jar）    │ ◄────────── │ 登录 Matrix、转发、存数据 │ ◄─────────── │          │
+└─────────────────────┘             └─────────────────────────┘              └──────────┘
+        ▲                                       │
+        └──────── 同组其他服务器的聊天 ◄──────────┘
 ```
 
-插件是 **WebSocket 客户端**，机器人后台是 **WebSocket 服务端**。同机部署可只监听 `127.0.0.1:8766`；跨机器必须通过 TLS 反向代理使用 `wss://`。WebSocket 提供全双工长连接，不需要插件开放额外端口。
+| 部分 | 是什么 | 你需要做的 |
+|---|---|---|
+| **插件（前端）** | 装在 MC 服务器 `plugins/` 里的 jar | 填写后端地址和 token |
+| **机器人后端** | 一个 Python 程序，用机器人账号登录 Matrix | 填写 Matrix 地址、机器人账号、房间 |
+| **Matrix 机器人账号** | 你在 Matrix 上注册的普通账号 | 注册并邀请进房间 |
 
-可信局域网可使用内网 `ws://` 地址；跨公网或不可信网络必须通过 TLS 反向代理使用 `wss://`。
+插件**不保存任何 Matrix 账号信息**，只通过 WebSocket 连接后端；Matrix 登录完全由后端负责。一个后端可以同时服务多台 MC 服务器。
 
-消息协议使用 JSON，0.4.9 对应 `v: 2`。事件有全局 UUID，双方通过 `ack` 确认；掉线期间插件最多在内存中保存 `max-pending-events` 条未确认事件，重连后重发。完整协议见 [中文版](docs/protocol.zh-CN.md) / [English](docs/protocol.md)。
+---
 
-## 已实现
+## 功能一览
 
-- 玩家加入和退出
-- 玩家聊天（已取消的聊天和 `/` 开头的消息不转发；命令事件本身未注册监听）
-- 玩家死亡
-- 会在游戏聊天中公告的进度/成就；配方解锁和隐藏进度不会产生噪声
-- Matrix 房间纯文本消息广播到游戏
-- Matrix `!list` 或 `#list` 查询各 Minecraft 服务器的在线人数和玩家列表
-- Matrix `#online` 或 `#在线榜` 查询各已登记服务器并生成 PNG 在线榜（离线/超时也会标出）
-- Matrix `#ping` 实测机器人与插件的查询往返耗时，并显示玩家 ping、TPS 与 MSPT
-- 正常关闭或重启游戏服时主动通报，完成重新握手后提示重启成功；异常掉线仍走防抖告警
-- 在线榜按服务器分组，以缓存皮肤头像、游戏 ID、累计游玩时长和当前在线状态展示历史玩家；统计由新版插件回传并随玩家数据持久保存
-- Matrix 与游戏聊天均可用 `#game` 参与同组小游戏：掷骰子、抛硬币、限时猜数字
-- Matrix `!bind` 或 `#bind` 生成验证码后，玩家可用 `/matrixbind <验证码>` 或 `/bind <验证码>` 完成绑定
-- 每台服务器独立的 256 位 Bearer Token；后台只保存哈希
-- 按 `relay-group` 跨服转发结构化玩家聊天，来源排除、全局去重且最多一跳
-- 正版 UUID 全局绑定和离线服按服务器绑定两种模式
-- `@vanilla:Steve` 消歧；Matrix 提及进入游戏时显示游戏 ID
-- 指数退避重连、有界内存队列、应用层确认和入站去重
-- `/matrixbridge status|reconnect|reload` 管理命令
-- `/matrixbridge token generate` 由游戏 OP 或服务器控制台生成并安装每服 token
+**消息互通**
+- 玩家聊天、上线 / 下线、死亡、进度公告 → Matrix
+- Matrix 文字消息、图片 / 视频 / 文件提示 → 游戏内
+- 同一 `relay-group` 的多台服务器之间互通聊天（来源排除、去重、最多一跳）
+- **富文本互转**：游戏颜色、加粗、斜体、下划线、删除线 ⇄ Matrix 格式
+- **分房间推送**：聊天、上下线、死亡、进度、服务器状态可发到不同房间
+- **PlaceholderAPI**：发往 Matrix 的消息可带 `%占位符%`（如称号、等级）
 
-## 构建
+**服务器状态**
+- **开服报告**：服务端版本、插件版本、PlaceholderAPI 状态、是否有新版本
+- **关服通知**：正常停服 / 重启时推送，附运行时长与在线人数
+- 意外断线超过 60 秒才告警，恢复后再通知；可设置**每日豁免时段**（如路由器定时重启）
 
-```powershell
-.\gradlew.bat clean test shadowJar
+**玩家与社区**
+- Matrix 账号与游戏账号绑定（`#bind` + `/bind 验证码`）
+- `@玩家名` 提及；Matrix 提及进入游戏时显示为游戏 ID
+- `#list` 在线列表、`#online` 在线时长榜（PNG 图片）、`#ping` 延迟 / TPS / MSPT
+- `#game` 小游戏：掷骰子、抛硬币、猜数字（游戏内也能玩）
+- 玩家掉线重连刷屏保护
+
+**运维**
+- Windows 10/11 一键 `start.bat`，前台运行，兼容 MCSManager，控制台输入 `stop` 关闭
+- 也支持 Linux 直接运行（`start.sh`）或 Docker
+- 每台服务器独立 256 位 token，后端只保存哈希
+- 多管理员、操作审计
+
+---
+
+## 快速开始
+
+### 第 1 步：准备 Matrix 机器人账号
+
+1. 在你的 Matrix 服务器上注册一个账号作为机器人，例如 `@chatbot:example.org`。
+2. 用你自己的账号创建（或打开）聊天房间，**邀请机器人进房间**。
+3. 记下房间的**内部 ID**：Element → 房间设置 → 高级 → “内部房间 ID”，以 `!` 开头。
+
+### 第 2 步：部署机器人后端
+
+从 [Releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases) 下载 `matrix-chat-bridge-backend-*.zip` 并解压。
+
+<details open>
+<summary><b>Windows 10 / 11（含 MCSManager）</b></summary>
+
+1. 安装 [Python 3.11 或更高版本](https://www.python.org/downloads/)，安装时勾选 **Add python.exe to PATH**。
+2. 双击或在命令行运行 `start.bat`。首次运行会：
+   - 在当前目录创建独立虚拟环境 `.venv`（不影响系统里的其他 Python 环境）；
+   - 安装依赖；
+   - 生成 `config.yml` 后退出。
+3. 编辑 `config.yml`，至少填写：
+
+   ```yaml
+   matrix:
+     homeserver: "https://matrix.example.org"
+     user_id: "@chatbot:example.org"
+     password: "机器人密码"
+     room_id: "!xxxxxxxx:example.org"
+   ```
+
+4. 再次运行 `start.bat`，看到“启动 WebSocket 服务端 127.0.0.1:8766/minecraft”即成功。
+5. 程序会保持在前台运行。在控制台输入 `stop` 正常关闭，`status` 查看已连接的服务器。
+
+**MCSManager**：新建实例时启动命令填 `start.bat`，工作目录填后端解压目录，关闭命令填 `stop`。
+
+</details>
+
+<details>
+<summary><b>Linux 直接运行</b></summary>
+
+```bash
+sudo apt install python3 python3-venv   # 需要 3.11+
+./start.sh            # 首次运行生成 config.yml 后退出
+nano config.yml       # 填写 Matrix 信息
+./start.sh            # 前台运行，输入 stop 退出
 ```
 
-产物位于 `build/libs/matrix-chat-bridge-0.5.0-alpha.1.jar`。项目使用 Java 21 toolchain；运行 Minecraft 1.21.x 的 Leaf 也至少需要 Java 21。
+</details>
 
-## 本地部署参数
+<details>
+<summary><b>Docker（沿用 0.4.x 部署方式）</b></summary>
 
-公开仓库不保存生产服务器的 SSH 地址。第一次使用 PowerShell 部署脚本前，复制
-示例文件并填写自己的主机、端口和用户：
+Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](backend/README.md)。
+没有 `config.yml` 时，后端会自动读取原有的环境变量配置。
 
-```powershell
-Copy-Item .\deploy.local.example.psd1 .\deploy.local.psd1
-```
+</details>
 
-`deploy.local.psd1` 已加入 `.gitignore`，不会被提交；`dist/` 中的热修压缩包也
-属于本地构建产物。各部署脚本会自动读取此配置，因此原来的一键运行方式不变。
+> 首次登录成功后，后端会把登录会话保存到 `data/bridge.db`，之后可以把 `config.yml` 里的密码清空。
 
-## 安装
+### 第 3 步：安装插件
 
-1. 将构建出的非 `plain` JAR 放入服务器的 `plugins/`。
-2. 启动一次服务器，让插件生成 `plugins/MatrixChatBridge/config.yml`。
-3. 在游戏 OP 或服务器控制台执行 `/matrixbridge token generate`，插件会生成并自动保存独立 token。
-4. 在后台执行带 `--prompt-token` 的 `app.admin add-server`，通过隐藏输入粘贴该 token。
-5. 确认后台监听 `ws://127.0.0.1:8766/minecraft`，或修改插件的 `bridge.url`。
-6. 用 `/matrixbridge status` 检查连接。
+1. 从 Releases 下载 `matrix-chat-bridge-*.jar`，放入 MC 服务器的 `plugins/`。
+2. 启动一次服务器，生成 `plugins/MatrixChatBridge/config.yml`。
+3. 按需修改 `bridge` 段（见[配置说明](#插件-configyml)），通常只需改 `server-id` 和 `server-name`。
 
-## 绑定与在线查询
+### 第 4 步：把服务器登记到后端
 
-新版持久化 Python 后端沿用现有命令：
+1. 在游戏内（OP）或服务器控制台执行：
 
-1. Matrix 用户在房间发送 `!bind` 或 `#bind`，机器人以方便复制的代码块返回 6 位验证码。
-2. 对应 Minecraft 玩家在 10 分钟内执行 `/matrixbind ABC123`；也可以使用短别名 `/bind ABC123`。
-3. 插件向后台发送 `bind_confirm`，其中 `playerId` 是玩家当前的 Minecraft 名称，后台随后会用这个名称标记该 Matrix 用户发送的游戏消息。
+   ```text
+   /matrixbridge token generate
+   ```
 
-Matrix 用户发送 `!list` 或 `#list` 时，后台向所有已连接服务器发送 `query_list_request`。每台插件实例会返回自己的 `serverId`、在线人数和按名称排序的玩家列表。
+   插件会生成本服专用 token 并自动写入配置，点击聊天中的 token 即可复制。
 
-新的持久化、提及与未绑定提醒后端实现位于 [backend](backend/README.md)。它使用 Docker 挂载的 SQLite 数据库取代旧 `bot.py` 的内存字典，并保存绑定关系、Matrix 登录状态、同步位置和事件去重记录。验证码仍是十分钟有效的一次性临时数据，容器重启后失效。
+2. 在后端目录执行登记命令，出现提示后粘贴 token（输入不会显示）：
 
-默认 token 是 `CHANGE_ME`。在它被修改前，插件会加载事件监听器，但不会建立 WebSocket 连接。
+   ```bat
+   rem Windows
+   .venv\Scripts\python -m app.admin add-server --id survival --name 生存服 --group main --prompt-token
+   ```
+
+   ```bash
+   # Linux
+   .venv/bin/python -m app.admin add-server --id survival --name 生存服 --group main --prompt-token
+   ```
+
+   `--id` 必须与插件的 `bridge.server-id` 相同。
+
+3. 登记第一位 Matrix 管理员（用于 `#server` 等管理命令）：
+
+   ```bash
+   # Windows 把 .venv/bin/python 换成 .venv\Scripts\python
+   .venv/bin/python -m app.admin add-admin --matrix-id @你的账号:example.org --role owner
+   ```
+
+4. 游戏内执行 `/matrixbridge status`，显示“已连接”即完成。在 Matrix 房间发送 `#list` 试试。
+
+---
 
 ## 配置说明
 
-主要配置位于 `src/main/resources/config.yml`：
+### 插件 config.yml
 
-- `bridge.url`：机器人后台 WebSocket 地址。同机部署保持 `ws://127.0.0.1:...`；跨机器必须使用 `wss://`。
-- `bridge.server-id`：服务器唯一逻辑 ID，必须与后台登记一致。
-- `bridge.server-name`：显示名称，例如“原版服”。
-- `bridge.relay-group`：跨服路由组，例如 `main`。
-- `bridge.game-port`：服务器的 Minecraft 游戏端口，仅用于展示和管理，不作为身份凭据。
-- `bridge.token`：该服务器独有的 256 位密钥，通过 Bearer 认证发送。
-- `bridge.max-pending-events`：尚未收到后台确认时最多保留的事件数；队列只在内存中。
-- `events.*`：分别开关各类事件。
-- `inbound.format`：Matrix 消息在游戏内的 MiniMessage 格式。`<sender>`、`<message>` 和 `<room>` 占位值按纯文本插入，Matrix 用户不能注入 MiniMessage 标签。
-- `relay.format`：跨服消息格式，可使用 `<server>`、`<server-id>`、`<author>`、`<author-id>`、`<message>` 和 `<route>`。
-- `placeholderapi.*`（0.5.0-alpha）：安装 [PlaceholderAPI](https://modrinth.com/plugin/placeholderapi) 后，转发到 Matrix 的消息可包含 PAPI 占位符，见下节。
+| 配置项 | 说明 |
+|---|---|
+| `bridge.url` | 后端地址。同一台机器保持 `ws://127.0.0.1:8766/minecraft`；跨公网必须用 `wss://` + 反向代理 |
+| `bridge.server-id` | 本服唯一 ID，须与后端登记一致 |
+| `bridge.server-name` | 在 Matrix 中显示的名称 |
+| `bridge.relay-group` | 跨服聊天分组；与后端 `matrix.relay_group` 相同的组才会推送到 Matrix |
+| `bridge.token` | 用 `/matrixbridge token generate` 生成，不要手写 |
+| `events.*` | 分别开关上线、下线、聊天、死亡、进度的转发 |
+| `inbound.format` | Matrix 消息在游戏里的样式（MiniMessage），可用 `<sender>` `<message>` `<room>` |
+| `relay.format` | 跨服消息样式，可用 `<server>` `<author>` `<message>` 等 |
+| `placeholderapi.*` | PlaceholderAPI 模板，见下文 |
+| `formatting.*` | 富文本互转开关，见下文 |
+| `rooms.*` | 本服各类消息发往的房间，见下文 |
 
-### PlaceholderAPI 联动（alpha）
+#### PlaceholderAPI
 
-PlaceholderAPI 为可选软依赖；未安装时插件行为与 0.4.9 完全一致。
+PlaceholderAPI 是可选依赖，没装时自动跳过。
 
 ```yaml
 placeholderapi:
   enabled: true
-  strip-colors: true                         # 去掉 §/& 与十六进制颜色代码
-  chat-format: "[%luckperms_prefix%] {message}"
-  death-format: "{message}（%player_world%）"
-  advancement-format: "{message}"
-  extra:                                     # 附带在 payload.placeholders 中，当前后端忽略
-    level: "%player_level%"
+  chat-format: "[%luckperms_prefix%] {message}"   # 玩家聊天
+  death-format: "{message}（%player_world%）"      # 死亡公告
+  advancement-format: "{message}"                  # 进度公告
 ```
 
-- `%xxx%` 按触发事件的玩家解析，`{message}` 替换为原始消息文本。
-- 只解析管理员写的模板，玩家聊天里自己输入的 `%server_ip%` 之类不会被展开。
-- 以 `#` 或 `!` 开头的聊天（如 `#game`）始终原样发送，保证机器人命令可用。
-- 渲染后的文本同时用于 Matrix 房间和同 `relay-group` 的跨服转发；游戏内显示不受影响。
-- 后端无需升级，协议仍为 v2。`/matrixbridge status` 会显示联动状态。
+- `%xxx%` 按触发事件的玩家解析，`{message}` 是原始消息。
+- 只解析管理员写的模板，**玩家自己输入的 `%xxx%` 不会被解析**，防止泄露服务器信息。
+- `#` 或 `!` 开头的消息（机器人命令）始终原样发送。
+- 占位符结果里的 `&c`、`&#RRGGBB` 等颜色会转换为 Matrix 颜色。
 
-Matrix 管理采用双重鉴权：完整 Matrix ID 必须登记为 `owner` 或 `admin`，同时
-房间权限等级达到后端 `ADMIN_POWER_LEVEL`（默认 50），才能使用 `!server` 或
-`#server`。`owner` 可通过 `!admin` 维护多人名单，最后一名 owner 受删除保护。
-所有修改都写入审计表；独立 token 只在游戏/服务器控制台与后台隐藏输入之间
-传递，不发送到未加密房间。
+#### 富文本互转
 
-## 机器人后台的责任边界
+```yaml
+formatting:
+  minecraft-to-matrix: true     # 游戏颜色/格式 → Matrix
+  matrix-to-minecraft: true     # Matrix 加粗/斜体/颜色/代码 → 游戏
+  ignored-colors: ["#FFFFFF"]   # 不转换的颜色（白字在浅色主题看不清）
+```
 
-后台需要完成 Matrix SDK 登录、房间过滤及消息发送，并实现 v2 协议（[中文版](docs/protocol.zh-CN.md) / [English](docs/protocol.md)）：
+| 游戏 | Matrix |
+|---|---|
+| 颜色（含十六进制） | 文字颜色 |
+| `&l` 加粗 / `&o` 斜体 / `&n` 下划线 / `&m` 删除线 | 对应格式 |
+| `&k` 乱码 | 剧透（点击显示） |
+| 灰色文字 | ← 行内代码（仅 Matrix → 游戏） |
 
-- WebSocket 握手时按服务器表验证独立 Bearer Token 和 `X-Minecraft-Server-Id`。
-- 收到 `player_*` 后先用外层 `id` 去重，再发送到正确的 Matrix 房间，成功后回 `ack`。
-- 从 Matrix 收到消息后去掉 HTML/富文本，发 `matrix_message`；收到插件 `ack` 前可重试。
-- 忽略 Matrix 机器人自己发送的事件，防止回环。
-- 只把真实 `player_chat` 转成结构化 `relay_message`，排除来源服并按组投递。
+Matrix 到游戏只转换上述安全格式，不会产生可点击的命令或链接。需要后端 `formatting.enabled: true`（默认开启）。
 
-插件不会直接保存 Matrix access token，也不会直接调用 Matrix homeserver；这让账号凭据和 Matrix SDK 依赖都留在机器人进程中，服务器插件保持轻量。
+#### 分房间推送
 
-## 当前可靠性边界
+后端 `config.yml` 设置所有服务器的默认房间，插件 `config.yml` 可以再为本服单独指定：
 
-未确认队列只存在于内存中，因此 Minecraft 进程崩溃或正常重启会丢失尚未确认的事件。若后续需要“进程重启也不丢”，可以在插件侧加入 SQLite/WAL，协议无需改变。应用层语义是“至少一次”，所以机器人后台必须按消息 `id` 去重。
+```yaml
+# 后端 config.yml
+matrix:
+  room_id: "!main:example.org"        # 主房间：Matrix → 游戏、所有命令
+  rooms:
+    death: "!deaths:example.org"
+    server_status: "!ops:example.org"
 
-参考：[Paper 插件项目配置](https://docs.papermc.io/paper/dev/project-setup/)、[Paper 1.21.1 API](https://jd.papermc.io/paper/1.21.1/)、[Leaf 项目说明](https://github.com/Winds-Studio/Leaf)。
+# 插件 config.yml（可选，覆盖本服）
+rooms:
+  chat: "!survival-chat:example.org"
+```
+
+- 可选类别：聊天 `chat`、上下线 `join_quit`（插件写 `join-quit`）、死亡 `death`、进度 `advancement`、服务器状态 `server_status`（插件写 `server-status`）。
+- 留空表示使用主房间。机器人需要先被邀请进这些房间；加入失败时自动退回主房间。
+- Matrix → 游戏的消息和所有 `#` 命令仍只在主房间生效。
+
+#### 断线告警与豁免时段（后端）
+
+```yaml
+health:
+  grace_seconds: 60                 # 断开超过 60 秒才告警
+  quiet_windows: ["04:00-04:15"]    # 每天该时段的断线不告警，可跨零点
+  timezone: "local"                 # 本机时区；也可填 Asia/Shanghai
+```
+
+豁免时段内断线又恢复，不会发任何通知；若时段结束仍未恢复，再发送告警。开服报告和关服通知不受豁免影响。
+
+#### 开服报告与更新检查（后端）
+
+```yaml
+notifications:
+  server_start: true
+  server_stop: true
+update_check:
+  enabled: true
+  include_prereleases: true   # 是否把 alpha/beta 视为可用更新
+```
+
+开服报告示例：
+
+```text
+✅ Minecraft 服务器已启动
+服务器：生存服 (survival)
+服务端：Paper 1.21.1
+核心版本：git-Paper-133 (MC: 1.21.1)
+桥接插件：0.5.0-alpha.2（已是最新）
+PlaceholderAPI：已启用
+已加载插件：23 个
+机器人后台：0.5.0-alpha.2（已是最新）
+```
+
+完整后端配置见 [backend/config.example.yml](backend/config.example.yml)，每一项都有注释。
+
+---
+
+## 命令大全
+
+### 游戏内
+
+| 命令 | 权限（默认） | 作用 |
+|---|---|---|
+| `/matrixbridge status` | `matrixbridge.admin`（OP） | 连接状态、待确认事件数、PlaceholderAPI 状态 |
+| `/matrixbridge reconnect` | 同上 | 立即重连后端 |
+| `/matrixbridge reload` | 同上 | 重载配置 |
+| `/matrixbridge token generate` | 同上 | 生成本服 token |
+| `/matrixbind <验证码>`（别名 `/bind`） | `matrixbridge.bind`（所有人） | 绑定 Matrix 账号 |
+| 聊天中发送 `#game ...` | 所有人 | 参与小游戏 |
+
+### Matrix 房间（`#` 与 `!` 前缀等价）
+
+| 命令 | 作用 |
+|---|---|
+| `#help` | 查看帮助 |
+| `#bind` | 获取绑定验证码 |
+| `#list` | 各服在线玩家 |
+| `#online` / `#在线榜` | 累计游玩时长榜（图片） |
+| `#ping` | 延迟、玩家 ping、TPS、MSPT |
+| `#game help` | 小游戏说明 |
+| `#reconnect status｜clear｜help` | 自己的重连保护状态 |
+
+管理员命令：`#server list｜info｜rename｜port｜group｜enable｜disable｜audit｜help`、`#avatar status｜on｜off`、`#reconnect list｜clear <服务器> <玩家>`、`#admin list｜add｜remove｜help`。
+
+### 后端控制台
+
+| 输入 | 作用 |
+|---|---|
+| `stop`（或 `end` / `exit`） | 正常关闭 |
+| `status` | 版本和已连接的服务器 |
+| `help` | 命令列表 |
+
+后端管理工具：`python -m app.admin <add-server｜set-token｜list-servers｜set-enabled｜add-admin｜remove-admin｜list-admins>`，加 `-h` 查看参数。
+
+---
+
+## 从源码构建
+
+```bash
+./gradlew clean test shadowJar          # 插件 → build/libs/matrix-chat-bridge-<版本>.jar
+cd backend && python -m unittest discover -s tests   # 后端测试
+```
+
+---
+
+## 安全与可靠性
+
+- 后端默认只监听 `127.0.0.1`。跨机器部署时使用 `wss://` 反向代理，详见[跨 VPS 部署指南](docs/跨VPS与多服务端部署指南.md)。
+- 每台服务器独立 token，后端只保存 SHA-256 哈希；token 只在游戏控制台与后端隐藏输入之间传递。
+- 管理命令需同时满足：已登记为管理员，且房间权限等级 ≥ `admin_power_level`。
+- 消息至少送达一次，双方按消息 ID 去重。插件未确认的消息只保存在内存中，MC 进程崩溃会丢失尚未确认的事件。
+- 双向富文本都只允许一小组安全标签，Matrix 用户无法向游戏注入点击命令或链接。
+
+---
+
+## 更多文档
+
+- [管理员操作手册](docs/管理员操作手册-0.4.9.md)
+- [跨 VPS 与多服务端部署指南](docs/跨VPS与多服务端部署指南.md)
+- [多平台与多版本适配规划](docs/多平台与多版本适配规划.md)
+- [WebSocket 协议 v2](docs/protocol.zh-CN.md)
+- [后端 Docker 部署](backend/README.md)
+- [更新日志](CHANGELOG.md)

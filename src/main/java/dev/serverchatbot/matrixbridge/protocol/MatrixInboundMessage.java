@@ -6,6 +6,8 @@ public record MatrixInboundMessage(
         String matrixEventId,
         String sender,
         String senderDisplayName,
-        String body
+        String body,
+        /* Sanitised Matrix HTML subset, or null for plain messages. */
+        String formattedBody
 ) {
 }

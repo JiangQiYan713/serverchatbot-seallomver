@@ -112,3 +112,19 @@ X-Minecraft-Server-Id: <bridge.server-id>
 - 中继消息最多一跳，且绝不会作为玩家事件重新接收。
 - 后端忽略由其自身机器人账号发送的 Matrix 事件。
 - `hello`、`ping`、`pong` 和 `ack` 属于控制消息，其自身不需要确认。
+
+
+## 0.5.0 新增可选字段
+
+以下字段均为可选，旧版本对端会忽略。
+
+| 消息 | 字段 | 含义 |
+|---|---|---|
+| `hello` | `startup`（布尔） | 插件启用后的第一次握手，后端据此推送开服报告 |
+| `hello` | `serverVersion`（字符串） | 完整服务端版本 |
+| `hello` | `pluginStatus`（对象） | `placeholderApi` 状态、`pluginCount` 插件数量 |
+| `hello` | `rooms`（对象） | 本服分房间设置：`chat`、`join_quit`、`death`、`advancement`、`server_status` |
+| `server_stopping` | `uptimeSeconds`、`onlineCount` | 关服通知中展示 |
+| `player_*` | `message.html` | 消息的 Matrix HTML 子集（后端会再次过滤） |
+| `player_*` | `placeholders`（对象） | `placeholderapi.extra` 的解析结果 |
+| `matrix_message` | `formattedBody` | 过滤后的 HTML 子集：`b i u del code br span[data-mx-color, data-mx-spoiler]` |

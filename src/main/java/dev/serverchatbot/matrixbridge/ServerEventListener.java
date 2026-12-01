@@ -69,9 +69,9 @@ public final class ServerEventListener implements Listener {
             String plain = PLAIN.serialize(message);
             // Bot commands such as #game must reach the backend unchanged.
             String trimmed = plain.stripLeading();
-            String outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
-                    ? plain
-                    : plugin.renderOutbound(player, placeholders().chatFormat(), plain);
+            MatrixBridgePlugin.OutboundText outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
+                    ? plugin.plainOutbound(message)
+                    : plugin.renderOutbound(player, placeholders().chatFormat(), message);
             addMessage(payload, message, outbound);
             addExtraPlaceholders(payload, player);
             plugin.publish("player_chat", payload);
@@ -132,7 +132,7 @@ public final class ServerEventListener implements Listener {
         if (message == null) {
             return;
         }
-        addMessage(payload, message, plugin.renderOutbound(player, template, PLAIN.serialize(message)));
+        addMessage(payload, message, plugin.renderOutbound(player, template, message));
     }
 
     private void addExtraPlaceholders(JsonObject payload, Player player) {
@@ -144,15 +144,18 @@ public final class ServerEventListener implements Listener {
 
     private static void addMessage(JsonObject payload, Component message) {
         if (message != null) {
-            addMessage(payload, message, PLAIN.serialize(message));
+            addMessage(payload, message, new MatrixBridgePlugin.OutboundText(PLAIN.serialize(message), null));
         }
     }
 
     // "plain" is what the backend forwards to Matrix; "componentJson" keeps the
     // original game component untouched.
-    private static void addMessage(JsonObject payload, Component message, String plain) {
+    private static void addMessage(JsonObject payload, Component message, MatrixBridgePlugin.OutboundText text) {
         JsonObject serialized = new JsonObject();
-        serialized.addProperty("plain", plain);
+        serialized.addProperty("plain", text.plain());
+        if (text.html() != null) {
+            serialized.addProperty("html", text.html());
+        }
         serialized.addProperty("componentJson", COMPONENT_JSON.serialize(message));
         payload.add("message", serialized);
     }

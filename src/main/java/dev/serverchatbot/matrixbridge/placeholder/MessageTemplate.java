@@ -1,5 +1,9 @@
 package dev.serverchatbot.matrixbridge.placeholder;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -40,6 +44,33 @@ public final class MessageTemplate {
             start = index + MESSAGE_TOKEN.length();
         }
         return result.toString();
+    }
+
+    /**
+     * Component version of {@link #render}: literal template parts are
+     * resolved and parsed (so PAPI colors survive), the message component is
+     * inserted untouched.
+     */
+    public static Component renderComponent(String template, Component message,
+                                            Function<String, Component> resolver) {
+        if (template == null || template.isEmpty() || template.equals(MESSAGE_TOKEN)) {
+            return message;
+        }
+        TextComponent.Builder result = Component.text();
+        int start = 0;
+        while (true) {
+            int index = template.indexOf(MESSAGE_TOKEN, start);
+            String literal = template.substring(start, index < 0 ? template.length() : index);
+            if (!literal.isEmpty()) {
+                result.append(resolver.apply(literal));
+            }
+            if (index < 0) {
+                break;
+            }
+            result.append(message);
+            start = index + MESSAGE_TOKEN.length();
+        }
+        return result.build();
     }
 
     public static String stripLegacyColors(String value) {

@@ -1,12 +1,18 @@
 package dev.serverchatbot.matrixbridge.config;
 
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public record BridgeConfig(
@@ -27,9 +33,21 @@ public record BridgeConfig(
         boolean logInboundToConsole,
         String relayFormat,
         boolean logRelayToConsole,
-        PlaceholderSettings placeholders
+        PlaceholderSettings placeholders,
+        FormattingSettings formatting,
+        Map<String, String> rooms
 ) {
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+    private static final Pattern ROOM_ID = Pattern.compile("![^\\s:]+:\\S+");
+    private static final Pattern HEX_COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
+    /** Plugin config key -> protocol key sent in hello.rooms. */
+    private static final Map<String, String> ROOM_KEYS = Map.of(
+            "chat", "chat",
+            "join-quit", "join_quit",
+            "death", "death",
+            "advancement", "advancement",
+            "server-status", "server_status"
+    );
 
     public static BridgeConfig from(FileConfiguration config) {
         URI url = parseWebSocketUri(config.getString("bridge.url", "ws://127.0.0.1:8766/minecraft"));
@@ -78,8 +96,49 @@ public record BridgeConfig(
                         "<gold>[<server>]</gold><aqua>\\<<author>></aqua><white><message></white>"),
                         "relay.format"),
                 config.getBoolean("relay.log-to-console", true),
-                placeholderSettings(config)
+                placeholderSettings(config),
+                formattingSettings(config),
+                rooms(config)
         );
+    }
+
+    private static FormattingSettings formattingSettings(FileConfiguration config) {
+        List<TextColor> ignored = new ArrayList<>();
+        List<String> raw = config.isList("formatting.ignored-colors")
+                ? config.getStringList("formatting.ignored-colors")
+                : List.of("#FFFFFF");
+        for (String value : raw) {
+            String text = value == null ? "" : value.trim();
+            TextColor color = HEX_COLOR.matcher(text).matches()
+                    ? TextColor.fromHexString(text)
+                    : NamedTextColor.NAMES.value(text.toLowerCase(Locale.ROOT));
+            if (color == null) {
+                throw new IllegalArgumentException("formatting.ignored-colors 包含无效颜色: " + value);
+            }
+            ignored.add(TextColor.color(color.value()));
+        }
+        return new FormattingSettings(
+                config.getBoolean("formatting.minecraft-to-matrix", true),
+                config.getBoolean("formatting.matrix-to-minecraft", true),
+                Set.copyOf(ignored)
+        );
+    }
+
+    private static Map<String, String> rooms(FileConfiguration config) {
+        Map<String, String> rooms = new LinkedHashMap<>();
+        ROOM_KEYS.forEach((key, protocolKey) -> {
+            String value = config.getString("rooms." + key, "");
+            if (value == null || value.isBlank()) {
+                return;
+            }
+            String roomId = value.trim();
+            if (!ROOM_ID.matcher(roomId).matches()) {
+                throw new IllegalArgumentException(
+                        "rooms." + key + " 必须是 ! 开头的 Matrix 内部房间 ID: " + roomId);
+            }
+            rooms.put(protocolKey, roomId);
+        });
+        return Map.copyOf(rooms);
     }
 
     private static PlaceholderSettings placeholderSettings(FileConfiguration config) {
@@ -99,7 +158,6 @@ public record BridgeConfig(
         }
         return new PlaceholderSettings(
                 config.getBoolean("placeholderapi.enabled", true),
-                config.getBoolean("placeholderapi.strip-colors", true),
                 config.getString("placeholderapi.chat-format", "{message}"),
                 config.getString("placeholderapi.death-format", "{message}"),
                 config.getString("placeholderapi.advancement-format", "{message}"),
@@ -165,11 +223,18 @@ public record BridgeConfig(
      */
     public record PlaceholderSettings(
             boolean enabled,
-            boolean stripColors,
             String chatFormat,
             String deathFormat,
             String advancementFormat,
             Map<String, String> extra
+    ) {
+    }
+
+    /** Rich text conversion in both directions. */
+    public record FormattingSettings(
+            boolean minecraftToMatrix,
+            boolean matrixToMinecraft,
+            Set<TextColor> ignoredColors
     ) {
     }
 }

@@ -38,9 +38,9 @@ services:
       RECONNECT_GUARD_RAPID_THRESHOLD: "3"
       # 屏蔽后连续 15 分钟没有新上下线事件则自动解除。
       RECONNECT_GUARD_QUIET_SECONDS: "900"
-      # 插件连接持续异常 30 秒才通知；同一服务器的状态消息至少间隔 60 秒。
+      # 插件连接持续异常 60 秒才通知；同一服务器的状态消息至少间隔 60 秒。
       SERVER_HEALTH_ENABLED: "true"
-      SERVER_HEALTH_GRACE_SECONDS: "30"
+      SERVER_HEALTH_GRACE_SECONDS: "60"
       SERVER_HEALTH_MIN_NOTICE_INTERVAL_SECONDS: "60"
     ports:
       - "127.0.0.1:8766:8766"

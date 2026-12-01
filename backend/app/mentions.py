@@ -29,7 +29,9 @@ def avatar_message_content(
     player_name: str,
     avatar_mxc_uri: str | None,
     avatar_display_mode: str = "text",
+    body_html: str | None = None,
 ) -> dict[str, object]:
+    """``body_html`` must already be sanitised (see formatting.sanitize_html)."""
     content: dict[str, object] = {
         "msgtype": "m.text",
         "body": body,
@@ -40,9 +42,9 @@ def avatar_message_content(
         if avatar_display_mode == "emote"
         else ""
     )
-    if avatar_html:
+    if avatar_html or body_html:
         content["format"] = "org.matrix.custom.html"
-        content["formatted_body"] = avatar_html + html.escape(body)
+        content["formatted_body"] = avatar_html + (body_html or html.escape(body))
     return content
 
 
@@ -53,7 +55,10 @@ def game_chat_content(
     targets: list[MentionTarget],
     avatar_mxc_uri: str | None = None,
     avatar_display_mode: str = "text",
+    message_html: str | None = None,
 ) -> dict[str, object]:
+    """``message_html`` is sanitised styled text; it is used only when the
+    message contains no mentions, because pills are built from plain text."""
     prefix = f"[{server_name}]<{player_name}> "
     body = prefix + message
     by_reference = {target.reference.casefold(): target for target in targets}
@@ -62,7 +67,7 @@ def game_chat_content(
         if avatar_display_mode == "emote"
         else ""
     )
-    if not by_reference and not avatar_html:
+    if not by_reference and not avatar_html and not message_html:
         return {"msgtype": "m.text", "body": body, "m.mentions": {}}
 
     alternatives = sorted(
@@ -94,13 +99,15 @@ def game_chat_content(
         if target.matrix_id not in mentioned_users:
             mentioned_users.append(target.matrix_id)
     html_parts.append(html.escape(message[cursor:]))
+    if not mentioned_users and message_html:
+        html_parts = [avatar_html, html.escape(prefix), message_html]
 
     content: dict[str, object] = {
         "msgtype": "m.text",
         "body": body,
         "m.mentions": {"user_ids": mentioned_users} if mentioned_users else {},
     }
-    if mentioned_users or avatar_html:
+    if mentioned_users or avatar_html or message_html:
         content["format"] = "org.matrix.custom.html"
         content["formatted_body"] = "".join(html_parts)
     return content

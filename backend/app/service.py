@@ -11,6 +11,8 @@ import shlex
 import string
 import time
 import uuid
+from datetime import datetime
+from html import escape as html_escape
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,8 +35,12 @@ from nio import (
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from . import __version__
 from .avatars import AvatarManager
-from .config import Settings
+from .config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
+from .formatting import matrix_event_html, plugin_html
+from .schedule import QuietWindows, resolve_timezone
+from .updates import UpdateChecker
 from .database import Binding, Database, Server
 from .games import GameManager
 from .online_board import BoardPlayer, BoardServer, render_online_board
@@ -70,6 +76,13 @@ PLAYER_EVENT_TYPES = {
 }
 MATRIX_COMMAND_PREFIXES = frozenset({"!", "#"})
 PING_QUERY_TIMEOUT_SECONDS = 3.0
+EVENT_ROOM_KINDS = {
+    "player_chat": "chat",
+    "player_join": "join_quit",
+    "player_quit": "join_quit",
+    "player_death": "death",
+    "player_advancement": "advancement",
+}
 
 
 def matrix_command(text: str) -> str | None:
@@ -165,6 +178,17 @@ class MatrixBridgeService:
         self.reconnect_guard_task: asyncio.Task[None] | None = None
         self.server_health: dict[str, ServerHealthState] = {}
         self.shutting_down = False
+        # Per-server room overrides announced by each plugin in its hello.
+        self.server_rooms: dict[str, dict[str, str]] = {}
+        self.server_hello: dict[str, dict[str, Any]] = {}
+        self.background_tasks: set[asyncio.Task[None]] = set()
+        self.quiet_windows = QuietWindows.parse(settings.server_health_quiet_windows)
+        self.timezone = resolve_timezone(settings.timezone)
+        self.update_checker = UpdateChecker(
+            settings.update_repository,
+            settings.update_include_prereleases,
+            settings.update_check_interval_hours,
+        )
 
     async def run(self) -> None:
         try:
@@ -180,6 +204,7 @@ class MatrixBridgeService:
                     name="reconnect-guard-cleanup",
                 )
             sync_token = await self._prepare_sync()
+            await self._join_configured_rooms()
             self._register_callbacks()
             LOGGER.info(
                 "启动 WebSocket 服务端 %s:%d/minecraft",
@@ -250,6 +275,31 @@ class MatrixBridgeService:
         self.database.set_setting("matrix_access_token", response.access_token)
         self.database.set_setting("matrix_device_id", response.device_id)
         LOGGER.info("Matrix 登录成功，设备 ID: %s", response.device_id)
+
+    async def _join_configured_rooms(self) -> None:
+        for room_id in sorted(set(self.settings.rooms.values()) | {self.settings.room_id}):
+            await self._ensure_joined(room_id)
+
+    async def _ensure_joined(self, room_id: str) -> bool:
+        if room_id in getattr(self.matrix_client, "rooms", {}):
+            return True
+        try:
+            response = await self.matrix_client.join(room_id)
+        except Exception as error:
+            LOGGER.warning("加入房间 %s 失败: %s", room_id, error)
+            return False
+        if getattr(response, "room_id", None) == room_id:
+            LOGGER.info("已加入房间 %s", room_id)
+            return True
+        LOGGER.warning("加入房间 %s 失败（请先邀请机器人）: %s", room_id, response)
+        return False
+
+    def _room_for(self, server_id: str | None, kind: str) -> str:
+        if server_id:
+            override = self.server_rooms.get(server_id, {}).get(kind)
+            if override:
+                return override
+        return self.settings.room_for(kind)
 
     async def _prepare_sync(self) -> str | None:
         saved_token = self.database.get_setting("matrix_sync_token")
@@ -552,6 +602,10 @@ class MatrixBridgeService:
                 ),
                 "body": replace_matrix_mentions(body, mentioned_ids, display_names),
             }
+            if self.settings.formatting_enabled:
+                formatted = matrix_event_html(event, display_names)
+                if formatted:
+                    payload["formattedBody"] = formatted
             await self._send_to_server(
                 server_id, websocket, "matrix_message", payload
             )
@@ -702,6 +756,16 @@ class MatrixBridgeService:
                 if remaining > 0:
                     await asyncio.sleep(remaining)
                     continue
+                quiet = 0 if immediate else self._quiet_seconds_remaining()
+                if quiet > 0:
+                    # Expected outage (e.g. nightly router reboot): hold the
+                    # notice and re-check once the window has passed.
+                    LOGGER.info(
+                        "服务器 %s 连接状态变化处于豁免时段，%d 秒后复查",
+                        server_id, int(quiet),
+                    )
+                    await asyncio.sleep(quiet + 1)
+                    continue
                 try:
                     await self._send_server_health_notice(
                         server_id, expected_connected, state
@@ -725,6 +789,9 @@ class MatrixBridgeService:
             state = self.server_health.get(server_id)
             if state is not None and state.pending_task is current_task:
                 state.pending_task = None
+
+    def _quiet_seconds_remaining(self) -> float:
+        return self.quiet_windows.seconds_remaining(datetime.now(self.timezone))
 
     async def _send_server_health_notice(
         self,
@@ -766,11 +833,15 @@ class MatrixBridgeService:
                 "可发送 #ping 查看实时连接状态。"
             )
         await self._send_room_content(
-            multiline_text_content(text), use_command_thread=False
+            multiline_text_content(text),
+            use_command_thread=False,
+            room_id=self._room_for(server_id, "server_status"),
         )
 
-    async def _handle_server_stopping(self, server_id: str) -> None:
-        if not self.settings.server_health_enabled or self.shutting_down:
+    async def _handle_server_stopping(
+        self, server_id: str, payload: dict[str, Any] | None = None
+    ) -> None:
+        if self.shutting_down:
             return
         server = self.database.get_server(server_id)
         if (
@@ -790,14 +861,24 @@ class MatrixBridgeService:
         state.generation += 1
         self._cancel_health_task(state)
         state.last_notice_at = time.monotonic()
+        if not self.settings.notify_server_stop:
+            return
+        payload = payload or {}
+        lines = [
+            "🔄 Minecraft 服务器正在关闭或重启",
+            f"服务器：{server.display_name} ({server.server_id})",
+        ]
+        uptime = payload.get("uptimeSeconds")
+        if isinstance(uptime, int) and uptime >= 0:
+            lines.append(f"本次运行：{self._format_duration(uptime)}")
+        online = payload.get("onlineCount")
+        if isinstance(online, int) and online >= 0:
+            lines.append(f"关闭时在线：{online} 人")
+        lines.append("聊天转发暂停；若是重启，重新开服后会推送开服报告。")
         await self._send_room_content(
-            multiline_text_content(
-                "🔄 Minecraft 服务器正在关闭或重启\n"
-                f"服务器：{server.display_name} ({server.server_id})\n"
-                "插件已发出正常停服信号，聊天转发将暂时停止。\n"
-                "若服务器正在重启，重新连接成功后会再次通知。"
-            ),
+            multiline_text_content("\n".join(lines)),
             use_command_thread=False,
+            room_id=self._room_for(server_id, "server_status"),
         )
 
     async def _process_minecraft_message(
@@ -833,7 +914,12 @@ class MatrixBridgeService:
 
         if message_type == "hello":
             self._validate_hello(server_id, payload)
-            self._mark_server_connected(server_id)
+            await self._apply_room_overrides(server_id, payload)
+            self.server_hello[server_id] = payload
+            if payload.get("startup") is True:
+                await self._handle_server_startup(server_id, payload)
+            else:
+                self._mark_server_connected(server_id)
             return
         if message_type == "ping":
             await self._send_envelope(
@@ -869,7 +955,7 @@ class MatrixBridgeService:
                 await self._confirm_binding(websocket, server_id, payload)
                 self.database.mark_processed(source, message_id)
             elif message_type == "server_stopping":
-                await self._handle_server_stopping(server_id)
+                await self._handle_server_stopping(server_id, payload)
                 self.database.mark_processed(source, message_id)
             else:
                 LOGGER.warning("忽略来自 %s 的未知消息类型: %s", server_id, message_type)
@@ -901,6 +987,9 @@ class MatrixBridgeService:
             if self._avatar_emotes_enabled()
             else None
         )
+        message_html = (
+            plugin_html(payload) if self.settings.formatting_enabled else None
+        )
         if message_type == "player_join":
             content = avatar_message_content(
                 f"[{server.display_name}]{player_name}上线了",
@@ -923,6 +1012,7 @@ class MatrixBridgeService:
                 self._mention_targets(server.relay_group),
                 avatar_mxc_uri,
                 self.avatar_display_mode,
+                message_html=message_html,
             )
         else:
             fallback = f"{player_name} 触发了 {message_type}"
@@ -931,11 +1021,22 @@ class MatrixBridgeService:
                 player_name,
                 avatar_mxc_uri,
                 self.avatar_display_mode,
+                body_html=(
+                    html_escape(f"[{server.display_name}]") + message_html
+                    if message_html and plain_text
+                    else None
+                ),
             )
         # Reusing the Minecraft envelope ID as Matrix transaction ID makes a
         # retry idempotent at the homeserver as well as in our SQLite ledger.
         if server.relay_group == self.settings.matrix_relay_group:
-            await self._send_room_content(content, transaction_id=message_id)
+            await self._send_room_content(
+                content,
+                transaction_id=message_id,
+                room_id=self._room_for(
+                    server.server_id, EVENT_ROOM_KINDS.get(message_type, "chat")
+                ),
+            )
         if message_type == "player_chat":
             await self._relay_player_chat(
                 server, payload, player_name, plain_text, message_id
@@ -1320,6 +1421,111 @@ class MatrixBridgeService:
         if not isinstance(user_ids, list):
             return []
         return [item for item in user_ids if isinstance(item, str)]
+
+    async def _apply_room_overrides(
+        self, server_id: str, payload: dict[str, Any]
+    ) -> None:
+        raw = payload.get("rooms")
+        overrides: dict[str, str] = {}
+        if isinstance(raw, dict):
+            for kind in ROOM_KINDS:
+                value = raw.get(kind)
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                value = value.strip()
+                if not ROOM_ID_PATTERN.fullmatch(value):
+                    LOGGER.warning("服务器 %s 的 rooms.%s 不是有效房间 ID", server_id, kind)
+                    continue
+                if await self._ensure_joined(value):
+                    overrides[kind] = value
+                else:
+                    LOGGER.warning(
+                        "服务器 %s 的 rooms.%s=%s 不可用，改用默认房间", server_id, kind, value
+                    )
+        self.server_rooms[server_id] = overrides
+
+    async def _handle_server_startup(
+        self, server_id: str, payload: dict[str, Any]
+    ) -> None:
+        """A fresh server boot: replace the generic "connection restored"
+        notice with a startup report."""
+        server = self.database.get_server(server_id)
+        state = self.server_health.setdefault(
+            server_id, ServerHealthState(connected=True)
+        )
+        outage_started = state.outage_started_at
+        state.connected = True
+        state.generation += 1
+        self._cancel_health_task(state)
+        state.offline_notice_sent = False
+        state.planned_shutdown = False
+        state.outage_started_at = None
+        state.last_notice_at = time.monotonic()
+        if (
+            not self.settings.notify_server_start
+            or self.shutting_down
+            or server is None
+            or not server.enabled
+            or server.relay_group != self.settings.matrix_relay_group
+        ):
+            return
+        # The update check may take seconds; never stall this server's
+        # message loop on it.
+        task = asyncio.create_task(
+            self._send_startup_report(server, payload, outage_started),
+            name=f"startup-report-{server_id}",
+        )
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+
+    async def _send_startup_report(
+        self, server: Server, payload: dict[str, Any], outage_started: float | None
+    ) -> None:
+        try:
+            text = await self._startup_report(server, payload, outage_started)
+            await self._send_room_content(
+                multiline_text_content(text),
+                use_command_thread=False,
+                room_id=self._room_for(server.server_id, "server_status"),
+            )
+        except Exception:
+            LOGGER.exception("发送服务器 %s 开服报告失败", server.server_id)
+
+    async def _startup_report(
+        self, server: Server, payload: dict[str, Any], outage_started: float | None
+    ) -> str:
+        def text(key: str, default: str = "未知") -> str:
+            value = payload.get(key)
+            return str(value).strip()[:200] if value not in (None, "") else default
+
+        plugin_version = text("pluginVersion")
+        lines = [
+            "✅ Minecraft 服务器已启动",
+            f"服务器：{server.display_name} ({server.server_id})",
+            f"服务端：{text('serverSoftware')} {text('minecraftVersion', '')}".rstrip(),
+        ]
+        if payload.get("serverVersion"):
+            lines.append(f"核心版本：{text('serverVersion')}")
+        plugin_line = f"桥接插件：{plugin_version}"
+        if self.settings.update_check_enabled:
+            plugin_line += f"（{await self.update_checker.describe(plugin_version)}）"
+        lines.append(plugin_line)
+        status = payload.get("pluginStatus")
+        if isinstance(status, dict):
+            papi = status.get("placeholderApi")
+            if isinstance(papi, str):
+                lines.append(f"PlaceholderAPI：{papi}")
+            plugin_count = status.get("pluginCount")
+            if isinstance(plugin_count, int):
+                lines.append(f"已加载插件：{plugin_count} 个")
+        backend_line = f"机器人后台：{__version__}"
+        if self.settings.update_check_enabled:
+            backend_line += f"（{await self.update_checker.describe(__version__)}）"
+        lines.append(backend_line)
+        if outage_started is not None:
+            downtime = max(0, int(time.monotonic() - outage_started))
+            lines.append(f"停机时长：约 {self._format_duration(downtime)}")
+        return "\n".join(lines)
 
     def _validate_hello(self, server_id: str, payload: dict[str, Any]) -> None:
         server = self.database.get_server(server_id)
@@ -2120,6 +2326,7 @@ class MatrixBridgeService:
         thread_root_event_id: str | None = None,
         reply_to_event_id: str | None = None,
         use_command_thread: bool = True,
+        room_id: str | None = None,
     ) -> None:
         target = self.command_thread.get() if use_command_thread else None
         root_event_id = thread_root_event_id or (
@@ -2137,7 +2344,7 @@ class MatrixBridgeService:
                 "m.in_reply_to": {"event_id": reply_event_id or root_event_id},
             }
         response = await self.matrix_client.room_send(
-            room_id=self.settings.room_id,
+            room_id=room_id or self.settings.room_id,
             message_type="m.room.message",
             content=content,
             tx_id=transaction_id,

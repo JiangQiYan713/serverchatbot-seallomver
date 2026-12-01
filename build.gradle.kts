@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "0.5.0-alpha.1"
+version = "0.5.0-alpha.2"
 
 repositories {
     mavenCentral()
@@ -21,6 +21,7 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
     implementation("com.google.code.gson:gson:2.13.2")
 
+    testImplementation("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -18,3 +18,5 @@ deploy.local.psd1
 configure-lan-*.ps1
 deploy/remote-configure-lan-*.sh
 docs/局域网分机部署-*.md
+backend/.venv/
+backend/config.yml

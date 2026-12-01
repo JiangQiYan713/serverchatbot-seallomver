@@ -2,150 +2,112 @@
 
 [简体中文](README.md) | English
 
-## Documentation
+Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-- [Administrator Manual 0.4.9](docs/administrator-manual-0.4.9.en.md)
-- [Cross-VPS and Multi-Server Deployment Guide](docs/deployment-multi-server.en.md)
-- [Multi-Platform and Multi-Version Roadmap](docs/multi-platform-roadmap.en.md)
-- [WebSocket Protocol v2](docs/protocol.md)
+> Current version **0.5.0-alpha.2** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
 
-Project terminology is consistent throughout the documentation: the Minecraft plugin is the **plugin side (frontend)**, while the Python Matrix bridge running in Docker is the **bot backend (backend)**. The Matrix homeserver and bot account refer to the external Matrix service and its user, not to the backend process.
-
-MatrixChatBridge is a server plugin for Minecraft 1.21 Leaf/Paper. It sends player joins, quits, chat, deaths, and advancements to the Matrix bot backend, and broadcasts Matrix-room messages received by the backend into the game.
-
-Leaf is compatible with the Paper plugin API, so the project depends directly on Paper API without NMS or Leaf internals. It targets Java 21 and Minecraft 1.21.x.
-
-## Architecture
+## Components
 
 ```text
-Minecraft / Leaf
-      │ Bukkit/Paper events
-      ▼
-MatrixChatBridge ── WebSocket + JSON ──► Matrix bot backend ──► Matrix room
-      ▲                 │     │
-      └─ matrix_message ┘     └─ relay_message ─► other servers in the group
+ Minecraft server                 Bot backend                         Matrix
+┌─────────────────────┐  WebSocket  ┌─────────────────────────┐  bot account ┌──────────┐
+│ MatrixChatBridge    │ ──────────► │ Python program           │ ───────────► │  rooms   │
+│ plugin (.jar)       │ ◄────────── │ Matrix login, routing, DB│ ◄─────────── │          │
+└─────────────────────┘             └─────────────────────────┘              └──────────┘
 ```
 
-The plugin is a **WebSocket client** and the bot backend is a **WebSocket server**. A same-host deployment may listen only on `127.0.0.1:8766`; cross-host deployments must use `wss://` through a TLS reverse proxy. WebSocket provides one full-duplex connection, so the plugin does not open another listening port.
+| Part | What it is | What you configure |
+|---|---|---|
+| **Plugin** | The jar in the server's `plugins/` | Backend URL and token |
+| **Bot backend** | Python program that logs in to Matrix as the bot | Homeserver, bot account, rooms |
+| **Matrix bot account** | An ordinary Matrix account | Register it and invite it to rooms |
 
-A trusted LAN may use a private `ws://` address. Public or untrusted networks must use `wss://`.
+The plugin never stores Matrix credentials; one backend can serve many Minecraft servers.
 
-Messages use JSON; version 0.4.9 speaks protocol `v: 2`. Events have global UUIDs and are confirmed with `ack`. While disconnected, the plugin keeps up to `max-pending-events` unacknowledged events in memory and resends them after reconnecting. See the [complete protocol](docs/protocol.md).
+## Features
 
-## Implemented features
+- Chat, join/quit, death and advancement messages → Matrix; Matrix text/media notices → game
+- Cross-server chat inside a `relay-group` (source excluded, deduplicated, one hop)
+- **Rich text both ways**: Minecraft colors/bold/italic/underline/strikethrough ⇄ Matrix formatting
+- **Per-event rooms**: chat, join/quit, death, advancement and server status can go to different rooms
+- **PlaceholderAPI** templates for messages sent to Matrix
+- **Startup report** (server software/version, plugin status, update availability) and **shutdown notice**
+- Connection-loss alerts after 60 s, with **daily quiet windows** (e.g. a scheduled router reboot)
+- Account binding, mentions, `#list`, `#online` PNG leaderboard, `#ping`, `#game` mini-games, reconnect-spam guard
+- Windows 10/11 `start.bat` (foreground, MCSManager-friendly, `stop` command), Linux `start.sh`, or Docker
+- Per-server 256-bit tokens (only hashes stored), multiple admins with audit log
 
-- Player joins and quits.
-- Player chat; cancelled messages and `/` commands are excluded.
-- Player deaths.
-- Publicly announced advancements; recipe unlocks and hidden advancements are suppressed.
-- Plain-text Matrix messages broadcast into Minecraft.
-- Matrix `!list` or `#list` queries across registered servers.
-- Matrix `#online` or `#在线榜` generates a PNG cumulative-playtime leaderboard.
-- Matrix `#ping` measures backend-to-plugin round trip and displays player ping, TPS, and MSPT.
-- Graceful server stop/restart announcements and a success notice after reconnection; unexpected failures retain debounced health alerts.
-- Leaderboards grouped by server with cached heads, game IDs, persistent playtime, and online state.
-- Shared Matrix/Minecraft games with `#game`: dice, coin toss, and time-limited number guessing.
-- Matrix `!bind` or `#bind` creates a code completed with `/matrixbind <code>` or `/bind <code>`.
-- Independent 256-bit Bearer token per server; only hashes are stored by the backend.
-- Structured cross-server chat by `relay-group`, with source exclusion, global deduplication, and one-hop enforcement.
-- Global UUID bindings for online-mode servers and server-scoped bindings for offline-mode servers.
-- `@vanilla:Steve` name disambiguation and conversion of Matrix mentions to game IDs.
-- Exponential-backoff reconnect, bounded in-memory queue, application acknowledgements, and inbound deduplication.
-- `/matrixbridge status|reconnect|reload` administration commands.
-- `/matrixbridge token generate` for game OPs and the server console.
+## Quick start
 
-## Build
+1. **Bot account** – register e.g. `@chatbot:example.org`, invite it to your room, and copy the room's internal ID (Element → Room settings → Advanced, starts with `!`).
+2. **Backend** – download `matrix-chat-bridge-backend-*.zip` from [Releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases) and extract it.
+   - **Windows**: install [Python 3.11+](https://www.python.org/downloads/) with “Add python.exe to PATH”, run `start.bat`. The first run creates an isolated `.venv`, installs dependencies, writes `config.yml` and exits. Fill in `matrix.homeserver`, `user_id`, `password`, `room_id`, then run `start.bat` again. Type `stop` to shut down, `status` to list connected servers. In **MCSManager** use `start.bat` as the start command and `stop` as the stop command.
+   - **Linux**: `./start.sh` (same flow).
+   - **Docker**: unchanged from 0.4.x, see [backend/README.md](backend/README.md). Without `config.yml` the backend falls back to the old environment variables.
+3. **Plugin** – put `matrix-chat-bridge-*.jar` into `plugins/`, start the server once, set `bridge.server-id` / `server-name`.
+4. **Register** – run `/matrixbridge token generate` in game or console, then in the backend folder:
 
-```powershell
-.\gradlew.bat clean test shadowJar
-```
+   ```bash
+   .venv/bin/python -m app.admin add-server --id survival --name Survival --group main --prompt-token
+   .venv/bin/python -m app.admin add-admin --matrix-id @you:example.org --role owner
+   ```
 
-The artifact is written to `build/libs/matrix-chat-bridge-0.5.0-alpha.1.jar`. The project uses a Java 21 toolchain; Minecraft 1.21.x Leaf also requires at least Java 21.
+   (Windows: `.venv\Scripts\python`.) Check with `/matrixbridge status`, then send `#list` in Matrix.
 
-## Local deployment settings
+## Configuration highlights
 
-The public repository does not store production SSH details. Before using the PowerShell deployment script, copy the example and fill in your own host, port, and user:
-
-```powershell
-Copy-Item .\deploy.local.example.psd1 .\deploy.local.psd1
-```
-
-`deploy.local.psd1` is ignored by Git, as are local release/hotfix artifacts in `dist/`. Deployment scripts read this local configuration automatically.
-
-## Installation
-
-1. Put the non-`plain` JAR in the Minecraft server's `plugins/` directory.
-2. Start the server once to generate `plugins/MatrixChatBridge/config.yml`.
-3. As a game OP or at the console, run `/matrixbridge token generate`; the plugin creates and stores an independent token.
-4. In the backend, run `app.admin add-server` with `--prompt-token` and paste the token into the hidden prompt.
-5. Confirm that the backend listens at `ws://127.0.0.1:8766/minecraft`, or update the plugin's `bridge.url`.
-6. Run `/matrixbridge status` to verify the connection.
-
-## Binding and online queries
-
-1. A Matrix user sends `!bind` or `#bind`; the bot returns a copy-friendly six-character code.
-2. Within ten minutes, the Minecraft player runs `/matrixbind ABC123` or `/bind ABC123`.
-3. The plugin sends `bind_confirm` with the current Minecraft name and UUID. The backend then labels that Matrix user's game messages with the bound name.
-
-When a Matrix user sends `!list` or `#list`, the backend sends `query_list_request` to every connected server. Each plugin returns its `serverId`, online count, and name-sorted player list.
-
-The persistent backend lives in [backend](backend/README.md). Its Docker-mounted SQLite database replaces the old in-memory dictionary and stores bindings, Matrix login state, sync position, and deduplication records. Ten-minute verification codes remain ephemeral and are lost on container restart.
-
-The default token is `CHANGE_ME`. Until it is replaced, the plugin registers event listeners but does not open a WebSocket connection.
-
-## Configuration
-
-The main configuration is `src/main/resources/config.yml`:
-
-- `bridge.url`: backend WebSocket URL. Use loopback on the same host, or `wss://` across untrusted networks.
-- `bridge.server-id`: unique stable ID matching backend registration.
-- `bridge.server-name`: display name, for example `Vanilla`.
-- `bridge.relay-group`: cross-server route such as `main`.
-- `bridge.game-port`: Minecraft game port used only for display and administration.
-- `bridge.token`: independent 256-bit Bearer credential.
-- `bridge.max-pending-events`: maximum unacknowledged events retained in memory.
-- `events.*`: switches for individual event categories.
-- `inbound.format`: MiniMessage format for Matrix-to-game messages. `<sender>`, `<message>`, and `<room>` values are inserted as plain text, preventing Matrix users from injecting tags.
-- `relay.format`: cross-server format with `<server>`, `<server-id>`, `<author>`, `<author-id>`, `<message>`, and `<route>`.
-- `placeholderapi.*` (0.5.0-alpha): with [PlaceholderAPI](https://modrinth.com/plugin/placeholderapi) installed, messages forwarded to Matrix may contain PAPI placeholders; see below.
-
-### PlaceholderAPI integration (alpha)
-
-PlaceholderAPI is an optional soft dependency; without it the plugin behaves exactly like 0.4.9.
+**Plugin `config.yml`**
 
 ```yaml
 placeholderapi:
-  enabled: true
-  strip-colors: true                         # remove §/& and hex color codes
-  chat-format: "[%luckperms_prefix%] {message}"
-  death-format: "{message} (%player_world%)"
-  advancement-format: "{message}"
-  extra:                                     # sent as payload.placeholders; ignored by the current backend
-    level: "%player_level%"
+  chat-format: "[%luckperms_prefix%] {message}"   # only the template is parsed, never player text
+formatting:
+  minecraft-to-matrix: true
+  matrix-to-minecraft: true
+  ignored-colors: ["#FFFFFF"]
+rooms:                       # optional per-server overrides (internal room IDs)
+  chat: ""
+  join-quit: ""
+  death: ""
+  advancement: ""
+  server-status: ""
 ```
 
-- `%...%` is resolved for the event's player; `{message}` becomes the original message text.
-- Only the admin-written template is parsed: placeholders typed by players in chat (e.g. `%server_ip%`) are never expanded.
-- Chat starting with `#` or `!` (bot commands such as `#game`) is always sent unchanged.
-- The rendered text is used for the Matrix room and same-`relay-group` cross-server relay; in-game display is unaffected.
-- No backend upgrade required; protocol remains v2. `/matrixbridge status` reports the integration state.
+**Backend `config.yml`** (fully commented in [backend/config.example.yml](backend/config.example.yml))
 
-Matrix administration requires both a registered full Matrix ID with role `owner` or `admin` and a room power level meeting `ADMIN_POWER_LEVEL` (default 50). Owners can maintain multiple administrators with `!admin`; the final owner cannot be removed. Every change is audited. Plaintext server tokens travel only between the Minecraft console and the backend's hidden prompt, never through an unencrypted room.
+```yaml
+matrix:
+  room_id: "!main:example.org"     # inbound messages and all commands
+  rooms: {death: "!deaths:example.org", server_status: "!ops:example.org"}
+health:
+  grace_seconds: 60
+  quiet_windows: ["04:00-04:15"]   # may cross midnight
+  timezone: "local"                # or an IANA name such as Asia/Shanghai
+notifications: {server_start: true, server_stop: true}
+update_check: {enabled: true, include_prereleases: true}
+```
 
-## Backend responsibilities
+Rooms the bot cannot join fall back to `room_id`. Rich text in both directions is limited to a small safe tag set; Matrix users cannot inject click actions or links into the game.
 
-The backend performs Matrix login, room filtering, and sending, while implementing [protocol v2](docs/protocol.md):
+## Commands
 
-- Authenticate each WebSocket handshake against the server table using its Bearer token and `X-Minecraft-Server-Id`.
-- Deduplicate incoming `player_*` by envelope ID, send it to the correct Matrix room, then return `ack`.
-- Convert Matrix content to plain text and send `matrix_message`, retrying until acknowledged when appropriate.
-- Ignore events from its own bot account to prevent loops.
-- Convert only genuine `player_chat` into structured `relay_message`, exclude the source, and route by group.
+| In game | Permission | Purpose |
+|---|---|---|
+| `/matrixbridge status｜reconnect｜reload` | `matrixbridge.admin` (op) | Status, reconnect, reload |
+| `/matrixbridge token generate` | same | Generate this server's token |
+| `/matrixbind <code>` (`/bind`) | `matrixbridge.bind` (everyone) | Link a Matrix account |
 
-The plugin never stores a Matrix access token or calls the homeserver directly. Matrix credentials and SDK dependencies remain isolated in the backend.
+Matrix (`#` = `!`): `#help`, `#bind`, `#list`, `#online`, `#ping`, `#game help`, `#reconnect status|clear|help`; admins: `#server …`, `#avatar …`, `#reconnect list|clear`, `#admin …`.
 
-## Current reliability boundary
+Backend console: `stop` / `status` / `help`. Admin CLI: `python -m app.admin -h`.
 
-The plugin's unacknowledged queue exists only in memory. A Minecraft process crash or restart therefore loses pending events. If persistence across process restarts becomes necessary, SQLite/WAL can be added to the plugin without changing the protocol. Delivery is at least once, so the backend must deduplicate by message `id`.
+## Build
 
-References: [Paper project setup](https://docs.papermc.io/paper/dev/project-setup/), [Paper 1.21.1 API](https://jd.papermc.io/paper/1.21.1/), and [Leaf](https://github.com/Winds-Studio/Leaf).
+```bash
+./gradlew clean test shadowJar
+cd backend && python -m unittest discover -s tests
+```
+
+## Documentation
+
+[Administrator manual](docs/administrator-manual-0.4.9.en.md) · [Multi-server deployment](docs/deployment-multi-server.en.md) · [Roadmap](docs/multi-platform-roadmap.en.md) · [Protocol v2](docs/protocol.md) · [Changelog](CHANGELOG.md)

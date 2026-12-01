@@ -34,12 +34,11 @@ relay:
   log-to-console: true
 
 # PlaceholderAPI 联动（alpha）。仅当服务器安装了 PlaceholderAPI 时生效，未安装时自动跳过。
-# 以下格式是“发往 Matrix 的纯文本模板”：%xxx% 会按触发事件的玩家解析，
+# 以下格式是“发往 Matrix 的消息模板”：%xxx% 会按触发事件的玩家解析，
 # {message} 替换为原始消息。玩家自己输入的 %xxx% 不会被解析，避免泄露服务器信息。
+# PAPI 结果中的 §/& 颜色代码（含 &#RRGGBB 与 §x 十六进制）会按 formatting 段转换为 Matrix 颜色。
 placeholderapi:
   enabled: true
-  # 去除 PAPI 结果中的 §/& 颜色代码（含 &#RRGGBB 与 §x 十六进制），Matrix 端只显示纯文本。
-  strip-colors: true
   # 玩家聊天。示例: "[%luckperms_prefix%] {message}" 或 "[Lv.%player_level%] {message}"
   # 以 # 或 ! 开头的消息（#game 等机器人命令）始终原样发送，不套用模板。
   chat-format: "{message}"
@@ -51,3 +50,21 @@ placeholderapi:
   extra: {}
   #  prefix: "%luckperms_prefix%"
   #  level: "%player_level%"
+
+# 富文本互转（需要后台 0.5.0-alpha.2 及以上，且后台 formatting.enabled: true）
+formatting:
+  # 游戏颜色 / 加粗 / 斜体 / 下划线 / 删除线 → Matrix 富文本；乱码（&k）→ Matrix 剧透
+  minecraft-to-matrix: true
+  # Matrix 加粗 / 斜体 / 下划线 / 删除线 / 颜色 / 行内代码 → 游戏格式
+  matrix-to-minecraft: true
+  # 不转换到 Matrix 的颜色（白色在浅色主题下看不清）。可写 #RRGGBB 或颜色名，如 yellow。
+  ignored-colors: ["#FFFFFF"]
+
+# 本服各类消息发往的 Matrix 房间（! 开头的内部房间 ID）。留空使用后台配置的房间。
+# 需要先邀请机器人进入该房间；机器人无法加入时自动退回默认房间。
+rooms:
+  chat: ""            # 玩家聊天
+  join-quit: ""       # 上线 / 下线
+  death: ""           # 死亡公告
+  advancement: ""     # 进度公告
+  server-status: ""   # 开服报告 / 关服通知 / 连接异常

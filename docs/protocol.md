@@ -148,3 +148,19 @@ directly, for example `[原版服]<111>234`, without creating a player chat even
 - The backend ignores Matrix events sent by its own bot account.
 - `hello`, `ping`, `pong`, and `ack` are control messages and are not themselves
   acknowledged.
+
+
+## 0.5.0 optional additions
+
+All fields are optional and ignored by older peers.
+
+| Message | Field | Meaning |
+|---|---|---|
+| `hello` | `startup` (bool) | First hello after the plugin was enabled; backend posts a startup report |
+| `hello` | `serverVersion` (string) | Full server version string |
+| `hello` | `pluginStatus` (object) | `placeholderApi` state, `pluginCount` |
+| `hello` | `rooms` (object) | Per-event room overrides: `chat`, `join_quit`, `death`, `advancement`, `server_status` |
+| `server_stopping` | `uptimeSeconds`, `onlineCount` | Shown in the shutdown notice |
+| `player_*` | `message.html` | Matrix HTML subset of the message (sanitised again by the backend) |
+| `player_*` | `placeholders` (object) | Values of `placeholderapi.extra` |
+| `matrix_message` | `formattedBody` | Sanitised HTML subset: `b i u del code br span[data-mx-color, data-mx-spoiler]` |

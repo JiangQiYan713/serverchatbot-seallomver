@@ -8,7 +8,7 @@ import dev.serverchatbot.matrixbridge.protocol.MatrixInboundMessage;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolCodec;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolException;
 import dev.serverchatbot.matrixbridge.protocol.RelayInboundMessage;
-import org.bukkit.plugin.java.JavaPlugin;
+import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -29,7 +29,7 @@ public final class WebSocketBridge implements AutoCloseable {
     private static final int MAX_PROTOCOL_MESSAGE_LENGTH = 65_536;
     private static final int MAX_SEEN_INBOUND_IDS = 2_048;
 
-    private final JavaPlugin plugin;
+    private final MatrixBridgePlugin plugin;
     private final BridgeConfig config;
     private final ProtocolCodec codec;
     private final Consumer<MatrixInboundMessage> inboundConsumer;
@@ -50,7 +50,7 @@ public final class WebSocketBridge implements AutoCloseable {
     private CompletableFuture<Void> sendChain = CompletableFuture.completedFuture(null);
 
     public WebSocketBridge(
-            JavaPlugin plugin,
+            MatrixBridgePlugin plugin,
             BridgeConfig config,
             ProtocolCodec codec,
             Consumer<MatrixInboundMessage> inboundConsumer,
@@ -179,6 +179,17 @@ public final class WebSocketBridge implements AutoCloseable {
         hello.addProperty("serverName", config.serverName());
         hello.addProperty("relayGroup", config.relayGroup());
         hello.addProperty("gamePort", config.gamePort());
+        hello.addProperty("serverVersion", plugin.getServer().getVersion());
+        JsonObject rooms = new JsonObject();
+        config.rooms().forEach(rooms::addProperty);
+        hello.add("rooms", rooms);
+        JsonObject status = new JsonObject();
+        status.addProperty("placeholderApi", plugin.placeholderApiState());
+        status.addProperty("pluginCount", plugin.getServer().getPluginManager().getPlugins().length);
+        hello.add("pluginStatus", status);
+        // True only for the first hello after the server (or plugin) started,
+        // so the bot posts a startup report instead of "connection restored".
+        hello.addProperty("startup", plugin.consumeStartupFlag());
         transmit(webSocket, codec.encode(codec.create("hello", config.serverId(), hello)));
 
         List<String> toRetry;
@@ -259,10 +270,11 @@ public final class WebSocketBridge implements AutoCloseable {
         String sender = ProtocolCodec.requiredPayloadString(payload, "sender");
         String body = ProtocolCodec.requiredPayloadString(payload, "body");
         String displayName = optionalString(payload, "senderDisplayName", sender);
+        String formattedBody = optionalString(payload, "formattedBody", null);
 
         if (rememberInbound(message.id())) {
             inboundConsumer.accept(new MatrixInboundMessage(
-                    message.id(), roomId, eventId, sender, displayName, body
+                    message.id(), roomId, eventId, sender, displayName, body, formattedBody
             ));
         }
         sendAck(message.id());
@@ -377,6 +389,8 @@ public final class WebSocketBridge implements AutoCloseable {
                     JsonObject payload = new JsonObject();
                     payload.addProperty("reason", "server_stopping");
                     payload.addProperty("minecraftVersion", plugin.getServer().getMinecraftVersion());
+                    payload.addProperty("uptimeSeconds", plugin.uptimeSeconds());
+                    payload.addProperty("onlineCount", plugin.getServer().getOnlinePlayers().size());
                     String json = codec.encode(codec.create(
                             "server_stopping", config.serverId(), payload));
                     closing = current.sendText(json, true)

@@ -2,6 +2,7 @@ package dev.serverchatbot.matrixbridge;
 
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
+import dev.serverchatbot.matrixbridge.format.RichText;
 import dev.serverchatbot.matrixbridge.net.WebSocketBridge;
 import dev.serverchatbot.matrixbridge.placeholder.MessageTemplate;
 import dev.serverchatbot.matrixbridge.placeholder.PlaceholderApiResolver;
@@ -10,7 +11,10 @@ import dev.serverchatbot.matrixbridge.protocol.MatrixInboundMessage;
 import dev.serverchatbot.matrixbridge.protocol.BridgeMessage;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolCodec;
 import dev.serverchatbot.matrixbridge.protocol.RelayInboundMessage;
+import io.papermc.paper.text.PaperComponents;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.flattener.ComponentFlattener;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -29,14 +33,18 @@ import java.util.Map;
 import java.security.SecureRandom;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MatrixBridgePlugin extends JavaPlugin {
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private static final int LEADERBOARD_LIMIT = 60;
 
     private volatile BridgeConfig bridgeConfig;
     private volatile WebSocketBridge bridge;
     private volatile PlaceholderResolver placeholderResolver = PlaceholderResolver.NONE;
+    private final AtomicBoolean startupPending = new AtomicBoolean(true);
+    private final long enabledAtNanos = System.nanoTime();
     private final Map<UUID, Long> onlineSinceNanos = new HashMap<>();
 
     @Override
@@ -79,23 +87,55 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         return bridgeConfig;
     }
 
+    /** Text forwarded to Matrix: always a clean plain fallback, plus optional Matrix HTML. */
+    public record OutboundText(String plain, String html) {
+    }
+
     /**
-     * Applies a placeholderapi.*-format template to outbound plain text.
-     * Must run on the server thread because many PAPI expansions read world state.
+     * Applies a placeholderapi.*-format template to an outbound message and
+     * renders it for Matrix. Must run on the server thread because many PAPI
+     * expansions read world state.
      */
-    public String renderOutbound(Player player, String template, String plainMessage) {
+    public OutboundText renderOutbound(Player player, String template, Component message) {
+        Component rendered = message;
         PlaceholderResolver resolver = placeholderResolver;
-        BridgeConfig.PlaceholderSettings settings = bridgeConfig.placeholders();
-        if (!settings.enabled() || !resolver.available()) {
-            return plainMessage;
+        BridgeConfig config = bridgeConfig;
+        if (config.placeholders().enabled() && resolver.available()) {
+            try {
+                rendered = MessageTemplate.renderComponent(template, message,
+                        text -> RichText.fromLegacy(resolver.resolve(player, text)));
+            } catch (RuntimeException exception) {
+                getLogger().warning("PlaceholderAPI 解析失败，已发送原始消息: " + exception);
+                rendered = message;
+            }
         }
+        String plain = PLAIN.serialize(rendered);
+        if (plain.isBlank()) {
+            rendered = message;
+            plain = PLAIN.serialize(message);
+        }
+        String html = null;
+        if (config.formatting().minecraftToMatrix()) {
+            try {
+                html = RichText.toMatrixHtml(rendered, flattener(), config.formatting().ignoredColors());
+            } catch (RuntimeException exception) {
+                getLogger().warning("富文本转换失败，仅发送纯文本: " + exception);
+            }
+        }
+        return new OutboundText(plain, html);
+    }
+
+    /** Raw message (bot commands) without template, still with styling. */
+    public OutboundText plainOutbound(Component message) {
+        return new OutboundText(PLAIN.serialize(message), null);
+    }
+
+    private static ComponentFlattener flattener() {
         try {
-            String rendered = MessageTemplate.render(template, plainMessage,
-                    text -> clean(settings, resolver.resolve(player, text)));
-            return rendered.isBlank() ? plainMessage : rendered;
-        } catch (RuntimeException exception) {
-            getLogger().warning("PlaceholderAPI 解析失败，已发送原始消息: " + exception);
-            return plainMessage;
+            // Paper's flattener renders translatable death/advancement text.
+            return PaperComponents.flattener();
+        } catch (LinkageError | RuntimeException unavailable) {
+            return ComponentFlattener.basic();
         }
     }
 
@@ -109,7 +149,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         JsonObject result = new JsonObject();
         settings.extra().forEach((key, template) -> {
             try {
-                result.addProperty(key, clean(settings, resolver.resolve(player, template)));
+                result.addProperty(key, PLAIN.serialize(RichText.fromLegacy(resolver.resolve(player, template))));
             } catch (RuntimeException exception) {
                 getLogger().warning("PlaceholderAPI 解析 extra." + key + " 失败: " + exception);
             }
@@ -117,9 +157,11 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         return result;
     }
 
-    private static String clean(BridgeConfig.PlaceholderSettings settings, String value) {
-        String text = value == null ? "" : value;
-        return settings.stripColors() ? MessageTemplate.stripLegacyColors(text) : text;
+    public String placeholderApiState() {
+        if (!bridgeConfig.placeholders().enabled()) {
+            return "已关闭";
+        }
+        return placeholderResolver.available() ? "已启用" : "未安装";
     }
 
     private void hookPlaceholderApi() {
@@ -129,6 +171,15 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         } else {
             placeholderResolver = PlaceholderResolver.NONE;
         }
+    }
+
+    /** True exactly once: for the first hello after this plugin instance was enabled. */
+    public boolean consumeStartupFlag() {
+        return startupPending.getAndSet(false);
+    }
+
+    public long uptimeSeconds() {
+        return TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - enabledAtNanos);
     }
 
     public void publish(String type, JsonObject payload) {
@@ -196,12 +247,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     }
 
     private String placeholderSummary() {
-        if (!bridgeConfig.placeholders().enabled()) {
-            return " PlaceholderAPI 联动：已关闭。";
-        }
-        return placeholderResolver.available()
-                ? " PlaceholderAPI 联动：已启用。"
-                : " PlaceholderAPI 联动：未检测到 PlaceholderAPI。";
+        return " PlaceholderAPI 联动：" + placeholderApiState() + "。";
     }
 
     private void startConfiguredBridge() {
@@ -230,12 +276,30 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     private void acceptMatrixMessage(MatrixInboundMessage message) {
         BridgeConfig config = bridgeConfig;
         String body = truncate(message.body(), config.maxInboundMessageLength());
+        // Styled text only when it fits; an over-long message falls back to the
+        // truncated plain body.
+        Component styledBody = null;
+        if (config.formatting().matrixToMinecraft() && message.formattedBody() != null
+                && body.equals(message.body())) {
+            try {
+                styledBody = RichText.fromMatrixHtml(message.formattedBody());
+                String styledPlain = PLAIN.serialize(styledBody);
+                if (styledPlain.codePointCount(0, styledPlain.length()) > config.maxInboundMessageLength()) {
+                    styledBody = null;
+                }
+            } catch (RuntimeException exception) {
+                getLogger().warning("Matrix 富文本解析失败，改用纯文本: " + exception);
+                styledBody = null;
+            }
+        }
         Component rendered;
         try {
             rendered = MINI_MESSAGE.deserialize(
                     config.inboundFormat(),
                     Placeholder.unparsed("sender", message.senderDisplayName()),
-                    Placeholder.unparsed("message", body),
+                    styledBody != null
+                            ? Placeholder.component("message", styledBody)
+                            : Placeholder.unparsed("message", body),
                     Placeholder.unparsed("room", message.roomId())
             );
         } catch (RuntimeException exception) {

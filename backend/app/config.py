@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+ROOM_KINDS = ("chat", "join_quit", "death", "advancement", "server_status")
+ROOM_ID_PATTERN = re.compile(r"![^\s:]+:\S+")
 
 
 def _secret(name: str, default: str = "") -> str:
@@ -60,8 +65,132 @@ class Settings:
     reconnect_guard_rapid_max_session_seconds: int = 30
     reconnect_guard_rapid_threshold: int = 3
     server_health_enabled: bool = True
-    server_health_grace_seconds: int = 30
+    server_health_grace_seconds: int = 60
     server_health_min_notice_interval_seconds: int = 60
+    # "HH:MM-HH:MM" windows during which connection-loss alerts are held back.
+    server_health_quiet_windows: tuple[str, ...] = ()
+    # "local" (this machine) or an IANA name such as "Asia/Shanghai".
+    timezone: str = "local"
+    notify_server_start: bool = True
+    notify_server_stop: bool = True
+    # Optional per-event Matrix rooms; missing kinds fall back to room_id.
+    rooms: dict[str, str] = field(default_factory=dict)
+    formatting_enabled: bool = True
+    update_check_enabled: bool = True
+    update_repository: str = "JiangQiYan713/serverchatbot-seallomver"
+    update_include_prereleases: bool = True
+    update_check_interval_hours: int = 6
+
+    def room_for(self, kind: str) -> str:
+        return self.rooms.get(kind) or self.room_id
+
+    @classmethod
+    def load(cls, config_path: Path | None = None) -> "Settings":
+        """Reads config.yml; falls back to legacy environment variables
+        (Docker deployments from 0.4.x) when no config file exists."""
+        path = config_path or default_config_path()
+        if path.is_file():
+            return cls.from_yaml(path)
+        if os.getenv("MATRIX_URL"):
+            return cls.from_environment()
+        raise FileNotFoundError(
+            f"找不到配置文件 {path}；请复制 config.example.yml 为 config.yml 并填写。"
+        )
+
+    @classmethod
+    def from_yaml(cls, path: Path) -> "Settings":
+        import yaml
+
+        with path.open("r", encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path} 顶层必须是映射")
+        base = path.resolve().parent
+        cfg = _Section(raw, "")
+        matrix = cfg.section("matrix")
+        websocket = cfg.section("websocket")
+        storage = cfg.section("storage")
+        binding = cfg.section("binding")
+        avatar = cfg.section("avatar")
+        guard = cfg.section("reconnect_guard")
+        health = cfg.section("health")
+        notify = cfg.section("notifications")
+        update = cfg.section("update_check")
+        formatting = cfg.section("formatting")
+
+        password = str(matrix.get("password", "") or "")
+        password_file = str(matrix.get("password_file", "") or "")
+        if not password and password_file:
+            password = _resolve(base, password_file).read_text(encoding="utf-8").rstrip("\r\n")
+        if not password:
+            password = _secret("MATRIX_PASSWORD")
+
+        rooms_raw = matrix.section("rooms")
+        rooms: dict[str, str] = {}
+        for kind in ROOM_KINDS:
+            value = str(rooms_raw.get(kind, "") or "").strip()
+            if value:
+                if not ROOM_ID_PATTERN.fullmatch(value):
+                    raise ValueError(f"matrix.rooms.{kind} 必须是 ! 开头的内部房间 ID")
+                rooms[kind] = value
+
+        windows = health.get("quiet_windows", []) or []
+        if isinstance(windows, str):
+            windows = [windows]
+        if not isinstance(windows, list):
+            raise ValueError("health.quiet_windows 必须是列表")
+
+        settings = cls(
+            matrix_url=str(matrix.get("homeserver", "")).rstrip("/"),
+            matrix_id=str(matrix.get("user_id", "")),
+            matrix_password=password,
+            room_id=str(matrix.get("room_id", "")),
+            ws_host=str(websocket.get("host", "127.0.0.1")),
+            ws_port=websocket.positive("port", 8766),
+            database_path=_resolve(base, str(storage.get("database", "data/bridge.db"))),
+            max_matrix_message_length=matrix.positive("max_message_length", 256),
+            bind_token_ttl_seconds=binding.positive("token_ttl_seconds", 600),
+            unbound_reminder_cooldown_seconds=binding.positive(
+                "unbound_reminder_cooldown_seconds", 300
+            ),
+            matrix_relay_group=str(matrix.get("relay_group", "main")).strip(),
+            binding_mode=str(binding.get("mode", "scoped")).strip().casefold(),
+            admin_power_level=matrix.positive("admin_power_level", 50),
+            avatar_enabled=avatar.boolean("enabled", True),
+            avatar_display_mode=str(avatar.get("display_mode", "text")).strip().casefold(),
+            avatar_directory=_resolve(base, str(avatar.get("directory", "data/avatars"))),
+            avatar_lookup_timeout_seconds=avatar.positive("lookup_timeout_seconds", 8),
+            reconnect_guard_enabled=guard.boolean("enabled", True),
+            reconnect_guard_window_seconds=guard.positive("window_seconds", 600),
+            reconnect_guard_min_session_seconds=guard.positive("min_session_seconds", 60),
+            reconnect_guard_max_session_seconds=guard.positive("max_session_seconds", 180),
+            reconnect_guard_threshold=guard.positive("threshold", 2),
+            reconnect_guard_quiet_seconds=guard.positive("quiet_seconds", 900),
+            reconnect_guard_rapid_window_seconds=guard.positive("rapid_window_seconds", 60),
+            reconnect_guard_rapid_max_session_seconds=guard.positive(
+                "rapid_max_session_seconds", 30
+            ),
+            reconnect_guard_rapid_threshold=guard.positive("rapid_threshold", 3),
+            server_health_enabled=health.boolean("enabled", True),
+            server_health_grace_seconds=health.positive("grace_seconds", 60),
+            server_health_min_notice_interval_seconds=health.positive(
+                "min_notice_interval_seconds", 60
+            ),
+            server_health_quiet_windows=tuple(str(item) for item in windows),
+            timezone=str(health.get("timezone", "local") or "local").strip(),
+            notify_server_start=notify.boolean("server_start", True),
+            notify_server_stop=notify.boolean("server_stop", True),
+            rooms=rooms,
+            formatting_enabled=formatting.boolean("enabled", True),
+            update_check_enabled=update.boolean("enabled", True),
+            update_repository=str(
+                update.get("repository", "JiangQiYan713/serverchatbot-seallomver")
+            ).strip(),
+            update_include_prereleases=update.boolean("include_prereleases", True),
+            update_check_interval_hours=update.positive("interval_hours", 6),
+        )
+        settings.validate()
+        return settings
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -118,12 +247,17 @@ class Settings:
             ),
             server_health_enabled=_boolean("SERVER_HEALTH_ENABLED", True),
             server_health_grace_seconds=_positive_int(
-                "SERVER_HEALTH_GRACE_SECONDS", 30
+                "SERVER_HEALTH_GRACE_SECONDS", 60
             ),
             server_health_min_notice_interval_seconds=_positive_int(
                 "SERVER_HEALTH_MIN_NOTICE_INTERVAL_SECONDS", 60
             ),
         )
+        settings.validate()
+        return settings
+
+    def validate(self) -> None:
+        settings = self
         if not settings.matrix_relay_group:
             raise ValueError("MATRIX_RELAY_GROUP must not be blank")
         if not settings.matrix_url.startswith("https://"):
@@ -162,4 +296,53 @@ class Settings:
                 "RECONNECT_GUARD_RAPID_WINDOW_SECONDS must be at least "
                 "RECONNECT_GUARD_RAPID_MAX_SESSION_SECONDS"
             )
-        return settings
+        # Imported lazily to keep config importable without zoneinfo data.
+        from .schedule import QuietWindows, resolve_timezone
+
+        QuietWindows.parse(settings.server_health_quiet_windows)
+        resolve_timezone(settings.timezone)
+
+
+def default_config_path() -> Path:
+    explicit = os.getenv("MATRIX_BRIDGE_CONFIG")
+    if explicit:
+        return Path(explicit)
+    # backend/app/config.py -> backend/config.yml
+    return Path(__file__).resolve().parent.parent / "config.yml"
+
+
+def _resolve(base: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else base / path
+
+
+class _Section:
+    def __init__(self, data: Any, prefix: str):
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError(f"{prefix or '配置'} 必须是映射")
+        self.data = data
+        self.prefix = prefix
+
+    def _name(self, key: str) -> str:
+        return f"{self.prefix}.{key}" if self.prefix else key
+
+    def get(self, key: str, default: Any = None) -> Any:
+        value = self.data.get(key, default)
+        return default if value is None else value
+
+    def section(self, key: str) -> "_Section":
+        return _Section(self.data.get(key), self._name(key))
+
+    def positive(self, key: str, default: int) -> int:
+        value = self.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"{self._name(key)} 必须是正整数")
+        return value
+
+    def boolean(self, key: str, default: bool) -> bool:
+        value = self.get(key, default)
+        if not isinstance(value, bool):
+            raise ValueError(f"{self._name(key)} 必须是 true 或 false")
+        return value

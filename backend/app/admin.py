@@ -12,6 +12,15 @@ from pathlib import Path
 from .database import Database
 
 
+def database_path() -> Path:
+    """Same database the bot uses: config.yml first, legacy env otherwise."""
+    from .config import Settings, default_config_path
+
+    if default_config_path().is_file():
+        return Settings.load().database_path
+    return Path(os.getenv("DATABASE_PATH", "/data/bridge.db"))
+
+
 SERVER_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 MATRIX_ID_PATTERN = re.compile(r"@[^\s:]+:\S+")
 
@@ -64,7 +73,7 @@ def main() -> None:
     subparsers.add_parser("list-admins", help="list authorized Matrix admins")
 
     args = parser.parse_args()
-    database = Database(Path(os.getenv("DATABASE_PATH", "/data/bridge.db")))
+    database = Database(database_path())
     try:
         if args.command == "add-server":
             if not SERVER_ID_PATTERN.fullmatch(args.id):

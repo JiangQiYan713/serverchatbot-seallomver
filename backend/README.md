@@ -1,4 +1,9 @@
-# Matrix server-chat backend 0.4.9
+# Matrix server-chat backend 0.5.0-alpha.2
+
+> 0.5.0 起推荐使用 `config.yml` + `start.bat`（Windows）/ `start.sh`（Linux）直接运行，
+> 步骤见[项目 README](../README.md#第-2-步部署机器人后端)。本文以下内容为 Docker 部署方式：
+> 没有 `config.yml` 时后端读取 `.env` 环境变量，与 0.4.x 相同。
+> Docker 方式中 `SERVER_HEALTH_GRACE_SECONDS` 默认值已改为 60。
 
 Python/SQLite/Docker 后端，实现 MatrixChatBridge 协议 v2。
 
@@ -228,7 +233,7 @@ RECONNECT_GUARD_QUIET_SECONDS: "900"
 
 ```yaml
 SERVER_HEALTH_ENABLED: "true"
-SERVER_HEALTH_GRACE_SECONDS: "30"
+SERVER_HEALTH_GRACE_SECONDS: "60"
 SERVER_HEALTH_MIN_NOTICE_INTERVAL_SECONDS: "60"
 ```
 

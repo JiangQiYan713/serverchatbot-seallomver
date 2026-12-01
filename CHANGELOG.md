@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0-alpha.2 - 2026-12-01
+
+Plugin
+- Rich text both ways: Minecraft colors (incl. hex), bold, italic, underline,
+  strikethrough and obfuscated (as spoiler) are sent to Matrix as HTML; Matrix
+  bold/italic/underline/strikethrough/color/inline code are shown in game.
+  PlaceholderAPI color codes are converted instead of stripped
+  (`placeholderapi.strip-colors` removed). New `formatting` section.
+- Per-server room overrides via the new `rooms` section.
+- `hello` now carries `startup`, `serverVersion`, `pluginStatus` and `rooms`;
+  `server_stopping` carries `uptimeSeconds` and `onlineCount`.
+
+Backend
+- Configuration moved to `config.yml` (see `config.example.yml`); legacy
+  environment variables still work when no `config.yml` exists (Docker).
+- Windows 10/11 support: `start.bat` creates an isolated `.venv`, installs
+  dependencies and runs in the foreground; `start.sh` does the same on Linux.
+  Console commands `stop`, `status`, `help` (MCSManager compatible).
+- Startup report (server software/version, plugin status, update check against
+  GitHub Releases) and richer shutdown notice; both can be toggled.
+- Per-event Matrix rooms (`matrix.rooms`), with plugin overrides.
+- Connection-loss alert delay default raised from 30 s to 60 s; new daily
+  `health.quiet_windows` with configurable `health.timezone` (default: local).
+- New dependencies: PyYAML, tzdata.
+
+Protocol remains version 2; all new fields are optional. Upgrade plugin and
+backend together to use the new features.
+
 ## 0.5.0-alpha.1 - 2026-12-01
 
 - Added optional PlaceholderAPI integration (soft dependency): chat, death and
