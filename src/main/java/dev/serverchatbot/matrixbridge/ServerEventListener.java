@@ -42,6 +42,7 @@ public final class ServerEventListener implements Listener {
             }
             JsonObject payload = playerPayload(player);
             addMessage(payload, joinMessage);
+            addLayout(payload, player, "join", joinMessage);
             addExtraPlaceholders(payload, player);
             plugin.publish("player_join", payload);
         };
@@ -63,6 +64,7 @@ public final class ServerEventListener implements Listener {
         }
         JsonObject payload = playerPayload(event.getPlayer());
         addMessage(payload, event.quitMessage());
+        addLayout(payload, event.getPlayer(), "quit", event.quitMessage());
         plugin.publish("player_quit", payload);
     }
 
@@ -91,6 +93,7 @@ public final class ServerEventListener implements Listener {
                     ? plugin.plainOutbound(message)
                     : plugin.renderOutbound(player, placeholders().chatFormat(), message);
             addMessage(payload, message, outbound);
+            addLayout(payload, player, "chat", message);
             addExtraPlaceholders(payload, player);
             plugin.publish("player_chat", payload);
         };
@@ -111,6 +114,9 @@ public final class ServerEventListener implements Listener {
         Player player = event.getEntity();
         JsonObject payload = playerPayload(player);
         addRenderedMessage(payload, player, event.deathMessage(), placeholders().deathFormat());
+        if (event.deathMessage() != null) {
+            addLayout(payload, player, "death", event.deathMessage());
+        }
         addExtraPlaceholders(payload, player);
         plugin.publish("player_death", payload);
     }
@@ -129,6 +135,7 @@ public final class ServerEventListener implements Listener {
         JsonObject payload = playerPayload(event.getPlayer());
         payload.addProperty("advancementKey", event.getAdvancement().getKey().asString());
         addRenderedMessage(payload, event.getPlayer(), announcement, placeholders().advancementFormat());
+        addLayout(payload, event.getPlayer(), "advancement", announcement);
         addExtraPlaceholders(payload, event.getPlayer());
         plugin.publish("player_advancement", payload);
     }
@@ -157,6 +164,22 @@ public final class ServerEventListener implements Listener {
             return;
         }
         addMessage(payload, message, plugin.renderOutbound(player, template, message));
+    }
+
+    /**
+     * message.layout = the whole line for Matrix (message-format). Older
+     * backends ignore it and keep using message.plain with their own prefix.
+     */
+    private void addLayout(JsonObject payload, Player player, String kind, Component message) {
+        JsonObject layout = plugin.renderLayout(player, kind, message);
+        if (layout == null) {
+            return;
+        }
+        JsonObject serialized = payload.has("message") && payload.get("message").isJsonObject()
+                ? payload.getAsJsonObject("message")
+                : new JsonObject();
+        serialized.add("layout", layout);
+        payload.add("message", serialized);
     }
 
     private void addExtraPlaceholders(JsonObject payload, Player player) {

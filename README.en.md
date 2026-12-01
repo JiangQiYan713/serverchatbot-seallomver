@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **0.5.0-beta.3** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
+> Current version **0.5.0**. For Paper / Leaf on Minecraft 1.21.x, Java 21.
 
 ## Components
 
@@ -30,7 +30,8 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 - Cross-server chat inside a `relay-group` (source excluded, deduplicated, one hop)
 - **Rich text both ways**: Minecraft colors/bold/italic/underline/strikethrough ⇄ Matrix formatting
 - **Per-event rooms**: chat, join/quit, death, advancement and server status can go to different rooms
-- **PlaceholderAPI** templates for messages sent to Matrix
+- **Message format** (`message-format`): one template per event type controls the whole line in Matrix: `{avatar}`, `{server}`, `{player}`, `{displayname}`, `{message}`, `{world}`, `{online}`…, PlaceholderAPI `%xxx%`, legacy colors `&6` / `&#RRGGBB` / `&l` (shown as real Matrix colors and bold) and Markdown `**bold**`. Every option is documented in the plugin `config.yml`
+- **PlaceholderAPI** placeholders in those templates
 - **Startup report** (server software/version, plugin status, update availability) and **shutdown notice**
 - Connection-loss alerts after 60 s, with **daily quiet windows** (e.g. a scheduled router reboot)
 - Account binding, mentions, `#list`, `#online` PNG leaderboard, `#ping`, `#game` mini-games, reconnect-spam guard
@@ -64,8 +65,11 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 **Plugin `config.yml`**
 
 ```yaml
+message-format:
+  chat: "{avatar}&6[{server}]&r %luckperms_prefix%**{displayname}**&7: &r{message}"
+  death: "{avatar}&c☠&r {message} &7({world})"
 placeholderapi:
-  chat-format: "[%luckperms_prefix%] {message}"   # only the template is parsed, never player text
+  enabled: true                 # only templates are parsed, never player text
 formatting:
   minecraft-to-matrix: true
   matrix-to-minecraft: true

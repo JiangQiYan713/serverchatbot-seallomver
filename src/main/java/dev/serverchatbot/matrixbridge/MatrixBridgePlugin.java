@@ -2,6 +2,7 @@ package dev.serverchatbot.matrixbridge;
 
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
+import dev.serverchatbot.matrixbridge.format.LayoutTemplate;
 import dev.serverchatbot.matrixbridge.format.RichText;
 import dev.serverchatbot.matrixbridge.net.WebSocketBridge;
 import dev.serverchatbot.matrixbridge.placeholder.MessageTemplate;
@@ -123,6 +124,64 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             }
         }
         return new OutboundText(plain, html);
+    }
+
+    /**
+     * Renders a message-format template into {@code message.layout}: the
+     * whole line as Matrix should show it. Returns null when the layout is
+     * disabled or the template is empty, so the backend uses its default.
+     */
+    public JsonObject renderLayout(Player player, String kind, Component message) {
+        BridgeConfig config = bridgeConfig;
+        if (!config.layout().enabled()) {
+            return null;
+        }
+        String template = config.layout().template(kind);
+        if (template.isBlank()) {
+            return null;
+        }
+        PlaceholderResolver resolver = placeholderResolver;
+        boolean papi = config.placeholders().enabled() && resolver.available();
+        Component safeMessage = message == null ? Component.empty() : LayoutTemplate.stripMarkers(message);
+        Component rendered;
+        try {
+            rendered = LayoutTemplate.render(template, name -> switch (name) {
+                case "avatar" -> Component.text(LayoutTemplate.AVATAR_MARKER);
+                case "server" -> Component.text(LayoutTemplate.SERVER_MARKER);
+                case "message" -> safeMessage;
+                case "player" -> Component.text(player.getName());
+                case "displayname" -> LayoutTemplate.stripMarkers(player.displayName());
+                case "uuid" -> Component.text(player.getUniqueId().toString());
+                case "world" -> Component.text(player.getWorld().getName());
+                case "online" -> Component.text(getServer().getOnlinePlayers().size());
+                case "max_players" -> Component.text(getServer().getMaxPlayers());
+                default -> null;
+            }, token -> {
+                if (!papi) {
+                    return null;
+                }
+                String value = resolver.resolve(player, token);
+                // An unknown placeholder comes back unchanged; keep it as text.
+                return value == null || value.equals(token)
+                        ? null
+                        : LayoutTemplate.stripMarkers(RichText.fromLegacy(value));
+            });
+        } catch (RuntimeException exception) {
+            getLogger().warning("message-format." + kind + " 渲染失败，使用后台默认格式: " + exception);
+            return null;
+        }
+        JsonObject layout = new JsonObject();
+        layout.addProperty("plain", RichText.toMarkdown(rendered, flattener()));
+        try {
+            String html = RichText.toMatrixHtml(rendered, flattener(),
+                    config.formatting().ignoredColors(), config.formatting().minecraftToMatrix());
+            if (html != null) {
+                layout.addProperty("html", html);
+            }
+        } catch (RuntimeException exception) {
+            getLogger().warning("富文本转换失败，仅发送纯文本: " + exception);
+        }
+        return layout;
     }
 
     /** Raw message (bot commands) without template, still with styling. */

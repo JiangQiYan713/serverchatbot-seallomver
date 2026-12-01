@@ -57,31 +57,13 @@ public final class RichText {
      *                      clients (white text on a light theme, for example)
      */
     public static String toMatrixHtml(Component component, ComponentFlattener flattener, Set<TextColor> ignoredColors) {
-        List<Segment> segments = new ArrayList<>();
-        Deque<Style> styles = new ArrayDeque<>();
-        styles.push(Style.empty());
-        flattener.flatten(component, new FlattenerListener() {
-            @Override
-            public void pushStyle(@NotNull Style style) {
-                // Child values win; missing values are inherited from the parent.
-                styles.push(style.merge(styles.peek(), Style.Merge.Strategy.IF_ABSENT_ON_TARGET));
-            }
+        return toMatrixHtml(component, flattener, ignoredColors, true);
+    }
 
-            @Override
-            public void component(@NotNull String text) {
-                if (!text.isEmpty()) {
-                    segments.add(new Segment(Format.of(styles.peek(), ignoredColors), text));
-                }
-            }
-
-            @Override
-            public void popStyle(@NotNull Style style) {
-                if (styles.size() > 1) {
-                    styles.pop();
-                }
-            }
-        });
-
+    /** @param colors false drops every colour but keeps bold, italic and so on */
+    public static String toMatrixHtml(Component component, ComponentFlattener flattener,
+                                      Set<TextColor> ignoredColors, boolean colors) {
+        List<Segment> segments = segments(component, flattener, ignoredColors, colors);
         boolean styled = false;
         StringBuilder html = new StringBuilder();
         Format open = Format.NONE;
@@ -97,6 +79,67 @@ public final class RichText {
         }
         appendRun(html, open, run);
         return styled ? html.toString() : null;
+    }
+
+    /**
+     * Plain-text fallback for Matrix {@code body}: bold, italic, underline,
+     * strikethrough, spoiler and code as Markdown; colours are dropped.
+     */
+    public static String toMarkdown(Component component, ComponentFlattener flattener) {
+        StringBuilder result = new StringBuilder();
+        List<String> open = List.of();
+        StringBuilder run = new StringBuilder();
+        for (Segment segment : segments(component, flattener, Set.of(), false)) {
+            List<String> markers = segment.format().markdown();
+            if (!markers.equals(open)) {
+                appendMarkdown(result, open, run);
+                open = markers;
+                run.setLength(0);
+            }
+            run.append(segment.text());
+        }
+        appendMarkdown(result, open, run);
+        return result.toString();
+    }
+
+    private static void appendMarkdown(StringBuilder result, List<String> markers, CharSequence text) {
+        if (text.isEmpty()) {
+            return;
+        }
+        markers.forEach(result::append);
+        result.append(text);
+        for (int i = markers.size() - 1; i >= 0; i--) {
+            result.append(markers.get(i));
+        }
+    }
+
+    private static List<Segment> segments(Component component, ComponentFlattener flattener,
+                                          Set<TextColor> ignoredColors, boolean colors) {
+        List<Segment> segments = new ArrayList<>();
+        Deque<Style> styles = new ArrayDeque<>();
+        styles.push(Style.empty());
+        flattener.flatten(component, new FlattenerListener() {
+            @Override
+            public void pushStyle(@NotNull Style style) {
+                // Child values win; missing values are inherited from the parent.
+                styles.push(style.merge(styles.peek(), Style.Merge.Strategy.IF_ABSENT_ON_TARGET));
+            }
+
+            @Override
+            public void component(@NotNull String text) {
+                if (!text.isEmpty()) {
+                    segments.add(new Segment(Format.of(styles.peek(), ignoredColors, colors), text));
+                }
+            }
+
+            @Override
+            public void popStyle(@NotNull Style style) {
+                if (styles.size() > 1) {
+                    styles.pop();
+                }
+            }
+        });
+        return segments;
     }
 
     private static void appendRun(StringBuilder html, Format format, CharSequence text) {
@@ -132,9 +175,9 @@ public final class RichText {
     private record Format(String color, boolean spoiler, List<String> tags) {
         static final Format NONE = new Format(null, false, List.of());
 
-        static Format of(Style style, Set<TextColor> ignoredColors) {
+        static Format of(Style style, Set<TextColor> ignoredColors, boolean colors) {
             TextColor color = style.color();
-            String hex = color == null || ignoredColors.contains(TextColor.color(color.value()))
+            String hex = !colors || color == null || ignoredColors.contains(TextColor.color(color.value()))
                     ? null
                     : color.asHexString().toUpperCase(Locale.ROOT);
             List<String> tags = new ArrayList<>(4);
@@ -150,8 +193,28 @@ public final class RichText {
             if (style.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE) {
                 tags.add("del");
             }
+            if (LayoutTemplate.CODE_FONT.equals(style.font())) {
+                tags.add("code");
+            }
             boolean spoiler = style.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE;
             return new Format(hex, spoiler, List.copyOf(tags));
+        }
+
+        List<String> markdown() {
+            List<String> markers = new ArrayList<>(6);
+            for (String tag : tags) {
+                markers.add(switch (tag) {
+                    case "b" -> "**";
+                    case "i" -> "*";
+                    case "u" -> "__";
+                    case "del" -> "~~";
+                    default -> "`";
+                });
+            }
+            if (spoiler) {
+                markers.add("||");
+            }
+            return List.copyOf(markers);
         }
     }
 

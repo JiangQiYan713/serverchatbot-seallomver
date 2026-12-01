@@ -149,6 +149,23 @@ def plugin_html(payload: dict[str, object]) -> str | None:
     return cleaned if cleaned.strip() else None
 
 
+def plugin_layout(payload: dict[str, object]) -> tuple[str, str | None] | None:
+    """``message.layout`` from a plugin event (message-format): the whole line
+    as (plain/Markdown fallback, sanitised HTML or None), or None if absent."""
+    message = payload.get("message")
+    layout = message.get("layout") if isinstance(message, dict) else None
+    if not isinstance(layout, dict):
+        return None
+    plain = layout.get("plain")
+    if not isinstance(plain, str) or not plain.strip() or len(plain) > 8_192:
+        return None
+    raw = layout.get("html")
+    cleaned = None
+    if isinstance(raw, str) and raw.strip() and len(raw) <= 16_384:
+        cleaned = sanitize_html(raw) or None
+    return plain, cleaned
+
+
 def matrix_event_html(event: object, mention_names: dict[str, str]) -> str | None:
     """Sanitised formatted_body of a Matrix event, only when it carries styling."""
     source = getattr(event, "source", {})

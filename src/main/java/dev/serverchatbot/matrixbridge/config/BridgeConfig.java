@@ -35,7 +35,8 @@ public record BridgeConfig(
         boolean logRelayToConsole,
         PlaceholderSettings placeholders,
         FormattingSettings formatting,
-        Map<String, String> rooms
+        Map<String, String> rooms,
+        LayoutSettings layout
 ) {
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     // Internal room ID (!opaque:server) or alias (#name:server); the bot resolves aliases.
@@ -99,8 +100,32 @@ public record BridgeConfig(
                 config.getBoolean("relay.log-to-console", true),
                 placeholderSettings(config),
                 formattingSettings(config),
-                rooms(config)
+                rooms(config),
+                layoutSettings(config)
         );
+    }
+
+    /** Event kinds with a message-format template. */
+    public static final List<String> LAYOUT_KINDS = List.of("chat", "join", "quit", "death", "advancement");
+
+    private static LayoutSettings layoutSettings(FileConfiguration config) {
+        // A config written before message-format existed keeps its
+        // placeholderapi.*-format templates, wrapped in the old prefix.
+        Map<String, String> fallback = Map.of(
+                "chat", "{avatar}[{server}]<{player}> " + config.getString("placeholderapi.chat-format", "{message}"),
+                "join", "{avatar}[{server}]{player}上线了",
+                "quit", "{avatar}[{server}]{player}下线了",
+                "death", "{avatar}[{server}]" + config.getString("placeholderapi.death-format", "{message}"),
+                "advancement", "{avatar}[{server}]"
+                        + config.getString("placeholderapi.advancement-format", "{message}")
+        );
+        Map<String, String> templates = new LinkedHashMap<>();
+        for (String kind : LAYOUT_KINDS) {
+            String path = "message-format." + kind;
+            String value = config.isSet(path) ? config.getString(path) : fallback.get(kind);
+            templates.put(kind, value == null ? "" : value);
+        }
+        return new LayoutSettings(config.getBoolean("message-format.enabled", true), Map.copyOf(templates));
     }
 
     private static FormattingSettings formattingSettings(FileConfiguration config) {
@@ -164,6 +189,16 @@ public record BridgeConfig(
                 config.getString("placeholderapi.advancement-format", "{message}"),
                 Map.copyOf(extra)
         );
+    }
+
+    /**
+     * message-format: templates for the whole line shown in Matrix.
+     * An empty template means "send nothing special" (backend default layout).
+     */
+    public record LayoutSettings(boolean enabled, Map<String, String> templates) {
+        public String template(String kind) {
+            return templates.getOrDefault(kind, "");
+        }
     }
 
     public boolean hasPlaceholderToken() {

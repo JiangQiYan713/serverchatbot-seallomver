@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 - 2026-12-01
+
+First stable 0.5 release.
+
+Plugin
+- New `message-format` section: one template per event (chat, join, quit,
+  death, advancement) lays out the whole line shown in Matrix. Templates mix
+  `{avatar}` `{server}` `{player}` `{displayname}` `{message}` `{world}`
+  `{uuid}` `{online}` `{max_players}`, PlaceholderAPI `%xxx%`, legacy codes
+  (`&0-&f`, `&#RRGGBB`, `&x&R&R&G&G&B&B`, `&l &o &n &m &k &r`, also with `§`)
+  and Markdown (`**bold** *italic* __underline__ ~~strike~~ ||spoiler||
+  `code``, `\` escapes). Colours become real Matrix colours; the plain body
+  fallback uses Markdown. Values keep their own colours to themselves.
+- Configs without `message-format` keep their `placeholderapi.*-format`
+  output unchanged. The config file is commented in detail.
+
+Backend
+- Uses `message.layout` when present: fills in the avatar and the server
+  display name, links mentions found in the player's text. Other Minecraft
+  servers still receive the player's own text. Older plugins are unaffected.
+
 ## 0.5.0-beta.3 - 2026-12-01
 
 - Fix: downloads (self-update zip, player skins) read only the first chunk

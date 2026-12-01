@@ -38,7 +38,7 @@ from websockets.exceptions import ConnectionClosed
 from . import __version__
 from .avatars import AvatarManager
 from .config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
-from .formatting import matrix_event_html, plugin_html
+from .formatting import matrix_event_html, plugin_html, plugin_layout
 from .network import RouteMonitor, RouteSessions
 from .schedule import QuietWindows, resolve_timezone
 from .selfupdate import plugin_jar_url
@@ -51,6 +51,7 @@ from .mentions import (
     avatar_message_content,
     bind_token_notice_content,
     game_chat_content,
+    layout_content,
     multiline_text_content,
     replace_matrix_mentions,
     user_notice_content,
@@ -1086,7 +1087,21 @@ class MatrixBridgeService:
         message_html = (
             plugin_html(payload) if self.settings.formatting_enabled else None
         )
-        if message_type == "player_join":
+        layout = plugin_layout(payload)
+        if layout is not None:
+            layout_plain, layout_html = layout
+            content = layout_content(
+                layout_plain,
+                layout_html if self.settings.formatting_enabled else None,
+                server.display_name,
+                player_name,
+                avatar_mxc_uri,
+                self.avatar_display_mode,
+                self._mention_targets(server.relay_group)
+                if message_type == "player_chat" else None,
+                plain_text,
+            )
+        elif message_type == "player_join":
             content = avatar_message_content(
                 f"[{server.display_name}]{player_name}上线了",
                 player_name,

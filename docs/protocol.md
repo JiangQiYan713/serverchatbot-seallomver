@@ -164,4 +164,5 @@ All fields are optional and ignored by older peers.
 | `player_*` | `message.html` | Matrix HTML subset of the message (sanitised again by the backend) |
 | `player_*` | `placeholders` (object) | Values of `placeholderapi.extra` |
 | `matrix_message` | `formattedBody` | Sanitised HTML subset: `b i u del code br span[data-mx-color, data-mx-spoiler]` |
+| `player_*` | `message.layout` (object, 0.5.0) | Whole line for Matrix from `message-format`: `plain` (Markdown fallback) and optional `html`; U+E000 marks `{avatar}`, U+E001 marks `{server}`, filled in by the backend. `message.plain` stays the player's own text |
 | `player_*` | `skinTexture` (string, beta.2) | `textures.minecraft.net` skin URL from the player's profile (SkinsRestorer or online mode); used for avatars |

@@ -86,6 +86,36 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.service.database.close()
         self.temporary_directory.cleanup()
 
+    async def test_layout_from_plugin_replaces_default_prefix(self) -> None:
+        self.service.database.save_binding(
+            "@alice:example.org", "vanilla", "Steve", "uuid-steve", "scoped",
+        )
+        survival_socket = FakeWebSocket()
+        self.service.servers = {"vanilla": FakeWebSocket(), "survival": survival_socket}
+        server = self.service.database.get_server("vanilla")
+        await self.service._forward_player_event(
+            server,
+            "player_chat",
+            {
+                "playerName": "Alex",
+                "message": {
+                    "plain": "@Steve hi",
+                    "layout": {
+                        "plain": "\ue000【\ue001】**Alex** » @Steve hi",
+                        "html": "\ue000【\ue001】<b>Alex</b> » @Steve hi",
+                    },
+                },
+            },
+            "layout-event-id",
+        )
+        content = self.fake_matrix.sent[0]["content"]
+        self.assertEqual("【原版服】**Alex** » @Steve hi", content["body"])
+        self.assertIn("<b>Alex</b>", content["formatted_body"])
+        self.assertIn('href="https://matrix.to/#/@alice:example.org"', content["formatted_body"])
+        self.assertEqual(["@alice:example.org"], content["m.mentions"]["user_ids"])
+        # Other Minecraft servers still get the player's own text.
+        self.assertEqual("@Steve hi", survival_socket.sent[0]["payload"]["body"])
+
     async def test_chat_uses_stable_id_mentions_and_relays_without_loop(self) -> None:
         self.service.database.save_binding(
             "@alice:example.org",

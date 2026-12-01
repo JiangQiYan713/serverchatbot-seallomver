@@ -113,6 +113,80 @@ def game_chat_content(
     return content
 
 
+# Placeholders the plugin leaves in message.layout for the backend to fill.
+LAYOUT_AVATAR = "\ue000"
+LAYOUT_SERVER = "\ue001"
+_TAG_SPLIT = re.compile(r"(<[^>]*>)")
+
+
+def layout_content(
+    plain: str,
+    formatted: str | None,
+    server_name: str,
+    player_name: str,
+    avatar_mxc_uri: str | None,
+    avatar_display_mode: str = "text",
+    targets: list[MentionTarget] | None = None,
+    mention_source: str = "",
+) -> dict[str, object]:
+    """A message laid out by the plugin's message-format template.
+
+    ``formatted`` must already be sanitised. ``{avatar}`` and ``{server}``
+    arrive as marker characters; mentions are looked up in ``mention_source``
+    (the player's own text) and linked wherever they appear in the line.
+    """
+    avatar_html = (
+        _avatar_html(player_name, avatar_mxc_uri)
+        if avatar_display_mode == "emote"
+        else ""
+    )
+    body = plain.replace(LAYOUT_AVATAR, "").replace(LAYOUT_SERVER, server_name)
+    source_html = formatted if formatted is not None else html.escape(plain)
+    rich = formatted is not None or bool(avatar_html)
+
+    mentioned: list[MentionTarget] = []
+    pattern = None
+    if targets and mention_source:
+        by_reference = {target.reference.casefold(): target for target in targets}
+        alternatives = sorted((re.escape(t.reference) for t in targets), key=len, reverse=True)
+        pattern = re.compile(r"@(" + "|".join(alternatives) + r")(?![\w:-])", re.IGNORECASE)
+        for match in pattern.finditer(mention_source):
+            target = by_reference.get(match.group(1).casefold())
+            if target is not None and target not in mentioned:
+                mentioned.append(target)
+    if mentioned and pattern is not None:
+        links = {target.reference.casefold(): target for target in mentioned}
+
+        def link(match: re.Match[str]) -> str:
+            target = links.get(match.group(1).casefold())
+            if target is None:
+                return match.group(0)
+            uri = "https://matrix.to/#/" + quote(target.matrix_id, safe="@:")
+            return f'<a href="{html.escape(uri, quote=True)}">{match.group(0)}</a>'
+
+        # Link only inside text, never inside a tag.
+        parts = _TAG_SPLIT.split(source_html)
+        source_html = "".join(
+            part if part.startswith("<") else pattern.sub(link, part) for part in parts
+        )
+        rich = True
+
+    content: dict[str, object] = {
+        "msgtype": "m.text",
+        "body": body,
+        "m.mentions": (
+            {"user_ids": [target.matrix_id for target in mentioned]} if mentioned else {}
+        ),
+    }
+    if rich:
+        content["format"] = "org.matrix.custom.html"
+        content["formatted_body"] = (
+            source_html.replace(LAYOUT_AVATAR, avatar_html)
+            .replace(LAYOUT_SERVER, html.escape(server_name))
+        )
+    return content
+
+
 def replace_matrix_mentions(
     body: str, mentioned_user_ids: list[str], display_names: dict[str, str]
 ) -> str:

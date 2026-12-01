@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **0.5.0-beta.3**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
+> 当前版本 **0.5.0**。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
 
 ---
 
@@ -195,23 +195,55 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 | `events.*` | 分别开关上线、下线、聊天、死亡、进度的转发 |
 | `inbound.format` | Matrix 消息在游戏里的样式（MiniMessage），可用 `<sender>` `<message>` `<room>` |
 | `relay.format` | 跨服消息样式，可用 `<server>` `<author>` `<message>` 等 |
-| `placeholderapi.*` | PlaceholderAPI 模板，见下文 |
+| `message-format.*` | 发往 Matrix 的每类消息的整行格式，见下文 |
+| `placeholderapi.*` | PlaceholderAPI 开关和旧版模板，见下文 |
 | `formatting.*` | 富文本互转开关，见下文 |
 | `rooms.*` | 本服各类消息发往的房间，见下文 |
 
+#### 消息格式（message-format）
+
+每类消息（聊天、上线、下线、死亡、进度）一行模板，决定它在 Matrix 里**整行**显示成什么样：
+
+```yaml
+message-format:
+  enabled: true
+  chat: "{avatar}&6[{server}]&r %luckperms_prefix%**{displayname}**&7: &r{message}"
+  join: "{avatar}&a+&r **{player}** 进入了 {server}（在线 {online}/{max_players}）"
+  quit: "{avatar}[{server}]{player}下线了"
+  death: "{avatar}&c☠&r {message} &7（{world}）"
+  advancement: "{avatar}[{server}]{message}"
+```
+
+| 写法 | 含义 |
+|---|---|
+| `{avatar}` `{server}` | 玩家头像（`#avatar on` 后显示）、服务器显示名，由后台填入 |
+| `{player}` `{displayname}` `{uuid}` `{world}` `{online}` `{max_players}` | 玩家 ID、显示名、UUID、世界、在线人数、最大人数 |
+| `{message}` | 消息本身：聊天内容，或原版上线 / 死亡 / 进度提示 |
+| `%xxx%` | PlaceholderAPI 变量（需安装 PAPI） |
+| `&0`–`&f` `&#RRGGBB` `&x&R&R&G&G&B&B`（`§` 同） | 颜色，在 Matrix 显示为真实颜色 |
+| `&l` `&o` `&n` `&m` `&k` `&r` | 加粗、斜体、下划线、删除线、剧透、清除格式。没有 `&r` 时持续到行尾 |
+| `**粗**` `*斜*` `__下划线__` `~~删除~~` `\|\|剧透\|\|` `` `代码` `` | Markdown，可以包住变量；`\` 转义 |
+
+- 变量自带的颜色只作用于变量自己（相当于结尾自动 `&r`）；变量里的 `*` 等符号不会变成格式。
+- Matrix 消息正文的纯文本备用内容使用 Markdown（`**粗体**`），供不显示格式的客户端和通知使用。
+- 只影响 Matrix 里的显示；跨服转发到其他 MC 服务器的仍是玩家原话。
+- 需要后台 0.5.0 及以上；旧后台会忽略，继续使用默认格式。
+- 从旧版升级、`config.yml` 里没有这一段时，自动沿用原来的 `placeholderapi.*-format`，显示效果不变。
+- 每个变量、颜色和例子在插件 `config.yml` 的注释里都有详细说明。
+
 #### PlaceholderAPI
 
-PlaceholderAPI 是可选依赖，没装时自动跳过。
+PlaceholderAPI 是可选依赖，没装时自动跳过，`%xxx%` 原样显示。
 
 ```yaml
 placeholderapi:
   enabled: true
-  chat-format: "[%luckperms_prefix%] {message}"   # 玩家聊天
-  death-format: "{message}（%player_world%）"      # 死亡公告
-  advancement-format: "{message}"                  # 进度公告
+  chat-format: "{message}"      # 旧版模板：仅在 message-format 关闭或旧后台时使用，
+  death-format: "{message}"     # 以及跨服转发给其他 MC 服务器的聊天内容
+  advancement-format: "{message}"
 ```
 
-- `%xxx%` 按触发事件的玩家解析，`{message}` 是原始消息。
+- `%xxx%` 按触发事件的玩家解析。
 - 只解析管理员写的模板，**玩家自己输入的 `%xxx%` 不会被解析**，防止泄露服务器信息。
 - `#` 或 `!` 开头的消息（机器人命令）始终原样发送。
 - 占位符结果里的 `&c`、`&#RRGGBB` 等颜色会转换为 Matrix 颜色。
@@ -331,10 +363,10 @@ update_check:
 服务器：生存服 (survival)
 服务端：Paper 1.21.1
 核心版本：git-Paper-133 (MC: 1.21.1)
-桥接插件：0.5.0-beta.3（已是最新）
+桥接插件：0.5.0（已是最新）
 PlaceholderAPI：已启用
 已加载插件：23 个
-机器人后台：0.5.0-beta.3（已是最新）
+机器人后台：0.5.0（已是最新）
 ```
 
 完整后端配置见 [backend/config.example.yml](backend/config.example.yml)，每一项都有注释。
