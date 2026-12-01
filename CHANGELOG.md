@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0-alpha.1 - 2026-12-01
+
+- Added optional PlaceholderAPI integration (soft dependency): chat, death and
+  advancement messages forwarded to Matrix can be wrapped in
+  `placeholderapi.*-format` templates containing `%placeholders%`.
+- Player-typed text is never parsed for placeholders; `#`/`!` bot commands are
+  forwarded unchanged; legacy/hex color codes are stripped by default.
+- `placeholderapi.extra` resolves additional values into `payload.placeholders`
+  for future backend use.
+- `/matrixbridge status` now shows the PlaceholderAPI integration state.
+
+Protocol remains version 2. The backend does not need to be upgraded.
+
 ## 0.4.9 - 2026-09-23
 
 - Added Matrix and Minecraft shared mini-games: dice, coin toss, and a

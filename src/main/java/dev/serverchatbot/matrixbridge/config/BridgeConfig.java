@@ -1,9 +1,13 @@
 package dev.serverchatbot.matrixbridge.config;
 
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 public record BridgeConfig(
         boolean enabled,
@@ -22,8 +26,11 @@ public record BridgeConfig(
         String inboundFormat,
         boolean logInboundToConsole,
         String relayFormat,
-        boolean logRelayToConsole
+        boolean logRelayToConsole,
+        PlaceholderSettings placeholders
 ) {
+    private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+
     public static BridgeConfig from(FileConfiguration config) {
         URI url = parseWebSocketUri(config.getString("bridge.url", "ws://127.0.0.1:8766/minecraft"));
         String serverId = requireText(config.getString("bridge.server-id"), "bridge.server-id");
@@ -70,7 +77,33 @@ public record BridgeConfig(
                 requireText(config.getString("relay.format",
                         "<gold>[<server>]</gold><aqua>\\<<author>></aqua><white><message></white>"),
                         "relay.format"),
-                config.getBoolean("relay.log-to-console", true)
+                config.getBoolean("relay.log-to-console", true),
+                placeholderSettings(config)
+        );
+    }
+
+    private static PlaceholderSettings placeholderSettings(FileConfiguration config) {
+        Map<String, String> extra = new LinkedHashMap<>();
+        ConfigurationSection section = config.getConfigurationSection("placeholderapi.extra");
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                if (!EXTRA_KEY.matcher(key).matches()) {
+                    throw new IllegalArgumentException(
+                            "placeholderapi.extra key must match [A-Za-z0-9_-]{1,32}: " + key);
+                }
+                String value = section.getString(key);
+                if (value != null) {
+                    extra.put(key, value);
+                }
+            }
+        }
+        return new PlaceholderSettings(
+                config.getBoolean("placeholderapi.enabled", true),
+                config.getBoolean("placeholderapi.strip-colors", true),
+                config.getString("placeholderapi.chat-format", "{message}"),
+                config.getString("placeholderapi.death-format", "{message}"),
+                config.getString("placeholderapi.advancement-format", "{message}"),
+                Map.copyOf(extra)
         );
     }
 
@@ -122,6 +155,21 @@ public record BridgeConfig(
             boolean playerChat,
             boolean playerDeath,
             boolean advancement
+    ) {
+    }
+
+    /**
+     * PlaceholderAPI integration for messages forwarded to Matrix. Formats are
+     * plain text templates: %placeholders% are resolved for the event's player
+     * and {message} is replaced by the original, unparsed message.
+     */
+    public record PlaceholderSettings(
+            boolean enabled,
+            boolean stripColors,
+            String chatFormat,
+            String deathFormat,
+            String advancementFormat,
+            Map<String, String> extra
     ) {
     }
 }

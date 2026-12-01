@@ -3,6 +3,9 @@ package dev.serverchatbot.matrixbridge;
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
 import dev.serverchatbot.matrixbridge.net.WebSocketBridge;
+import dev.serverchatbot.matrixbridge.placeholder.MessageTemplate;
+import dev.serverchatbot.matrixbridge.placeholder.PlaceholderApiResolver;
+import dev.serverchatbot.matrixbridge.placeholder.PlaceholderResolver;
 import dev.serverchatbot.matrixbridge.protocol.MatrixInboundMessage;
 import dev.serverchatbot.matrixbridge.protocol.BridgeMessage;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolCodec;
@@ -33,6 +36,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
 
     private volatile BridgeConfig bridgeConfig;
     private volatile WebSocketBridge bridge;
+    private volatile PlaceholderResolver placeholderResolver = PlaceholderResolver.NONE;
     private final Map<UUID, Long> onlineSinceNanos = new HashMap<>();
 
     @Override
@@ -46,6 +50,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             return;
         }
 
+        hookPlaceholderApi();
         getServer().getOnlinePlayers().forEach(this::notePlayerJoin);
         getServer().getPluginManager().registerEvents(new ServerEventListener(this), this);
         BridgeCommand bridgeCommand = new BridgeCommand(this);
@@ -72,6 +77,58 @@ public final class MatrixBridgePlugin extends JavaPlugin {
 
     public BridgeConfig bridgeConfig() {
         return bridgeConfig;
+    }
+
+    /**
+     * Applies a placeholderapi.*-format template to outbound plain text.
+     * Must run on the server thread because many PAPI expansions read world state.
+     */
+    public String renderOutbound(Player player, String template, String plainMessage) {
+        PlaceholderResolver resolver = placeholderResolver;
+        BridgeConfig.PlaceholderSettings settings = bridgeConfig.placeholders();
+        if (!settings.enabled() || !resolver.available()) {
+            return plainMessage;
+        }
+        try {
+            String rendered = MessageTemplate.render(template, plainMessage,
+                    text -> clean(settings, resolver.resolve(player, text)));
+            return rendered.isBlank() ? plainMessage : rendered;
+        } catch (RuntimeException exception) {
+            getLogger().warning("PlaceholderAPI 解析失败，已发送原始消息: " + exception);
+            return plainMessage;
+        }
+    }
+
+    /** Resolves placeholderapi.extra into an object, or null when there is nothing to send. */
+    public JsonObject resolveExtraPlaceholders(Player player) {
+        PlaceholderResolver resolver = placeholderResolver;
+        BridgeConfig.PlaceholderSettings settings = bridgeConfig.placeholders();
+        if (!settings.enabled() || !resolver.available() || settings.extra().isEmpty()) {
+            return null;
+        }
+        JsonObject result = new JsonObject();
+        settings.extra().forEach((key, template) -> {
+            try {
+                result.addProperty(key, clean(settings, resolver.resolve(player, template)));
+            } catch (RuntimeException exception) {
+                getLogger().warning("PlaceholderAPI 解析 extra." + key + " 失败: " + exception);
+            }
+        });
+        return result;
+    }
+
+    private static String clean(BridgeConfig.PlaceholderSettings settings, String value) {
+        String text = value == null ? "" : value;
+        return settings.stripColors() ? MessageTemplate.stripLegacyColors(text) : text;
+    }
+
+    private void hookPlaceholderApi() {
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            placeholderResolver = new PlaceholderApiResolver();
+            getLogger().info("已检测到 PlaceholderAPI，转发到 Matrix 的消息支持占位符。");
+        } else {
+            placeholderResolver = PlaceholderResolver.NONE;
+        }
     }
 
     public void publish(String type, JsonObject payload) {
@@ -134,7 +191,17 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             return "Matrix 桥接未运行；请检查 token 和配置。";
         }
         String state = current.isConnected() ? "已连接" : "正在等待连接";
-        return "Matrix 桥接" + state + "，待确认事件 " + current.pendingCount() + " 条。";
+        return "Matrix 桥接" + state + "，待确认事件 " + current.pendingCount() + " 条。"
+                + placeholderSummary();
+    }
+
+    private String placeholderSummary() {
+        if (!bridgeConfig.placeholders().enabled()) {
+            return " PlaceholderAPI 联动：已关闭。";
+        }
+        return placeholderResolver.available()
+                ? " PlaceholderAPI 联动：已启用。"
+                : " PlaceholderAPI 联动：未检测到 PlaceholderAPI。";
     }
 
     private void startConfiguredBridge() {

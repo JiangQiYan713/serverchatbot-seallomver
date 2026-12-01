@@ -60,7 +60,7 @@ Messages use JSON; version 0.4.9 speaks protocol `v: 2`. Events have global UUID
 .\gradlew.bat clean test shadowJar
 ```
 
-The artifact is written to `build/libs/matrix-chat-bridge-0.4.9.jar`. The project uses a Java 21 toolchain; Minecraft 1.21.x Leaf also requires at least Java 21.
+The artifact is written to `build/libs/matrix-chat-bridge-0.5.0-alpha.1.jar`. The project uses a Java 21 toolchain; Minecraft 1.21.x Leaf also requires at least Java 21.
 
 ## Local deployment settings
 
@@ -107,6 +107,28 @@ The main configuration is `src/main/resources/config.yml`:
 - `events.*`: switches for individual event categories.
 - `inbound.format`: MiniMessage format for Matrix-to-game messages. `<sender>`, `<message>`, and `<room>` values are inserted as plain text, preventing Matrix users from injecting tags.
 - `relay.format`: cross-server format with `<server>`, `<server-id>`, `<author>`, `<author-id>`, `<message>`, and `<route>`.
+- `placeholderapi.*` (0.5.0-alpha): with [PlaceholderAPI](https://modrinth.com/plugin/placeholderapi) installed, messages forwarded to Matrix may contain PAPI placeholders; see below.
+
+### PlaceholderAPI integration (alpha)
+
+PlaceholderAPI is an optional soft dependency; without it the plugin behaves exactly like 0.4.9.
+
+```yaml
+placeholderapi:
+  enabled: true
+  strip-colors: true                         # remove §/& and hex color codes
+  chat-format: "[%luckperms_prefix%] {message}"
+  death-format: "{message} (%player_world%)"
+  advancement-format: "{message}"
+  extra:                                     # sent as payload.placeholders; ignored by the current backend
+    level: "%player_level%"
+```
+
+- `%...%` is resolved for the event's player; `{message}` becomes the original message text.
+- Only the admin-written template is parsed: placeholders typed by players in chat (e.g. `%server_ip%`) are never expanded.
+- Chat starting with `#` or `!` (bot commands such as `#game`) is always sent unchanged.
+- The rendered text is used for the Matrix room and same-`relay-group` cross-server relay; in-game display is unaffected.
+- No backend upgrade required; protocol remains v2. `/matrixbridge status` reports the integration state.
 
 Matrix administration requires both a registered full Matrix ID with role `owner` or `admin` and a room power level meeting `ADMIN_POWER_LEVEL` (default 50). Owners can maintain multiple administrators with `!admin`; the final owner cannot be removed. Every change is audited. Plaintext server tokens travel only between the Minecraft console and the backend's hidden prompt, never through an unencrypted room.
 

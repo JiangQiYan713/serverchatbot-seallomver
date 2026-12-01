@@ -1,6 +1,7 @@
 package dev.serverchatbot.matrixbridge;
 
 import com.google.gson.JsonObject;
+import dev.serverchatbot.matrixbridge.config.BridgeConfig;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -32,6 +33,7 @@ public final class ServerEventListener implements Listener {
         }
         JsonObject payload = playerPayload(event.getPlayer());
         addMessage(payload, event.joinMessage());
+        addExtraPlaceholders(payload, event.getPlayer());
         plugin.publish("player_join", payload);
     }
 
@@ -64,7 +66,14 @@ public final class ServerEventListener implements Listener {
                 return;
             }
             JsonObject payload = playerPayload(player);
-            addMessage(payload, message);
+            String plain = PLAIN.serialize(message);
+            // Bot commands such as #game must reach the backend unchanged.
+            String trimmed = plain.stripLeading();
+            String outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
+                    ? plain
+                    : plugin.renderOutbound(player, placeholders().chatFormat(), plain);
+            addMessage(payload, message, outbound);
+            addExtraPlaceholders(payload, player);
             plugin.publish("player_chat", payload);
         };
         if (event.isAsynchronous()) {
@@ -81,8 +90,10 @@ public final class ServerEventListener implements Listener {
         if (!plugin.bridgeConfig().events().playerDeath()) {
             return;
         }
-        JsonObject payload = playerPayload(event.getEntity());
-        addMessage(payload, event.deathMessage());
+        Player player = event.getEntity();
+        JsonObject payload = playerPayload(player);
+        addRenderedMessage(payload, player, event.deathMessage(), placeholders().deathFormat());
+        addExtraPlaceholders(payload, player);
         plugin.publish("player_death", payload);
     }
 
@@ -99,7 +110,8 @@ public final class ServerEventListener implements Listener {
         }
         JsonObject payload = playerPayload(event.getPlayer());
         payload.addProperty("advancementKey", event.getAdvancement().getKey().asString());
-        addMessage(payload, announcement);
+        addRenderedMessage(payload, event.getPlayer(), announcement, placeholders().advancementFormat());
+        addExtraPlaceholders(payload, event.getPlayer());
         plugin.publish("player_advancement", payload);
     }
 
@@ -112,12 +124,35 @@ public final class ServerEventListener implements Listener {
         return payload;
     }
 
-    private static void addMessage(JsonObject payload, Component message) {
+    private BridgeConfig.PlaceholderSettings placeholders() {
+        return plugin.bridgeConfig().placeholders();
+    }
+
+    private void addRenderedMessage(JsonObject payload, Player player, Component message, String template) {
         if (message == null) {
             return;
         }
+        addMessage(payload, message, plugin.renderOutbound(player, template, PLAIN.serialize(message)));
+    }
+
+    private void addExtraPlaceholders(JsonObject payload, Player player) {
+        JsonObject extra = plugin.resolveExtraPlaceholders(player);
+        if (extra != null) {
+            payload.add("placeholders", extra);
+        }
+    }
+
+    private static void addMessage(JsonObject payload, Component message) {
+        if (message != null) {
+            addMessage(payload, message, PLAIN.serialize(message));
+        }
+    }
+
+    // "plain" is what the backend forwards to Matrix; "componentJson" keeps the
+    // original game component untouched.
+    private static void addMessage(JsonObject payload, Component message, String plain) {
         JsonObject serialized = new JsonObject();
-        serialized.addProperty("plain", PLAIN.serialize(message));
+        serialized.addProperty("plain", plain);
         serialized.addProperty("componentJson", COMPONENT_JSON.serialize(message));
         payload.add("message", serialized);
     }

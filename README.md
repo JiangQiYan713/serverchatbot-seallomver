@@ -68,7 +68,7 @@ MatrixChatBridge ── WebSocket + JSON ──► Matrix bot backend ──► 
 .\gradlew.bat clean test shadowJar
 ```
 
-产物位于 `build/libs/matrix-chat-bridge-0.4.9.jar`。项目使用 Java 21 toolchain；运行 Minecraft 1.21.x 的 Leaf 也至少需要 Java 21。
+产物位于 `build/libs/matrix-chat-bridge-0.5.0-alpha.1.jar`。项目使用 Java 21 toolchain；运行 Minecraft 1.21.x 的 Leaf 也至少需要 Java 21。
 
 ## 本地部署参数
 
@@ -119,6 +119,28 @@ Matrix 用户发送 `!list` 或 `#list` 时，后台向所有已连接服务器�
 - `events.*`：分别开关各类事件。
 - `inbound.format`：Matrix 消息在游戏内的 MiniMessage 格式。`<sender>`、`<message>` 和 `<room>` 占位值按纯文本插入，Matrix 用户不能注入 MiniMessage 标签。
 - `relay.format`：跨服消息格式，可使用 `<server>`、`<server-id>`、`<author>`、`<author-id>`、`<message>` 和 `<route>`。
+- `placeholderapi.*`（0.5.0-alpha）：安装 [PlaceholderAPI](https://modrinth.com/plugin/placeholderapi) 后，转发到 Matrix 的消息可包含 PAPI 占位符，见下节。
+
+### PlaceholderAPI 联动（alpha）
+
+PlaceholderAPI 为可选软依赖；未安装时插件行为与 0.4.9 完全一致。
+
+```yaml
+placeholderapi:
+  enabled: true
+  strip-colors: true                         # 去掉 §/& 与十六进制颜色代码
+  chat-format: "[%luckperms_prefix%] {message}"
+  death-format: "{message}（%player_world%）"
+  advancement-format: "{message}"
+  extra:                                     # 附带在 payload.placeholders 中，当前后端忽略
+    level: "%player_level%"
+```
+
+- `%xxx%` 按触发事件的玩家解析，`{message}` 替换为原始消息文本。
+- 只解析管理员写的模板，玩家聊天里自己输入的 `%server_ip%` 之类不会被展开。
+- 以 `#` 或 `!` 开头的聊天（如 `#game`）始终原样发送，保证机器人命令可用。
+- 渲染后的文本同时用于 Matrix 房间和同 `relay-group` 的跨服转发；游戏内显示不受影响。
+- 后端无需升级，协议仍为 v2。`/matrixbridge status` 会显示联动状态。
 
 Matrix 管理采用双重鉴权：完整 Matrix ID 必须登记为 `owner` 或 `admin`，同时
 房间权限等级达到后端 `ADMIN_POWER_LEVEL`（默认 50），才能使用 `!server` 或

@@ -4,6 +4,7 @@ main: dev.serverchatbot.matrixbridge.MatrixBridgePlugin
 api-version: '1.21'
 description: Bridges Leaf/Paper server events and Matrix room messages.
 authors: [serverchatbot]
+softdepend: [PlaceholderAPI]
 
 commands:
   matrixbridge:
