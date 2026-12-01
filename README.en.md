@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **0.5.0-beta.2** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
+> Current version **0.5.0-beta.3** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
 
 ## Components
 

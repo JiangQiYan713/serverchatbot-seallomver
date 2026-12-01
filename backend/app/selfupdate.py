@@ -23,7 +23,7 @@ from pathlib import Path, PurePosixPath
 
 import aiohttp
 
-from .network import RouteSessions
+from .network import RouteSessions, read_limited
 from .updates import ReleaseInfo, UpdateChecker, is_newer
 
 LOGGER = logging.getLogger("matrix_bridge.update")
@@ -255,8 +255,8 @@ class SelfUpdater:
                     raise UpdateError(f"下载失败：HTTP {response.status}")
                 if response.content_length and response.content_length > MAX_DOWNLOAD_BYTES:
                     raise UpdateError("更新包过大")
-                data = await response.content.read(MAX_DOWNLOAD_BYTES + 1)
-                if len(data) > MAX_DOWNLOAD_BYTES:
+                data = await read_limited(response, MAX_DOWNLOAD_BYTES)
+                if data is None:
                     raise UpdateError("更新包过大")
                 return data
 

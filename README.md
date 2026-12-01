@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **0.5.0-beta.2**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
+> 当前版本 **0.5.0-beta.3**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
 
 ---
 
@@ -331,10 +331,10 @@ update_check:
 服务器：生存服 (survival)
 服务端：Paper 1.21.1
 核心版本：git-Paper-133 (MC: 1.21.1)
-桥接插件：0.5.0-beta.2（已是最新）
+桥接插件：0.5.0-beta.3（已是最新）
 PlaceholderAPI：已启用
 已加载插件：23 个
-机器人后台：0.5.0-beta.2（已是最新）
+机器人后台：0.5.0-beta.3（已是最新）
 ```
 
 完整后端配置见 [backend/config.example.yml](backend/config.example.yml)，每一项都有注释。

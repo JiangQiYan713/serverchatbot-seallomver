@@ -351,6 +351,20 @@ class RouteMonitor:
             await session.close()
 
 
+async def read_limited(response: aiohttp.ClientResponse, limit: int) -> bytes | None:
+    """The whole body, or None when it is larger than ``limit`` bytes.
+
+    ``response.content.read(n)`` returns only what has arrived so far, so
+    the body is collected chunk by chunk.
+    """
+    data = bytearray()
+    async for chunk in response.content.iter_chunked(65_536):
+        data += chunk
+        if len(data) > limit:
+            return None
+    return bytes(data)
+
+
 class RouteSessions:
     """HTTP sessions for non-Matrix traffic that follow the selected route.
 

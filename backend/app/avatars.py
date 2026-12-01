@@ -15,7 +15,7 @@ from nio import AsyncClient, UploadResponse
 from PIL import Image, ImageDraw
 
 from .database import Database, PlayerAvatar
-from .network import RouteSessions
+from .network import RouteSessions, read_limited
 
 
 LOGGER = logging.getLogger("matrix_bridge.avatars")
@@ -322,8 +322,8 @@ class AvatarManager:
                     raise RuntimeError(f"皮肤下载 HTTP {response.status}")
                 if response.content_length and response.content_length > MAX_SKIN_BYTES:
                     raise ValueError("皮肤文件过大")
-                data = await response.content.read(MAX_SKIN_BYTES + 1)
-                if len(data) > MAX_SKIN_BYTES:
+                data = await read_limited(response, MAX_SKIN_BYTES)
+                if data is None:
                     raise ValueError("皮肤文件过大")
                 return data
 

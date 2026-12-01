@@ -294,3 +294,35 @@ class PluginVersionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadLimitedTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reads_whole_body_across_chunks_and_enforces_limit(self) -> None:
+        from aiohttp import web
+        from app.network import read_limited
+        body = bytes(range(256)) * 2000  # 512 KB, many chunks
+
+        async def handler(request):
+            response = web.StreamResponse()
+            await response.prepare(request)
+            for start in range(0, len(body), 1000):
+                await response.write(body[start:start + 1000])
+                await asyncio.sleep(0)
+            await response.write_eof()
+            return response
+
+        app = web.Application()
+        app.router.add_get("/", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"http://127.0.0.1:{port}/") as response:
+                    self.assertEqual(body, await read_limited(response, len(body)))
+                async with session.get(f"http://127.0.0.1:{port}/") as response:
+                    self.assertIsNone(await read_limited(response, len(body) - 1))
+        finally:
+            await runner.cleanup()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0-beta.3 - 2026-12-01
+
+- Fix: downloads (self-update zip, player skins) read only the first chunk
+  of the response body. Self-update in beta.2 therefore always stopped at the
+  size check without changing anything; skins could be truncated and fall
+  back to Steve. Bodies are now read completely, with the size limit kept.
+
 ## 0.5.0-beta.2 - 2026-12-01
 
 Backend
