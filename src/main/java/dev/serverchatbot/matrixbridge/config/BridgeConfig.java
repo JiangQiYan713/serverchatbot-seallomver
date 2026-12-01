@@ -38,7 +38,8 @@ public record BridgeConfig(
         Map<String, String> rooms
 ) {
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
-    private static final Pattern ROOM_ID = Pattern.compile("![^\\s:]+:\\S+");
+    // Internal room ID (!opaque:server) or alias (#name:server); the bot resolves aliases.
+    private static final Pattern ROOM_ID = Pattern.compile("[!#][^\\s:]+:\\S+");
     private static final Pattern HEX_COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
     /** Plugin config key -> protocol key sent in hello.rooms. */
     private static final Map<String, String> ROOM_KEYS = Map.of(
@@ -134,7 +135,7 @@ public record BridgeConfig(
             String roomId = value.trim();
             if (!ROOM_ID.matcher(roomId).matches()) {
                 throw new IllegalArgumentException(
-                        "rooms." + key + " 必须是 ! 开头的 Matrix 内部房间 ID: " + roomId);
+                        "rooms." + key + " 必须是 ! 开头的房间 ID 或 # 开头的房间别名: " + roomId);
             }
             rooms.put(protocolKey, roomId);
         });

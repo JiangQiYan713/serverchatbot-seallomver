@@ -39,6 +39,7 @@ from . import __version__
 from .avatars import AvatarManager
 from .config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
 from .formatting import matrix_event_html, plugin_html
+from .network import RouteMonitor
 from .schedule import QuietWindows, resolve_timezone
 from .updates import UpdateChecker
 from .database import Binding, Database, Server
@@ -182,8 +183,28 @@ class MatrixBridgeService:
         self.server_rooms: dict[str, dict[str, str]] = {}
         self.server_hello: dict[str, dict[str, Any]] = {}
         self.background_tasks: set[asyncio.Task[None]] = set()
+        # Room references (aliases or IDs) resolved to joined room IDs.
+        self.room_references: dict[str, str] = {}
+        self.config_rooms: dict[str, str] = {}
+        # Aliases are resolved after login; an ID can be used right away.
+        self.main_room_id = settings.room_id if settings.room_id.startswith("!") else ""
         self.quiet_windows = QuietWindows.parse(settings.server_health_quiet_windows)
         self.timezone = resolve_timezone(settings.timezone)
+        self.route_monitor: RouteMonitor | None = (
+            RouteMonitor(
+                settings.matrix_url,
+                interval_seconds=settings.route_interval_seconds,
+                probe_timeout_seconds=settings.route_probe_timeout_seconds,
+                switch_margin_ms=settings.route_switch_margin_ms,
+                include_direct=settings.route_include_direct,
+                scan_host=settings.route_scan_host,
+                ports=settings.route_ports,
+                extra_proxies=settings.route_extra_proxies,
+                log_each_scan=settings.route_log_each_scan,
+            )
+            if settings.route_selection_enabled
+            else None
+        )
         self.update_checker = UpdateChecker(
             settings.update_repository,
             settings.update_include_prereleases,
@@ -192,6 +213,14 @@ class MatrixBridgeService:
 
     async def run(self) -> None:
         try:
+            if self.route_monitor is not None:
+                # Pick the best route before logging in, then keep re-checking.
+                self.route_monitor.attach(self.matrix_client)
+                try:
+                    await self.route_monitor.scan()
+                except Exception:
+                    LOGGER.exception("首次线路检测失败，使用直连")
+                self.route_monitor.start()
             await self._authenticate_matrix()
             if self._avatar_emotes_enabled():
                 await self.avatar_manager.start()
@@ -245,6 +274,8 @@ class MatrixBridgeService:
                     self.reconnect_guard_task, return_exceptions=True
                 )
             await self.avatar_manager.close()
+            if self.route_monitor is not None:
+                await self.route_monitor.close()
             await self.matrix_client.close()
             self.database.close()
 
@@ -277,29 +308,66 @@ class MatrixBridgeService:
         LOGGER.info("Matrix 登录成功，设备 ID: %s", response.device_id)
 
     async def _join_configured_rooms(self) -> None:
-        for room_id in sorted(set(self.settings.rooms.values()) | {self.settings.room_id}):
-            await self._ensure_joined(room_id)
+        main = await self._ensure_room(self.settings.room_id)
+        if main is None:
+            if self.settings.room_id.startswith("#"):
+                raise RuntimeError(
+                    f"无法解析主房间别名 {self.settings.room_id}；请确认别名存在且已邀请机器人"
+                )
+            LOGGER.warning("无法加入主房间 %s，请确认已邀请机器人", self.settings.room_id)
+        else:
+            self.main_room_id = main
+        for kind, reference in self.settings.rooms.items():
+            room_id = await self._ensure_room(reference)
+            if room_id is None:
+                LOGGER.warning(
+                    "matrix.rooms.%s=%s 不可用，改用主房间", kind, reference
+                )
+            else:
+                self.config_rooms[kind] = room_id
 
-    async def _ensure_joined(self, room_id: str) -> bool:
-        if room_id in getattr(self.matrix_client, "rooms", {}):
-            return True
+    async def _ensure_room(self, reference: str) -> str | None:
+        """Resolves an alias (#name:server) or ID (!id:server) to a joined
+        room ID, joining it if needed. Returns None when that fails."""
+        cached = self.room_references.get(reference)
+        if cached is not None:
+            return cached
+        joined = getattr(self.matrix_client, "rooms", {})
+        room_id = reference if reference.startswith("!") else None
+        if reference.startswith("#"):
+            try:
+                response = await self.matrix_client.room_resolve_alias(reference)
+            except Exception as error:
+                LOGGER.warning("解析房间别名 %s 失败: %s", reference, error)
+                response = None
+            resolved = getattr(response, "room_id", None)
+            if isinstance(resolved, str) and resolved.startswith("!"):
+                room_id = resolved
+                LOGGER.info("房间别名 %s → %s", reference, resolved)
+        if room_id is not None and room_id in joined:
+            self.room_references[reference] = room_id
+            return room_id
         try:
-            response = await self.matrix_client.join(room_id)
+            # Joining by alias also works for rooms we were not invited to
+            # but which allow joining.
+            response = await self.matrix_client.join(reference)
         except Exception as error:
-            LOGGER.warning("加入房间 %s 失败: %s", room_id, error)
-            return False
-        if getattr(response, "room_id", None) == room_id:
-            LOGGER.info("已加入房间 %s", room_id)
-            return True
-        LOGGER.warning("加入房间 %s 失败（请先邀请机器人）: %s", room_id, response)
-        return False
+            LOGGER.warning("加入房间 %s 失败: %s", reference, error)
+            return None
+        joined_id = getattr(response, "room_id", None)
+        if isinstance(joined_id, str) and joined_id.startswith("!"):
+            LOGGER.info("已加入房间 %s (%s)", reference, joined_id)
+            self.room_references[reference] = joined_id
+            return joined_id
+        LOGGER.warning("加入房间 %s 失败（请先邀请机器人）: %s", reference, response)
+        return None
 
     def _room_for(self, server_id: str | None, kind: str) -> str:
         if server_id:
             override = self.server_rooms.get(server_id, {}).get(kind)
             if override:
                 return override
-        return self.settings.room_for(kind)
+        return self.config_rooms.get(kind) or self.main_room_id
 
     async def _prepare_sync(self) -> str | None:
         saved_token = self.database.get_setting("matrix_sync_token")
@@ -414,7 +482,7 @@ class MatrixBridgeService:
 
     def _accept_matrix_event(self, room: MatrixRoom, event: Any) -> bool:
         return (
-            room.room_id == self.settings.room_id
+            room.room_id == self.main_room_id
             and event.sender != self.settings.matrix_id
             and bool(getattr(event, "event_id", ""))
             and not self.database.is_processed("matrix", event.event_id)
@@ -566,7 +634,7 @@ class MatrixBridgeService:
             event_id = str(uuid.uuid4())
             for server_id, websocket in self._connected_servers_in_group(group).items():
                 await self._send_to_server(server_id, websocket, "matrix_message", {
-                    "roomId": self.settings.room_id,
+                    "roomId": self.main_room_id,
                     "eventId": event_id,
                     "sender": self.settings.matrix_id,
                     "senderDisplayName": "游戏助手",
@@ -577,7 +645,7 @@ class MatrixBridgeService:
         elif source_server is not None and source_server in self.servers:
             await self._send_to_server(
                 source_server, self.servers[source_server], "matrix_message", {
-                    "roomId": self.settings.room_id,
+                    "roomId": self.main_room_id,
                     "eventId": str(uuid.uuid4()),
                     "sender": self.settings.matrix_id,
                     "senderDisplayName": "游戏助手",
@@ -1434,10 +1502,11 @@ class MatrixBridgeService:
                     continue
                 value = value.strip()
                 if not ROOM_ID_PATTERN.fullmatch(value):
-                    LOGGER.warning("服务器 %s 的 rooms.%s 不是有效房间 ID", server_id, kind)
+                    LOGGER.warning("服务器 %s 的 rooms.%s 不是有效房间 ID 或别名", server_id, kind)
                     continue
-                if await self._ensure_joined(value):
-                    overrides[kind] = value
+                room_id = await self._ensure_room(value)
+                if room_id is not None:
+                    overrides[kind] = room_id
                 else:
                     LOGGER.warning(
                         "服务器 %s 的 rooms.%s=%s 不可用，改用默认房间", server_id, kind, value
@@ -2344,7 +2413,7 @@ class MatrixBridgeService:
                 "m.in_reply_to": {"event_id": reply_event_id or root_event_id},
             }
         response = await self.matrix_client.room_send(
-            room_id=room_id or self.settings.room_id,
+            room_id=room_id or self.main_room_id,
             message_type="m.room.message",
             content=content,
             tx_id=transaction_id,

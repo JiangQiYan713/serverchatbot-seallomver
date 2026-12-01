@@ -36,6 +36,30 @@ def _print_status(service: MatrixBridgeService) -> None:
     )
 
 
+def _vpnlist(service: MatrixBridgeService, rescan: bool) -> None:
+    monitor = service.route_monitor
+    if monitor is None:
+        LOGGER.info("线路自动选择未启用（network.route_selection.enabled: false）")
+        return
+    if rescan:
+        LOGGER.info("正在重新检测线路……")
+
+        async def scan_and_print() -> None:
+            try:
+                await monitor.scan()
+            except Exception:
+                LOGGER.exception("线路检测失败")
+            for line in monitor.describe():
+                LOGGER.info("%s", line)
+
+        task = asyncio.create_task(scan_and_print())
+        service.background_tasks.add(task)
+        task.add_done_callback(service.background_tasks.discard)
+        return
+    for line in monitor.describe():
+        LOGGER.info("%s", line)
+
+
 async def _run(settings: Settings) -> None:
     service = MatrixBridgeService(settings)
     loop = asyncio.get_running_loop()
@@ -46,7 +70,7 @@ async def _run(settings: Settings) -> None:
         ).start()
 
     service_task = asyncio.create_task(service.run(), name="bridge-service")
-    LOGGER.info("输入 stop 停止机器人，输入 status 查看状态，输入 help 查看命令。")
+    LOGGER.info("输入 stop 停止机器人，status 查看状态，vpnlist 查看线路，help 查看全部命令。")
     while not service_task.done():
         command_task = asyncio.create_task(commands.get())
         done, _ = await asyncio.wait(
@@ -66,8 +90,13 @@ async def _run(settings: Settings) -> None:
             return
         if command == "status":
             _print_status(service)
+        elif command in {"vpnlist", "vpnlist scan"}:
+            _vpnlist(service, rescan=command.endswith("scan"))
         elif command == "help":
-            LOGGER.info("可用命令：stop（停止）、status（状态）、help（帮助）")
+            LOGGER.info(
+                "可用命令：stop（停止）、status（状态）、"
+                "vpnlist（查看线路/代理端口）、vpnlist scan（立即重新检测）、help（帮助）"
+            )
         else:
             LOGGER.info("未知命令 %r；输入 help 查看可用命令。", command)
     service_task.result()  # re-raise a crash so the exit code is non-zero

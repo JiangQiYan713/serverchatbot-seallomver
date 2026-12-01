@@ -23,10 +23,18 @@ class FakeJoinClient:
 
     async def join(self, room_id):
         self.joined.append(room_id)
+        if room_id == "#chat:example.org":  # homeservers accept aliases in /join
+            room_id = "!ok-alias-chat:example.org"
         if room_id.startswith("!ok"):
             self.rooms[room_id] = object()
             return SimpleNamespace(room_id=room_id)
         return SimpleNamespace(message="forbidden")
+
+    async def room_resolve_alias(self, alias):
+        known = {"#chat:example.org": "!ok-alias-chat:example.org"}
+        if alias in known:
+            return SimpleNamespace(room_id=known[alias])
+        return SimpleNamespace(message="not found")
 
     async def room_send(self, **kwargs):
         self.sent.append(kwargs)
@@ -102,7 +110,7 @@ class YamlConfigTest(unittest.TestCase):
             path = Path(directory) / "config.yml"
             path.write_text(
                 "matrix:\n  homeserver: https://m.example.org\n  user_id: '@b:x'\n"
-                "  room_id: '!r:x'\n  rooms: {chat: '#alias:x'}\n",
+                "  room_id: '!r:x'\n  rooms: {chat: 'not-a-room'}\n",
                 encoding="utf-8",
             )
             with self.assertRaises(ValueError):
@@ -140,6 +148,7 @@ class ServiceAlpha2Test(unittest.IsolatedAsyncioTestCase):
         self.directory.cleanup()
 
     async def test_startup_report_goes_to_status_room(self) -> None:
+        await self.service._join_configured_rooms()
         await self.service._apply_room_overrides("vanilla", {})
         await self.service._handle_server_startup("vanilla", {
             "startup": True, "pluginVersion": "0.5.0-alpha.2",
@@ -155,6 +164,7 @@ class ServiceAlpha2Test(unittest.IsolatedAsyncioTestCase):
         self.assertIn("PlaceholderAPI：已启用", body)
 
     async def test_plugin_room_override_requires_successful_join(self) -> None:
+        await self.service._join_configured_rooms()
         await self.service._apply_room_overrides("vanilla", {"rooms": {
             "chat": "!ok-chat:example.org", "death": "!denied:example.org",
             "advancement": "not-a-room",
@@ -193,6 +203,25 @@ class ServiceAlpha2Test(unittest.IsolatedAsyncioTestCase):
         self.service._mark_server_connected("vanilla")
         await asyncio.sleep(1.2)
         self.assertEqual([], self.client.sent)
+
+
+class AliasTest(ServiceAlpha2Test):
+    async def test_alias_resolved_and_joined(self) -> None:
+        await self.service._apply_room_overrides("vanilla", {"rooms": {
+            "chat": "#chat:example.org", "death": "#missing:example.org"}})
+        self.assertEqual("!ok-alias-chat:example.org", self.service._room_for("vanilla", "chat"))
+        self.assertEqual("!main:example.org", self.service._room_for("vanilla", "death"))
+
+    async def test_main_room_alias(self) -> None:
+        self.service.settings = replace(self.service.settings, room_id="#chat:example.org")
+        self.service.main_room_id = ""
+        await self.service._join_configured_rooms()
+        self.assertEqual("!ok-alias-chat:example.org", self.service.main_room_id)
+
+    async def test_unresolvable_main_alias_is_fatal(self) -> None:
+        self.service.settings = replace(self.service.settings, room_id="#nope:example.org")
+        with self.assertRaises(RuntimeError):
+            await self.service._join_configured_rooms()
 
 
 if __name__ == "__main__":

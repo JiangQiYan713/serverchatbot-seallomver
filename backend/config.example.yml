@@ -10,7 +10,8 @@ matrix:
   # 首次登录成功后会保存会话，之后可以清空此项。
   password: ""
   password_file: ""
-  # 主房间的内部 ID（! 开头，Element：房间设置 → 高级）。
+  # 主房间：房间别名（# 开头，如 #mc:example.org）或内部房间 ID
+  # （! 开头的一串随机字符，Element：房间设置 → 高级）。
   # Matrix 消息只从这个房间转发进游戏，#list 等命令也在这里使用。
   room_id: "!replace-with-internal-room-id:matrix.example.org"
   # 与插件 bridge.relay-group 相同的服务器才会转发到 Matrix
@@ -19,7 +20,7 @@ matrix:
   admin_power_level: 50
   # Matrix → 游戏单条消息最大长度
   max_message_length: 256
-  # 按事件类型分发到不同房间；留空表示使用 room_id。
+  # 按事件类型分发到不同房间（别名或 ID 均可）；留空表示使用 room_id。
   # 机器人会在启动时自动加入这些房间（需要先邀请它）。
   # 各 MC 服的插件 config.yml 中 rooms 段可再覆盖本服的设置。
   rooms:
@@ -65,6 +66,31 @@ health:
 notifications:
   server_start: true    # 开服报告（服务端版本、插件状态、有无更新）
   server_stop: true     # 关服通知
+
+network:
+  # Matrix 服务器有时连不上时，自动在“直连”和本机代理 / VPN 端口之间选择最快的线路。
+  # 每隔 interval_seconds 扫描本机端口，识别 HTTP / SOCKS5 代理（Clash、v2rayN 等），
+  # 分别测量到 Matrix 服务器的 HTTP 往返延迟，切换到延迟最低且可用的线路。
+  # 控制台输入 vpnlist 查看所有线路，vpnlist scan 立即重新检测。
+  route_selection:
+    enabled: true
+    interval_seconds: 120
+    # 单条线路测速超时（秒）
+    probe_timeout_seconds: 5
+    # 新线路至少快这么多毫秒才切换，避免来回抖动
+    switch_margin_ms: 50
+    # 是否把“直连”也作为候选
+    include_direct: true
+    # 扫描哪台机器上的代理端口（通常是本机）
+    scan_host: "127.0.0.1"
+    # 要扫描的端口；默认包含 Clash、v2rayN、v2rayA、sing-box 等常见端口
+    ports: [1080, 7890, 7891, 7897, 7898, 10808, 10809, 20170, 20171, 20172, 2080, 2081, 8889, 33210, 33211, 8080]
+    # 额外扫描的端口范围，如 "7000-7999"（总端口数上限 4096）
+    port_ranges: []
+    # 手动指定的代理（可以是局域网内其他机器），如 "socks5://192.168.1.5:7890"
+    extra_proxies: []
+    # 每次检测都在控制台输出一行结果
+    log_each_scan: true
 
 update_check:
   enabled: true

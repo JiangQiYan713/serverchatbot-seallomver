@@ -60,7 +60,8 @@ formatting:
   # 不转换到 Matrix 的颜色（白色在浅色主题下看不清）。可写 #RRGGBB 或颜色名，如 yellow。
   ignored-colors: ["#FFFFFF"]
 
-# 本服各类消息发往的 Matrix 房间（! 开头的内部房间 ID）。留空使用后台配置的房间。
+# 本服各类消息发往的 Matrix 房间。可写房间别名（# 开头，如 #mc-chat:example.org）
+# 或内部房间 ID（! 开头的一串随机字符）。留空使用后台配置的房间。
 # 需要先邀请机器人进入该房间；机器人无法加入时自动退回默认房间。
 rooms:
   chat: ""            # 玩家聊天

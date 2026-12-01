@@ -1,4 +1,4 @@
-# Matrix server-chat backend 0.5.0-alpha.2
+# Matrix server-chat backend 0.5.0-beta.1
 
 > 0.5.0 起推荐使用 `config.yml` + `start.bat`（Windows）/ `start.sh`（Linux）直接运行，
 > 步骤见[项目 README](../README.md#第-2-步部署机器人后端)。本文以下内容为 Docker 部署方式：

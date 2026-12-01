@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 ROOM_KINDS = ("chat", "join_quit", "death", "advancement", "server_status")
-ROOM_ID_PATTERN = re.compile(r"![^\s:]+:\S+")
+# Internal room ID (!opaque:server) or room alias (#name:server).
+ROOM_ID_PATTERN = re.compile(r"[!#][^\s:]+:\S+")
 
 
 def _secret(name: str, default: str = "") -> str:
@@ -80,6 +81,16 @@ class Settings:
     update_repository: str = "JiangQiYan713/serverchatbot-seallomver"
     update_include_prereleases: bool = True
     update_check_interval_hours: int = 6
+    # Automatic route (direct / local proxy) selection for the Matrix connection.
+    route_selection_enabled: bool = False
+    route_interval_seconds: int = 120
+    route_probe_timeout_seconds: int = 5
+    route_switch_margin_ms: int = 50
+    route_include_direct: bool = True
+    route_scan_host: str = "127.0.0.1"
+    route_ports: tuple[int, ...] = ()
+    route_extra_proxies: tuple[str, ...] = ()
+    route_log_each_scan: bool = True
 
     def room_for(self, kind: str) -> str:
         return self.rooms.get(kind) or self.room_id
@@ -117,6 +128,21 @@ class Settings:
         notify = cfg.section("notifications")
         update = cfg.section("update_check")
         formatting = cfg.section("formatting")
+        route = cfg.section("network").section("route_selection")
+        from .network import DEFAULT_PORTS, parse_ports, validate_proxy_urls
+
+        def as_list(value: Any, name: str) -> list[Any]:
+            if value is None:
+                return []
+            if not isinstance(value, list):
+                raise ValueError(f"network.route_selection.{name} 必须是列表")
+            return value
+
+        route_ports = parse_ports(
+            as_list(route.get("ports", list(DEFAULT_PORTS)), "ports"),
+            [str(item) for item in as_list(route.get("port_ranges", []), "port_ranges")],
+        )
+        route_proxies = validate_proxy_urls(as_list(route.get("extra_proxies", []), "extra_proxies"))
 
         password = str(matrix.get("password", "") or "")
         password_file = str(matrix.get("password_file", "") or "")
@@ -131,7 +157,7 @@ class Settings:
             value = str(rooms_raw.get(kind, "") or "").strip()
             if value:
                 if not ROOM_ID_PATTERN.fullmatch(value):
-                    raise ValueError(f"matrix.rooms.{kind} 必须是 ! 开头的内部房间 ID")
+                    raise ValueError(f"matrix.rooms.{kind} 必须是 ! 开头的房间 ID 或 # 开头的房间别名")
                 rooms[kind] = value
 
         windows = health.get("quiet_windows", []) or []
@@ -188,6 +214,15 @@ class Settings:
             ).strip(),
             update_include_prereleases=update.boolean("include_prereleases", True),
             update_check_interval_hours=update.positive("interval_hours", 6),
+            route_selection_enabled=route.boolean("enabled", True),
+            route_interval_seconds=route.positive("interval_seconds", 120),
+            route_probe_timeout_seconds=route.positive("probe_timeout_seconds", 5),
+            route_switch_margin_ms=route.positive("switch_margin_ms", 50),
+            route_include_direct=route.boolean("include_direct", True),
+            route_scan_host=str(route.get("scan_host", "127.0.0.1")).strip(),
+            route_ports=route_ports,
+            route_extra_proxies=route_proxies,
+            route_log_each_scan=route.boolean("log_each_scan", True),
         )
         settings.validate()
         return settings
@@ -264,8 +299,8 @@ class Settings:
             raise ValueError("MATRIX_URL must be an https:// URL")
         if not settings.matrix_id.startswith("@"):
             raise ValueError("MATRIX_ID must be configured")
-        if not settings.room_id.startswith("!"):
-            raise ValueError("ROOM_ID must be configured with an internal room ID")
+        if not ROOM_ID_PATTERN.fullmatch(settings.room_id):
+            raise ValueError("matrix.room_id 必须是 ! 开头的房间 ID 或 # 开头的房间别名")
         if settings.binding_mode not in {"scoped", "online_uuid"}:
             raise ValueError("BINDING_MODE must be scoped or online_uuid")
         if settings.admin_power_level > 100:

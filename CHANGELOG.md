@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0-beta.1 - 2026-12-01
+
+- Room aliases (`#name:server`) are accepted everywhere a room is configured:
+  backend `matrix.room_id` / `matrix.rooms` and plugin `rooms`. The backend
+  resolves them to room IDs and joins them. Previously only `!` IDs passed
+  validation, so an alias could not be used at all.
+- Automatic Matrix route selection (`network.route_selection`): every 120 s
+  (configurable) the backend scans local ports for HTTP/SOCKS5 proxies,
+  measures the HTTP round-trip to the homeserver directly and through each
+  proxy, and switches the Matrix connection to the fastest working route.
+  Manual proxies (`extra_proxies`) and port ranges are supported.
+- Console commands `vpnlist` (show all routes and latencies) and
+  `vpnlist scan` (re-check now).
+
 ## 0.5.0-alpha.2 - 2026-12-01
 
 Plugin

@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **0.5.0-alpha.2**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
+> 当前版本 **0.5.0-beta.1**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
 
 ---
 
@@ -68,6 +68,7 @@
 **运维**
 - Windows 10/11 一键 `start.bat`，前台运行，兼容 MCSManager，控制台输入 `stop` 关闭
 - 也支持 Linux 直接运行（`start.sh`）或 Docker
+- Matrix 服务器不稳定时，自动在直连与本机代理 / VPN 端口之间选择延迟最低的线路
 - 每台服务器独立 256 位 token，后端只保存哈希
 - 多管理员、操作审计
 
@@ -79,7 +80,11 @@
 
 1. 在你的 Matrix 服务器上注册一个账号作为机器人，例如 `@chatbot:example.org`。
 2. 用你自己的账号创建（或打开）聊天房间，**邀请机器人进房间**。
-3. 记下房间的**内部 ID**：Element → 房间设置 → 高级 → “内部房间 ID”，以 `!` 开头。
+3. 记下房间地址，两种写法都可以：
+   - **房间别名**：`#` 开头，例如 `#mc:example.org`（房间设置 → 常规 → 发布的地址）；
+   - **内部房间 ID**：`!` 开头的一串随机字符（房间设置 → 高级 → 内部房间 ID）。
+
+   注意：`!` 后面要跟真正的随机 ID，不能把别名的 `#` 改成 `!`。
 
 ### 第 2 步：部署机器人后端
 
@@ -100,7 +105,7 @@
      homeserver: "https://matrix.example.org"
      user_id: "@chatbot:example.org"
      password: "机器人密码"
-     room_id: "!xxxxxxxx:example.org"
+     room_id: "#mc:example.org"     # 或 "!xxxxxxxx:example.org"
    ```
 
 4. 再次运行 `start.bat`，看到“启动 WebSocket 服务端 127.0.0.1:8766/minecraft”即成功。
@@ -244,7 +249,8 @@ rooms:
 ```
 
 - 可选类别：聊天 `chat`、上下线 `join_quit`（插件写 `join-quit`）、死亡 `death`、进度 `advancement`、服务器状态 `server_status`（插件写 `server-status`）。
-- 留空表示使用主房间。机器人需要先被邀请进这些房间；加入失败时自动退回主房间。
+- 房间可以写别名（`#name:server`）或内部 ID（`!id:server`），后端会自动解析别名。
+- 留空表示使用主房间。机器人需要先被邀请进这些房间（公开房间可直接加入）；加入失败时自动退回主房间，后端日志会提示原因。
 - Matrix → 游戏的消息和所有 `#` 命令仍只在主房间生效。
 
 #### 断线告警与豁免时段（后端）
@@ -257,6 +263,26 @@ health:
 ```
 
 豁免时段内断线又恢复，不会发任何通知；若时段结束仍未恢复，再发送告警。开服报告和关服通知不受豁免影响。
+
+#### 自动选择线路 / 代理（后端）
+
+Matrix 服务器有时直连不上、需要走代理时，后端可以自动选择线路：
+
+```yaml
+network:
+  route_selection:
+    enabled: true
+    interval_seconds: 120          # 每 2 分钟检测一次
+    ports: [7890, 10808, 10809]    # 要扫描的本机代理端口（默认已含常见端口）
+    port_ranges: []                # 如 "7000-7999"
+    extra_proxies: []              # 如 "socks5://192.168.1.5:7890"
+```
+
+- 自动识别本机端口上的 HTTP / SOCKS5 代理（Clash、v2rayN、v2rayA、sing-box 等）。
+- 分别测量“直连”和每个代理到 Matrix 服务器的 **HTTP 往返延迟**，选最快且可用的线路。ICMP ping 无法经过代理，所以测的是机器人实际访问 Matrix 的耗时。
+- 新线路要比当前线路快 50 毫秒以上才切换（`switch_margin_ms`），避免来回跳。当前线路不可用时立即换。
+- 控制台每次检测输出一行结果；输入 `vpnlist` 查看完整列表，`vpnlist scan` 立即重新检测。
+- 如果 VPN 是 TUN / 全局模式，“直连”本身就已经走 VPN，无需代理端口。
 
 #### 开服报告与更新检查（后端）
 
@@ -276,10 +302,10 @@ update_check:
 服务器：生存服 (survival)
 服务端：Paper 1.21.1
 核心版本：git-Paper-133 (MC: 1.21.1)
-桥接插件：0.5.0-alpha.2（已是最新）
+桥接插件：0.5.0-beta.1（已是最新）
 PlaceholderAPI：已启用
 已加载插件：23 个
-机器人后台：0.5.0-alpha.2（已是最新）
+机器人后台：0.5.0-beta.1（已是最新）
 ```
 
 完整后端配置见 [backend/config.example.yml](backend/config.example.yml)，每一项都有注释。
@@ -319,6 +345,8 @@ PlaceholderAPI：已启用
 |---|---|
 | `stop`（或 `end` / `exit`） | 正常关闭 |
 | `status` | 版本和已连接的服务器 |
+| `vpnlist` | 所有线路（直连 / 代理端口）及延迟，标出当前线路 |
+| `vpnlist scan` | 立即重新检测线路 |
 | `help` | 命令列表 |
 
 后端管理工具：`python -m app.admin <add-server｜set-token｜list-servers｜set-enabled｜add-admin｜remove-admin｜list-admins>`，加 `-h` 查看参数。
