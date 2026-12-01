@@ -39,9 +39,10 @@ from . import __version__
 from .avatars import AvatarManager
 from .config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
 from .formatting import matrix_event_html, plugin_html
-from .network import RouteMonitor
+from .network import RouteMonitor, RouteSessions
 from .schedule import QuietWindows, resolve_timezone
-from .updates import UpdateChecker
+from .selfupdate import plugin_jar_url
+from .updates import ReleaseInfo, UpdateChecker, is_newer, parse_version
 from .database import Binding, Database, Server
 from .games import GameManager
 from .online_board import BoardPlayer, BoardServer, render_online_board
@@ -162,12 +163,6 @@ class MatrixBridgeService:
         self.command_thread: ContextVar[ThreadTarget | None] = ContextVar(
             f"matrix_command_thread_{id(self)}", default=None
         )
-        self.avatar_manager = AvatarManager(
-            self.database,
-            self.matrix_client,
-            settings.avatar_directory,
-            settings.avatar_lookup_timeout_seconds,
-        )
         saved_avatar_mode = self.database.get_setting("avatar_display_mode")
         self.avatar_display_mode = (
             saved_avatar_mode
@@ -205,10 +200,31 @@ class MatrixBridgeService:
             if settings.route_selection_enabled
             else None
         )
+        # GitHub (update checks, self-update downloads) and Mojang (avatars)
+        # follow the route the monitor picked for Matrix, falling back to the
+        # other working routes.
+        self.http_routes = RouteSessions(
+            self.route_monitor,
+            timeout_seconds=120,
+            user_agent=f"MatrixChatBridge/{__version__}",
+        )
         self.update_checker = UpdateChecker(
             settings.update_repository,
             settings.update_include_prereleases,
             settings.update_check_interval_hours,
+            sessions=self.http_routes,
+        )
+        self.update_notified: set[tuple[str, str]] = set()
+        self.avatar_manager = AvatarManager(
+            self.database,
+            self.matrix_client,
+            settings.avatar_directory,
+            settings.avatar_lookup_timeout_seconds,
+            sessions=RouteSessions(
+                self.route_monitor,
+                timeout_seconds=settings.avatar_lookup_timeout_seconds,
+                user_agent=f"MatrixChatBridge/{__version__}",
+            ),
         )
 
     async def run(self) -> None:
@@ -222,6 +238,8 @@ class MatrixBridgeService:
                     LOGGER.exception("首次线路检测失败，使用直连")
                 self.route_monitor.start()
             await self._authenticate_matrix()
+            if self.settings.update_check_enabled:
+                self._spawn(self._update_watch_loop())
             if self._avatar_emotes_enabled():
                 await self.avatar_manager.start()
             if self.settings.reconnect_guard_enabled:
@@ -274,8 +292,13 @@ class MatrixBridgeService:
                     self.reconnect_guard_task, return_exceptions=True
                 )
             await self.avatar_manager.close()
+            background = list(self.background_tasks)
+            for task in background:
+                task.cancel()
+            await asyncio.gather(*background, return_exceptions=True)
             if self.route_monitor is not None:
                 await self.route_monitor.close()
+            await self.http_routes.close()
             await self.matrix_client.close()
             self.database.close()
 
@@ -984,6 +1007,8 @@ class MatrixBridgeService:
             self._validate_hello(server_id, payload)
             await self._apply_room_overrides(server_id, payload)
             self.server_hello[server_id] = payload
+            if self.settings.update_check_enabled:
+                self._spawn(self._report_plugin_version(server_id))
             if payload.get("startup") is True:
                 await self._handle_server_startup(server_id, payload)
             else:
@@ -1050,8 +1075,11 @@ class MatrixBridgeService:
                 server, message_type, player_name
             ):
                 return
+        skin_url = payload.get("skinTexture")
         avatar_mxc_uri = (
-            self.avatar_manager.avatar_for(player_name)
+            self.avatar_manager.avatar_for(
+                player_name, skin_url if isinstance(skin_url, str) else None
+            )
             if self._avatar_emotes_enabled()
             else None
         )
@@ -1559,6 +1587,68 @@ class MatrixBridgeService:
             )
         except Exception:
             LOGGER.exception("发送服务器 %s 开服报告失败", server.server_id)
+
+    def _spawn(self, coroutine: Any) -> None:
+        task = asyncio.create_task(coroutine)
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+
+    def _warn_if_plugin_outdated(
+        self, server_id: str, release: ReleaseInfo, *, once: bool
+    ) -> None:
+        version = str(self.server_hello.get(server_id, {}).get("pluginVersion", ""))
+        if not is_newer(release.tag, version):
+            return
+        if once:
+            if (server_id, release.tag) in self.update_notified:
+                return
+            self.update_notified.add((server_id, release.tag))
+        LOGGER.warning(
+            "服务器 %s 的桥接插件 %s 不是最新版本（最新 %s）。请下载 %s 替换该服务器 "
+            "plugins/ 目录里的旧 jar，然后重启 Minecraft 服务器。",
+            server_id, version, release.tag, plugin_jar_url(release),
+        )
+
+    async def _report_plugin_version(self, server_id: str) -> None:
+        """Checks a newly connected server's plugin against GitHub."""
+        release = await self.update_checker.latest()
+        if release is not None and server_id in self.servers:
+            self._warn_if_plugin_outdated(server_id, release, once=False)
+
+    async def _update_watch_loop(self) -> None:
+        """Re-checks GitHub every update_check.interval_hours and reports a
+        newer backend or outdated plugins once per release."""
+        while True:
+            release = await self.update_checker.latest()
+            if release is not None:
+                if (
+                    is_newer(release.tag, __version__)
+                    and ("backend", release.tag) not in self.update_notified
+                ):
+                    self.update_notified.add(("backend", release.tag))
+                    LOGGER.warning(
+                        "机器人后台有新版本 %s（当前 %s）：输入 update check 查看，"
+                        "update confirm 自动更新并重启。",
+                        release.tag, __version__,
+                    )
+                for server_id in list(self.servers):
+                    self._warn_if_plugin_outdated(server_id, release, once=True)
+            await asyncio.sleep(self.update_checker.interval_seconds)
+
+    def server_version_lines(self) -> list[str]:
+        """Connected servers with their plugin versions, for the console."""
+        release = self.update_checker.cached
+        lines = []
+        for server_id in sorted(self.servers):
+            version = str(self.server_hello.get(server_id, {}).get("pluginVersion", "")) or "未知"
+            if release is None or parse_version(version) is None:
+                state = ""
+            elif is_newer(release.tag, version):
+                state = f"（可更新到 {release.tag}）"
+            else:
+                state = "（最新）"
+            lines.append(f"  {server_id}：插件 {version}{state}")
+        return lines
 
     async def _startup_report(
         self, server: Server, payload: dict[str, Any], outage_started: float | None

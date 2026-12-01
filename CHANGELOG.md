@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0-beta.2 - 2026-12-01
+
+Backend
+- Self-update from GitHub: console `update check` shows the latest release
+  and every connected server's plugin version; `update confirm` downloads the
+  backend zip, verifies its SHA-256 (GitHub asset digest), size and version,
+  backs up replaced files to `.update/`, keeps `config.yml` / `data/` /
+  `.venv/` and restarts. `start.bat` / `start.sh` restart on exit code 75,
+  reinstall changed requirements and swap in a new launcher safely.
+- Plugin version monitoring: each connected server's plugin version is
+  compared with the latest release on connect and on every update check;
+  outdated plugins are reported in the console with the jar download link.
+  `status` lists plugin versions.
+- Player avatars use the skin the server reports first (SkinsRestorer or an
+  online-mode profile), then the premium skin of that name, then Steve.
+  Server skins are not overwritten by the weekly Mojang refresh; identical
+  textures are uploaded once; failed name lookups are retried after 6 hours
+  instead of on every message.
+- GitHub and Mojang requests follow the route chosen by route selection and
+  fall back to the other working routes.
+
+Plugin
+- Player events carry `skinTexture`. With SkinsRestorer installed, the join
+  message waits up to one second for the skin to be applied.
+
 ## 0.5.0-beta.1 - 2026-12-01
 
 - Room aliases (`#name:server`) are accepted everywhere a room is configured:

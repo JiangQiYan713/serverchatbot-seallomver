@@ -14,7 +14,8 @@ import aiohttp
 from nio import AsyncClient, UploadResponse
 from PIL import Image, ImageDraw
 
-from .database import Database
+from .database import Database, PlayerAvatar
+from .network import RouteSessions
 
 
 LOGGER = logging.getLogger("matrix_bridge.avatars")
@@ -23,6 +24,35 @@ TEXTURE_PATH_PATTERN = re.compile(r"/texture/([0-9a-fA-F]{32,128})")
 BEIJING = timezone(timedelta(hours=8), name="Asia/Shanghai")
 MAX_SKIN_BYTES = 1_048_576
 AVATAR_SIZE = 32
+# A name Mojang does not know (offline-mode player) is not asked again sooner.
+FAILURE_RETRY = timedelta(hours=6)
+
+
+def texture_hash_from_url(url: object) -> str | None:
+    """The texture hash of a textures.minecraft.net skin URL, else None."""
+    if not isinstance(url, str) or len(url) > 300:
+        return None
+    parsed = urlparse(url)
+    match = TEXTURE_PATH_PATTERN.fullmatch(parsed.path)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname != "textures.minecraft.net"
+        or match is None
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    return match.group(1).casefold()
+
+
+def _retry_due(record: PlayerAvatar, now: datetime | None = None) -> bool:
+    if not record.last_attempt:
+        return True
+    try:
+        attempted = datetime.fromisoformat(record.last_attempt)
+    except ValueError:
+        return True
+    return (now or datetime.now(timezone.utc)) - attempted >= FAILURE_RETRY
 
 
 class AvatarManager:
@@ -32,13 +62,19 @@ class AvatarManager:
         matrix_client: AsyncClient,
         avatar_directory: Path,
         lookup_timeout_seconds: int,
+        sessions: RouteSessions | None = None,
     ) -> None:
         self.database = database
         self.matrix_client = matrix_client
         self.avatar_directory = avatar_directory
         self.lookup_timeout_seconds = lookup_timeout_seconds
         self.default_mxc_uri = database.get_setting("avatar_default_mxc")
-        self._session: aiohttp.ClientSession | None = None
+        # Mojang / texture requests follow the route chosen by the route
+        # monitor (direct or a local proxy) and fall back to the others.
+        self._sessions = sessions or RouteSessions(
+            None, timeout_seconds=lookup_timeout_seconds, user_agent="MatrixChatBridge"
+        )
+        self._started = False
         self._refresh_tasks: dict[str, asyncio.Task[None]] = {}
         self._weekly_task: asyncio.Task[None] | None = None
         self._default_upload_task: asyncio.Task[None] | None = None
@@ -46,10 +82,7 @@ class AvatarManager:
 
     async def start(self) -> None:
         self.avatar_directory.mkdir(parents=True, exist_ok=True)
-        self._session = aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=self.lookup_timeout_seconds),
-            headers={"User-Agent": "MatrixChatBridge/0.4.9"},
-        )
+        self._started = True
         await self._ensure_default_avatar()
         self._weekly_task = asyncio.create_task(
             self._weekly_refresh_loop(), name="weekly-player-avatar-refresh"
@@ -74,11 +107,20 @@ class AvatarManager:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._refresh_tasks.clear()
-        if self._session is not None:
-            await self._session.close()
-            self._session = None
+        self._started = False
+        await self._sessions.close()
 
-    def avatar_for(self, player_id: str) -> str | None:
+    def avatar_for(self, player_id: str, skin_url: str | None = None) -> str | None:
+        """Avatar for a player, in this order of preference:
+
+        1. the skin texture the server reports (SkinsRestorer, or the
+           profile of an online-mode server),
+        2. the premium (Mojang) skin of the same name,
+        3. the default Steve head.
+
+        Returns what is cached now; a missing or changed skin is fetched in
+        the background and used from the next message on.
+        """
         if not self.default_mxc_uri and (
             self._default_upload_task is None or self._default_upload_task.done()
         ):
@@ -86,22 +128,43 @@ class AvatarManager:
                 self._ensure_default_avatar(), name="default-player-avatar-upload"
             )
         record = self.database.get_player_avatar(player_id)
-        if record is None or record.refresh_failed or not record.mxc_uri:
+        cached = record.mxc_uri if record and record.mxc_uri else None
+        texture_hash = texture_hash_from_url(skin_url)
+        if texture_hash is not None:
+            if record is not None and record.texture_hash == texture_hash and cached:
+                return cached
+            reused = self.database.find_avatar_by_texture(texture_hash)
+            if reused is not None and reused.mxc_uri:
+                self.database.save_player_avatar(
+                    player_id, (record.mojang_uuid or "") if record else "",
+                    texture_hash, reused.local_path or "", reused.mxc_uri, source="server",
+                )
+                return reused.mxc_uri
+            self.schedule_refresh(player_id, texture_hash)
+            return cached or self.default_mxc_uri
+        if record is not None and record.source == "server" and cached:
+            return cached  # the server's skin is known; Mojang is not asked
+        if record is None or (
+            _retry_due(record) if record.refresh_failed else not cached
+        ):
             self.schedule_refresh(player_id)
-        return record.mxc_uri if record and record.mxc_uri else self.default_mxc_uri
+        return cached or self.default_mxc_uri
 
-    def schedule_refresh(self, player_id: str) -> None:
+    def schedule_refresh(self, player_id: str, texture_hash: str | None = None) -> None:
         normalized = player_id.casefold()
-        current = self._refresh_tasks.get(normalized)
+        key = f"{normalized}:{texture_hash or 'mojang'}"
+        current = self._refresh_tasks.get(key)
         if current is not None and not current.done():
             return
-        task = asyncio.create_task(
-            self._refresh_player(player_id),
-            name=f"player-avatar-{normalized}",
+        coroutine = (
+            self._refresh_from_texture(player_id, texture_hash)
+            if texture_hash is not None
+            else self._refresh_player(player_id)
         )
-        self._refresh_tasks[normalized] = task
+        task = asyncio.create_task(coroutine, name=f"player-avatar-{key}")
+        self._refresh_tasks[key] = task
         task.add_done_callback(
-            lambda completed, key=normalized: self._forget_refresh_task(key, completed)
+            lambda completed, key=key: self._forget_refresh_task(key, completed)
         )
 
     async def _ensure_default_avatar(self) -> None:
@@ -127,8 +190,36 @@ class AvatarManager:
         if self._refresh_tasks.get(key) is completed:
             self._refresh_tasks.pop(key, None)
 
+    async def _refresh_from_texture(self, player_id: str, texture_hash: str) -> None:
+        """Builds the avatar from the skin texture the server reported."""
+        if not self._started:
+            return
+        async with self._refresh_semaphore:
+            try:
+                skin_png = await self._get_bytes(
+                    f"https://textures.minecraft.net/texture/{texture_hash}"
+                )
+                avatar_png = await asyncio.to_thread(render_head_png, skin_png)
+                path = self.avatar_directory / f"{texture_hash}.png"
+                await asyncio.to_thread(_atomic_write, path, avatar_png)
+                mxc_uri = await self._upload_png(avatar_png, f"minecraft-{player_id}.png")
+                previous = self.database.get_player_avatar(player_id)
+                self.database.save_player_avatar(
+                    player_id,
+                    (previous.mojang_uuid or "") if previous else "",
+                    texture_hash,
+                    str(path),
+                    mxc_uri,
+                    source="server",
+                )
+                LOGGER.info("玩家 %s 的头像已按服务器皮肤更新", player_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                LOGGER.warning("下载玩家 %s 的服务器皮肤失败：%s", player_id, error)
+
     async def _refresh_player(self, player_id: str) -> None:
-        if self._session is None:
+        if not self._started:
             return
         async with self._refresh_semaphore:
             try:
@@ -155,16 +246,16 @@ class AvatarManager:
                     str(path),
                     mxc_uri,
                 )
-                LOGGER.info("玩家 %s 的头像缓存已更新", player_id)
+                LOGGER.info("玩家 %s 的头像已按正版皮肤更新", player_id)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 self.database.mark_player_avatar_failure(player_id)
-                LOGGER.warning("获取玩家 %s 的 Mojang 头像失败：%s", player_id, error)
+                LOGGER.warning(
+                    "获取玩家 %s 的正版皮肤失败（%s），使用默认 Steve 头像", player_id, error
+                )
 
     async def _fetch_skin(self, player_id: str) -> tuple[str, str, bytes]:
-        if self._session is None:
-            raise RuntimeError("avatar HTTP session is not started")
         if not PLAYER_ID_PATTERN.fullmatch(player_id):
             raise ValueError("玩家 ID 不是可查询的正版用户名格式")
 
@@ -201,46 +292,42 @@ class AvatarManager:
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
             raise ValueError("Mojang 皮肤纹理数据无效") from error
 
-        parsed = urlparse(str(skin_url))
-        match = TEXTURE_PATH_PATTERN.fullmatch(parsed.path)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or parsed.hostname != "textures.minecraft.net"
-            or match is None
-            or parsed.query
-            or parsed.fragment
-        ):
+        texture_hash = texture_hash_from_url(skin_url)
+        if texture_hash is None:
             raise ValueError("Mojang 返回了不受信任的皮肤地址")
-        texture_hash = match.group(1).casefold()
-        trusted_skin_url = f"https://textures.minecraft.net{parsed.path}"
+        trusted_skin_url = f"https://textures.minecraft.net/texture/{texture_hash}"
         skin_png = await self._get_bytes(trusted_skin_url)
         return mojang_uuid.casefold(), texture_hash, skin_png
 
     async def _get_json(self, url: str) -> dict[str, object]:
-        if self._session is None:
-            raise RuntimeError("avatar HTTP session is not started")
-        async with self._session.get(url, allow_redirects=False) as response:
-            if response.status != 200:
-                raise RuntimeError(f"HTTP {response.status}")
-            if response.content_length and response.content_length > 131_072:
-                raise ValueError("Mojang JSON 响应过大")
-            data = await response.json(content_type=None)
-            if not isinstance(data, dict):
-                raise ValueError("Mojang JSON 响应格式无效")
-            return data
+        async def fetch(session: aiohttp.ClientSession) -> dict[str, object]:
+            async with session.get(url, allow_redirects=False) as response:
+                if response.status in {204, 404}:
+                    raise RuntimeError("没有这个正版账号")
+                if response.status != 200:
+                    raise RuntimeError(f"HTTP {response.status}")
+                if response.content_length and response.content_length > 131_072:
+                    raise ValueError("Mojang JSON 响应过大")
+                data = await response.json(content_type=None)
+                if not isinstance(data, dict):
+                    raise ValueError("Mojang JSON 响应格式无效")
+                return data
+
+        return await self._sessions.request(fetch)
 
     async def _get_bytes(self, url: str) -> bytes:
-        if self._session is None:
-            raise RuntimeError("avatar HTTP session is not started")
-        async with self._session.get(url, allow_redirects=False) as response:
-            if response.status != 200:
-                raise RuntimeError(f"皮肤下载 HTTP {response.status}")
-            if response.content_length and response.content_length > MAX_SKIN_BYTES:
-                raise ValueError("皮肤文件过大")
-            data = await response.content.read(MAX_SKIN_BYTES + 1)
-            if len(data) > MAX_SKIN_BYTES:
-                raise ValueError("皮肤文件过大")
-            return data
+        async def fetch(session: aiohttp.ClientSession) -> bytes:
+            async with session.get(url, allow_redirects=False) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"皮肤下载 HTTP {response.status}")
+                if response.content_length and response.content_length > MAX_SKIN_BYTES:
+                    raise ValueError("皮肤文件过大")
+                data = await response.content.read(MAX_SKIN_BYTES + 1)
+                if len(data) > MAX_SKIN_BYTES:
+                    raise ValueError("皮肤文件过大")
+                return data
+
+        return await self._sessions.request(fetch)
 
     async def _upload_png(self, png: bytes, filename: str) -> str:
         response, _ = await asyncio.wait_for(
@@ -270,7 +357,10 @@ class AvatarManager:
         records = self.database.all_player_avatars()
         LOGGER.info("开始每周玩家头像库刷新，共 %d 名玩家", len(records))
         for record in records:
-            await self._refresh_player(record.player_id)
+            # Skins reported by the server refresh whenever the plugin sends
+            # a different texture; only name lookups are repeated here.
+            if record.source != "server":
+                await self._refresh_player(record.player_id)
         self.database.set_setting(
             "avatar_last_weekly_refresh",
             datetime.now(BEIJING).isoformat(),

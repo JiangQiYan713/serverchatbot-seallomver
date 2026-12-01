@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **0.5.0-beta.1** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
+> Current version **0.5.0-beta.2** (pre-release). For Paper / Leaf on Minecraft 1.21.x, Java 21.
 
 ## Components
 
@@ -35,6 +35,9 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 - Connection-loss alerts after 60 s, with **daily quiet windows** (e.g. a scheduled router reboot)
 - Account binding, mentions, `#list`, `#online` PNG leaderboard, `#ping`, `#game` mini-games, reconnect-spam guard
 - Automatic route selection: direct vs. local proxy/VPN ports, lowest latency wins (`vpnlist` console command)
+- **Self-update**: `update check` / `update confirm` in the backend console download, verify (SHA-256), install and restart; `config.yml`, `data/` and `.venv/` are kept and replaced files are backed up in `.update/`
+- Plugin version monitoring: outdated plugins on connected servers are reported in the backend console
+- **Player avatars** (`#avatar on`): the skin the server actually shows (SkinsRestorer or online-mode profile) first, then the premium skin of that name, then Steve
 - Room aliases (`#name:server`) or IDs (`!id:server`) wherever a room is configured
 - Windows 10/11 `start.bat` (foreground, MCSManager-friendly, `stop` command), Linux `start.sh`, or Docker
 - Per-server 256-bit tokens (only hashes stored), multiple admins with audit log
@@ -101,7 +104,7 @@ Rooms the bot cannot join fall back to `room_id`. Rich text in both directions i
 
 Matrix (`#` = `!`): `#help`, `#bind`, `#list`, `#online`, `#ping`, `#game help`, `#reconnect status|clear|help`; admins: `#server …`, `#avatar …`, `#reconnect list|clear`, `#admin …`.
 
-Backend console: `stop` / `status` / `vpnlist` / `vpnlist scan` / `help`. Admin CLI: `python -m app.admin -h`.
+Backend console: `stop` / `status` / `vpnlist` / `vpnlist scan` / `update check` / `update confirm` / `help`. Automatic restart after an update needs `start.bat` / `start.sh`; Docker users pull a new image. Admin CLI: `python -m app.admin -h`.
 
 ## Build
 

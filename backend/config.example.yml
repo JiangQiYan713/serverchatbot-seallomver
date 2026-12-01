@@ -93,12 +93,15 @@ network:
     log_each_scan: true
 
 update_check:
+  # 定期检查 GitHub：后端有新版本、或已连接服务器的插件过旧时在控制台提示。
+  # 控制台 update check 查看，update confirm 自动更新后端并重启。
   enabled: true
   repository: "JiangQiYan713/serverchatbot-seallomver"
   include_prereleases: true
   interval_hours: 6
 
 avatar:
+  # 头像来源：服务器上的皮肤（SkinsRestorer / 正版档案）→ 同名正版皮肤 → Steve
   enabled: true
   # text：所有客户端干净显示；emote：支持自定义表情的客户端显示头像
   display_mode: "text"

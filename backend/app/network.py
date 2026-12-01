@@ -15,11 +15,22 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any, Awaitable, Callable, Iterable, TypeVar
 from urllib.parse import urlsplit
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
+from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
+
+T = TypeVar("T")
+# Failures that say "this route is broken", as opposed to an HTTP answer.
+NETWORK_ERRORS = (
+    aiohttp.ClientConnectionError,
+    asyncio.TimeoutError,
+    OSError,
+    ProxyError,
+    ProxyConnectionError,
+    ProxyTimeoutError,
+)
 
 LOGGER = logging.getLogger("matrix_bridge.network")
 DIRECT = "直连"
@@ -279,6 +290,17 @@ class RouteMonitor:
         await asyncio.sleep(delay)
         await session.close()
 
+    def candidates(self) -> list[str | None]:
+        """Routes to try for other HTTP traffic (GitHub, Mojang): the
+        current one first, then every other working route, then direct."""
+        routes: list[str | None] = [self.current]
+        for result in self.results:
+            if result.ok and result.proxy not in routes:
+                routes.append(result.proxy)
+        if None not in routes:
+            routes.append(None)
+        return routes
+
     def summary(self) -> str:
         parts = []
         for result in self.results:
@@ -326,4 +348,56 @@ class RouteMonitor:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         for session in pending.values():
+            await session.close()
+
+
+class RouteSessions:
+    """HTTP sessions for non-Matrix traffic that follow the selected route.
+
+    ``request`` tries the current route first and falls back to the other
+    working routes only on network failures; an HTTP answer (404 and so on)
+    is returned to the caller as-is.
+    """
+
+    def __init__(
+        self,
+        monitor: RouteMonitor | None,
+        *,
+        timeout_seconds: float,
+        user_agent: str,
+    ):
+        self.monitor = monitor
+        self.timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        self.user_agent = user_agent
+        self._sessions: dict[str | None, aiohttp.ClientSession] = {}
+
+    def candidates(self) -> list[str | None]:
+        return self.monitor.candidates() if self.monitor is not None else [None]
+
+    def session(self, proxy: str | None) -> aiohttp.ClientSession:
+        session = self._sessions.get(proxy)
+        if session is None or session.closed:
+            session = aiohttp.ClientSession(
+                connector=ProxyConnector.from_url(proxy) if proxy else None,
+                timeout=self.timeout,
+                headers={"User-Agent": self.user_agent},
+            )
+            self._sessions[proxy] = session
+        return session
+
+    async def request(self, action: Callable[[aiohttp.ClientSession], Awaitable[T]]) -> T:
+        last_error: BaseException | None = None
+        for proxy in self.candidates():
+            try:
+                return await action(self.session(proxy))
+            except NETWORK_ERRORS as error:
+                last_error = error
+                LOGGER.debug("经 %s 请求失败: %r", proxy or DIRECT, error)
+        assert last_error is not None
+        raise last_error
+
+    async def close(self) -> None:
+        sessions = list(self._sessions.values())
+        self._sessions.clear()
+        for session in sessions:
             await session.close()

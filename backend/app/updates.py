@@ -4,9 +4,13 @@ from __future__ import annotations
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import aiohttp
+
+if TYPE_CHECKING:
+    from .network import RouteSessions
 
 LOGGER = logging.getLogger("matrix_bridge.updates")
 _VERSION = re.compile(
@@ -36,39 +40,87 @@ def is_newer(candidate: str, current: str) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
+class ReleaseAsset:
+    name: str
+    url: str
+    size: int
+    digest: str  # "sha256:<hex>" or "" when GitHub did not provide one
+
+
+@dataclass(frozen=True, slots=True)
 class ReleaseInfo:
     tag: str
     url: str
     prerelease: bool
+    assets: tuple[ReleaseAsset, ...] = field(default=())
+    notes: str = ""
+
+    @property
+    def version(self) -> str:
+        return self.tag[1:] if self.tag.startswith("v") else self.tag
+
+    def asset(self, prefix: str, suffix: str) -> ReleaseAsset | None:
+        return next(
+            (a for a in self.assets if a.name.startswith(prefix) and a.name.endswith(suffix)),
+            None,
+        )
+
+
+class _HttpStatusError(Exception):
+    pass
 
 
 class UpdateChecker:
-    def __init__(self, repository: str, include_prereleases: bool, interval_hours: int):
+    def __init__(
+        self,
+        repository: str,
+        include_prereleases: bool,
+        interval_hours: int,
+        sessions: "RouteSessions | None" = None,
+    ):
         self.repository = repository
         self.include_prereleases = include_prereleases
         self.interval_seconds = interval_hours * 3600
+        self.sessions = sessions
         self._cached: ReleaseInfo | None = None
         self._checked_at = 0.0
 
-    async def latest(self) -> ReleaseInfo | None:
-        if self._checked_at and time.monotonic() - self._checked_at < self.interval_seconds:
+    @property
+    def cached(self) -> ReleaseInfo | None:
+        """The last result, without touching the network."""
+        return self._cached
+
+    async def _fetch_releases(self, url: str) -> object:
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "MatrixChatBridge-update-check",
+        }
+
+        async def fetch(session: aiohttp.ClientSession) -> object:
+            async with session.get(
+                url, headers=headers, timeout=aiohttp.ClientTimeout(total=15)
+            ) as response:
+                if response.status != 200:
+                    raise _HttpStatusError(f"GitHub 返回 HTTP {response.status}")
+                return await response.json()
+
+        if self.sessions is not None:
+            return await self.sessions.request(fetch)
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            return await fetch(session)
+
+    async def latest(self, force: bool = False) -> ReleaseInfo | None:
+        if (
+            not force
+            and self._checked_at
+            and time.monotonic() - self._checked_at < self.interval_seconds
+        ):
             return self._cached
         url = f"https://api.github.com/repos/{self.repository}/releases?per_page=20"
         try:
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=10),
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "User-Agent": "MatrixChatBridge-update-check",
-                },
-            ) as session:
-                async with session.get(url) as response:
-                    if response.status != 200:
-                        LOGGER.warning("检查更新失败：GitHub 返回 HTTP %s", response.status)
-                        return self._cached
-                    releases = await response.json()
+            releases = await self._fetch_releases(url)
         except Exception as error:  # network trouble must never break notices
-            LOGGER.warning("检查更新失败: %s", error)
+            LOGGER.warning("检查更新失败: %s", error or type(error).__name__)
             return self._cached
         best: ReleaseInfo | None = None
         for item in releases if isinstance(releases, list) else []:
@@ -80,7 +132,13 @@ class UpdateChecker:
             if parse_version(tag) is None:
                 continue
             if best is None or is_newer(tag, best.tag):
-                best = ReleaseInfo(tag, str(item.get("html_url", "")), bool(item.get("prerelease")))
+                best = ReleaseInfo(
+                    tag,
+                    str(item.get("html_url", "")),
+                    bool(item.get("prerelease")),
+                    _assets(item.get("assets")),
+                    str(item.get("body") or ""),
+                )
         self._cached = best
         self._checked_at = time.monotonic()
         return best
@@ -95,3 +153,19 @@ class UpdateChecker:
         if is_newer(latest.tag, current_version):
             return f"有新版本 {latest.tag} {latest.url}"
         return "已是最新"
+
+
+def _assets(raw: object) -> tuple[ReleaseAsset, ...]:
+    assets = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", ""))
+        url = str(item.get("browser_download_url", ""))
+        if not name or not url.startswith("https://"):
+            continue
+        size = item.get("size")
+        assets.append(ReleaseAsset(
+            name, url, size if isinstance(size, int) else 0, str(item.get("digest") or "")
+        ))
+    return tuple(assets)

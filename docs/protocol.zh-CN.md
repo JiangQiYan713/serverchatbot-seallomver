@@ -128,3 +128,4 @@ X-Minecraft-Server-Id: <bridge.server-id>
 | `player_*` | `message.html` | 消息的 Matrix HTML 子集（后端会再次过滤） |
 | `player_*` | `placeholders`（对象） | `placeholderapi.extra` 的解析结果 |
 | `matrix_message` | `formattedBody` | 过滤后的 HTML 子集：`b i u del code br span[data-mx-color, data-mx-spoiler]` |
+| `player_*` | `skinTexture`（字符串，beta.2） | 玩家档案中的皮肤地址（`textures.minecraft.net`，来自 SkinsRestorer 或正版档案），用于头像 |

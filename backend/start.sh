@@ -11,15 +11,32 @@ if [[ ! -x .venv/bin/python ]]; then
   echo "[INFO] Creating virtual environment in .venv ..."
   python3 -m venv .venv
 fi
-if ! cmp -s requirements.txt .venv/requirements.installed; then
-  echo "[INFO] Installing dependencies into .venv ..."
-  .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
-  cp requirements.txt .venv/requirements.installed
-fi
+install_requirements() {
+  if ! cmp -s requirements.txt .venv/requirements.installed; then
+    echo "[INFO] Installing dependencies into .venv ..."
+    .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
+    cp requirements.txt .venv/requirements.installed
+  fi
+}
+install_requirements
 if [[ ! -f config.yml ]]; then
   cp config.example.yml config.yml
   chmod 600 config.yml
   echo "[INFO] Created config.yml; fill it in and start again."
   exit 1
 fi
-exec .venv/bin/python -m app --config "$PWD/config.yml" "$@"
+export MATRIX_BRIDGE_LAUNCHER=start.sh
+# Exit code 75 means "update installed, restart me". The loop is parsed as a
+# whole before it runs, so replacing start.sh inside it is safe.
+while true; do
+  set +e
+  .venv/bin/python -m app --config "$PWD/config.yml" "$@"
+  code=$?
+  set -e
+  [[ $code -eq 75 ]] || exit "$code"
+  echo "[INFO] Restarting the backend after the update ..."
+  if [[ -f start.sh.new ]]; then
+    mv -f start.sh.new start.sh && chmod +x start.sh && exec ./start.sh "$@"
+  fi
+  install_requirements
+done

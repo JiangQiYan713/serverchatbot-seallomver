@@ -2,6 +2,7 @@ package dev.serverchatbot.matrixbridge;
 
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
+import dev.serverchatbot.matrixbridge.skin.SkinTextures;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -19,6 +20,8 @@ public final class ServerEventListener implements Listener {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private static final GsonComponentSerializer COMPONENT_JSON = GsonComponentSerializer.gson();
 
+    private static final long SKIN_WAIT_TICKS = 20L;
+
     private final MatrixBridgePlugin plugin;
 
     public ServerEventListener(MatrixBridgePlugin plugin) {
@@ -31,10 +34,25 @@ public final class ServerEventListener implements Listener {
         if (!plugin.bridgeConfig().events().playerJoin()) {
             return;
         }
-        JsonObject payload = playerPayload(event.getPlayer());
-        addMessage(payload, event.joinMessage());
-        addExtraPlaceholders(payload, event.getPlayer());
-        plugin.publish("player_join", payload);
+        Player player = event.getPlayer();
+        Component joinMessage = event.joinMessage();
+        Runnable publish = () -> {
+            if (!plugin.isEnabled()) {
+                return;
+            }
+            JsonObject payload = playerPayload(player);
+            addMessage(payload, joinMessage);
+            addExtraPlaceholders(payload, player);
+            plugin.publish("player_join", payload);
+        };
+        // SkinsRestorer applies the skin shortly after join; wait a moment so
+        // the join message already carries the right avatar.
+        if (SkinTextures.skinUrl(player) == null
+                && plugin.getServer().getPluginManager().isPluginEnabled("SkinsRestorer")) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, publish, SKIN_WAIT_TICKS);
+        } else {
+            publish.run();
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -121,6 +139,12 @@ public final class ServerEventListener implements Listener {
         payload.addProperty("playerName", player.getName());
         payload.addProperty("playerDisplayName", PLAIN.serialize(player.displayName()));
         payload.addProperty("world", player.getWorld().getName());
+        // The skin shown on this server (SkinsRestorer or online-mode profile);
+        // the backend falls back to a Mojang lookup by name without it.
+        String skin = SkinTextures.skinUrl(player);
+        if (skin != null) {
+            payload.addProperty("skinTexture", skin);
+        }
         return payload;
     }
 

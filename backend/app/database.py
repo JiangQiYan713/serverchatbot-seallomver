@@ -60,6 +60,9 @@ class PlayerAvatar:
     refresh_failed: bool
     last_attempt: str | None
     last_success: str | None
+    # "mojang": looked up by name; "server": texture reported by the plugin
+    # (SkinsRestorer or an online-mode profile), never overwritten by Mojang.
+    source: str = "mojang"
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +171,14 @@ class Database:
                 self._connection.execute(
                     f"ALTER TABLE servers ADD COLUMN {name} {declaration}"
                 )
+        avatar_columns = {
+            str(row["name"])
+            for row in self._connection.execute("PRAGMA table_info(player_avatars)")
+        }
+        if avatar_columns and "source" not in avatar_columns:
+            self._connection.execute(
+                "ALTER TABLE player_avatars ADD COLUMN source TEXT NOT NULL DEFAULT 'mojang'"
+            )
         reconnect_columns = {
             str(row["name"])
             for row in self._connection.execute(
@@ -847,7 +858,7 @@ class Database:
         row = self._connection.execute(
             """
             SELECT player_id, mojang_uuid, texture_hash, local_path, mxc_uri,
-                   refresh_failed, last_attempt, last_success
+                   refresh_failed, last_attempt, last_success, source
             FROM player_avatars WHERE player_id = ? COLLATE NOCASE
             """,
             (player_id,),
@@ -858,11 +869,25 @@ class Database:
         rows = self._connection.execute(
             """
             SELECT player_id, mojang_uuid, texture_hash, local_path, mxc_uri,
-                   refresh_failed, last_attempt, last_success
+                   refresh_failed, last_attempt, last_success, source
             FROM player_avatars ORDER BY player_id COLLATE NOCASE
             """
         ).fetchall()
         return [self._player_avatar(row) for row in rows if row is not None]
+
+    def find_avatar_by_texture(self, texture_hash: str) -> PlayerAvatar | None:
+        """Any player's uploaded avatar for this skin texture, for reuse."""
+        row = self._connection.execute(
+            """
+            SELECT player_id, mojang_uuid, texture_hash, local_path, mxc_uri,
+                   refresh_failed, last_attempt, last_success, source
+            FROM player_avatars
+            WHERE texture_hash = ? AND mxc_uri IS NOT NULL AND mxc_uri != ''
+            LIMIT 1
+            """,
+            (texture_hash,),
+        ).fetchone()
+        return self._player_avatar(row)
 
     def save_player_avatar(
         self,
@@ -871,14 +896,15 @@ class Database:
         texture_hash: str,
         local_path: str,
         mxc_uri: str,
+        source: str = "mojang",
     ) -> None:
         now = datetime.now(timezone.utc).isoformat()
         self._connection.execute(
             """
             INSERT INTO player_avatars(
                 player_id, mojang_uuid, texture_hash, local_path, mxc_uri,
-                refresh_failed, last_attempt, last_success
-            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                refresh_failed, last_attempt, last_success, source
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
             ON CONFLICT(player_id) DO UPDATE SET
                 player_id = excluded.player_id,
                 mojang_uuid = excluded.mojang_uuid,
@@ -887,7 +913,8 @@ class Database:
                 mxc_uri = excluded.mxc_uri,
                 refresh_failed = 0,
                 last_attempt = excluded.last_attempt,
-                last_success = excluded.last_success
+                last_success = excluded.last_success,
+                source = excluded.source
             """,
             (
                 player_id,
@@ -897,6 +924,7 @@ class Database:
                 mxc_uri,
                 now,
                 now,
+                source,
             ),
         )
         self._connection.commit()
@@ -994,4 +1022,5 @@ class Database:
             last_success=(
                 str(row["last_success"]) if row["last_success"] else None
             ),
+            source=str(row["source"] or "mojang"),
         )

@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **0.5.0-beta.1**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
+> 当前版本 **0.5.0-beta.2**（预发布）。适用于 Minecraft 1.21.x 的 Paper / Leaf 服务端，需要 Java 21。
 
 ---
 
@@ -64,11 +64,14 @@
 - `#list` 在线列表、`#online` 在线时长榜（PNG 图片）、`#ping` 延迟 / TPS / MSPT
 - `#game` 小游戏：掷骰子、抛硬币、猜数字（游戏内也能玩）
 - 玩家掉线重连刷屏保护
+- **玩家头像**（`#avatar on` 开启）：优先使用服务器 SkinsRestorer 皮肤，其次正版皮肤，最后 Steve
 
 **运维**
 - Windows 10/11 一键 `start.bat`，前台运行，兼容 MCSManager，控制台输入 `stop` 关闭
 - 也支持 Linux 直接运行（`start.sh`）或 Docker
 - Matrix 服务器不稳定时，自动在直连与本机代理 / VPN 端口之间选择延迟最低的线路
+- **一键自动更新**：控制台 `update check` / `update confirm`，下载、校验、安装并自动重启
+- 监控已连接服务器的插件版本，过旧时在后台控制台提示
 - 每台服务器独立 256 位 token，后端只保存哈希
 - 多管理员、操作审计
 
@@ -295,6 +298,32 @@ update_check:
   include_prereleases: true   # 是否把 alpha/beta 视为可用更新
 ```
 
+后端每 `interval_hours` 小时检查一次 GitHub：
+- 后端有新版本时，控制台提示一次；输入 `update check` 查看，`update confirm` 自动更新。
+- 每台服务器连接时、以及发现新版本时，检查它的插件版本，过旧就在控制台提示下载地址（插件需要手动替换 jar 并重启 MC 服务器）。
+- 访问 GitHub 和下面的 Mojang 皮肤接口都走“自动选择线路”选中的线路，失败时依次尝试其他可用线路。
+
+#### 自动更新（后端）
+
+1. 控制台输入 `update check`：显示最新版本、更新包大小和发布说明链接，以及各服务器的插件版本。
+2. 输入 `update confirm`：
+   - 从 GitHub 下载后端 zip，按 GitHub 提供的 SHA-256 校验，并核对包内版本号；
+   - 被替换的旧文件备份到 `.update/backup-<旧版本>-<时间>/`；
+   - **不会动** `config.yml`、`data/`、`.venv/`；
+   - 完成后机器人自动重启（MCSManager 中实例保持运行），依赖有变化会自动安装。
+3. 只有通过 `start.bat` / `start.sh` 启动时才会自动重启；直接运行 `python -m app` 时需要手动重启。Docker 部署请更新镜像。
+4. 出问题时，把备份目录里的文件复制回来即可回退。
+
+#### 玩家头像（后端 + 插件）
+
+在 Matrix 发 `#avatar on` 开启（或把 `avatar.display_mode` 设为 `emote`）后，消息前会显示玩家头像。头像来源按顺序：
+
+1. **本服务器上玩家实际显示的皮肤**：插件读取玩家档案中的皮肤材质，SkinsRestorer 设置的皮肤和正版服务器的皮肤都能读到，无需额外配置。
+2. **同名正版皮肤**：没有安装或没有运行 SkinsRestorer、玩家也没设置皮肤时，后端按名字查询 Mojang。
+3. **默认 Steve**：以上都没有时使用。查询失败的名字 6 小时内不再重复查询。
+
+玩家第一次出现或换皮肤后，第一条消息可能仍是旧头像，之后的消息会更新。
+
 开服报告示例：
 
 ```text
@@ -302,10 +331,10 @@ update_check:
 服务器：生存服 (survival)
 服务端：Paper 1.21.1
 核心版本：git-Paper-133 (MC: 1.21.1)
-桥接插件：0.5.0-beta.1（已是最新）
+桥接插件：0.5.0-beta.2（已是最新）
 PlaceholderAPI：已启用
 已加载插件：23 个
-机器人后台：0.5.0-beta.1（已是最新）
+机器人后台：0.5.0-beta.2（已是最新）
 ```
 
 完整后端配置见 [backend/config.example.yml](backend/config.example.yml)，每一项都有注释。
@@ -344,9 +373,11 @@ PlaceholderAPI：已启用
 | 输入 | 作用 |
 |---|---|
 | `stop`（或 `end` / `exit`） | 正常关闭 |
-| `status` | 版本和已连接的服务器 |
+| `status` | 版本、已连接的服务器及其插件版本 |
 | `vpnlist` | 所有线路（直连 / 代理端口）及延迟，标出当前线路 |
 | `vpnlist scan` | 立即重新检测线路 |
+| `update check` | 检查新版本，并列出各服务器插件版本 |
+| `update confirm` | 下载并安装最新后端，然后自动重启 |
 | `help` | 命令列表 |
 
 后端管理工具：`python -m app.admin <add-server｜set-token｜list-servers｜set-enabled｜add-admin｜remove-admin｜list-admins>`，加 `-h` 查看参数。

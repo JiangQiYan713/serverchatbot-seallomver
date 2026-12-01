@@ -66,7 +66,7 @@ class AvatarTest(unittest.IsolatedAsyncioTestCase):
                 database, client, Path(directory) / "avatars", 8
             )
             manager.avatar_directory.mkdir()
-            manager._session = object()
+            manager._started = True
 
             async def fake_fetch(player_id):
                 return (

@@ -50,5 +50,13 @@ echo [INFO] Fill in the Matrix homeserver, bot account, password and room ID, th
 exit /b 1
 
 :run
+set MATRIX_BRIDGE_LAUNCHER=start.bat
 "%VENV_PY%" -m app --config "%~dp0config.yml" %*
-exit /b %errorlevel%
+set EXIT_CODE=%errorlevel%
+rem Exit code 75 means "update installed, restart me".
+if not "%EXIT_CODE%"=="75" exit /b %EXIT_CODE%
+echo [INFO] Restarting the backend after the update ...
+rem cmd reads this file while running it, so a new launcher is swapped in
+rem and started within one already-parsed line.
+if exist "%~dp0start.bat.new" (move /y "%~dp0start.bat.new" "%~f0" >nul & "%~f0" %*)
+goto deps
