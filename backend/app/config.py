@@ -110,13 +110,11 @@ class Settings:
 
     @classmethod
     def from_yaml(cls, path: Path) -> "Settings":
-        import yaml
+        return cls.from_mapping(load_yaml(path), path.resolve().parent)
 
-        with path.open("r", encoding="utf-8") as handle:
-            raw = yaml.safe_load(handle) or {}
-        if not isinstance(raw, dict):
-            raise ValueError(f"{path} 顶层必须是映射")
-        base = path.resolve().parent
+    @classmethod
+    def from_mapping(cls, raw: dict[str, Any], base: Path) -> "Settings":
+        """Builds settings from parsed YAML; relative paths use ``base``."""
         cfg = _Section(raw, "")
         matrix = cfg.section("matrix")
         websocket = cfg.section("websocket")
@@ -336,6 +334,30 @@ class Settings:
 
         QuietWindows.parse(settings.server_health_quiet_windows)
         resolve_timezone(settings.timezone)
+
+
+def load_yaml(path: Path) -> dict[str, Any]:
+    import yaml
+
+    with path.open("r", encoding="utf-8") as handle:
+        try:
+            raw = yaml.safe_load(handle) or {}
+        except yaml.YAMLError as error:
+            raise ValueError(f"{path} 不是有效的 YAML：{error}") from error
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path} 顶层必须是映射")
+    return raw
+
+
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """``override`` wins; nested mappings are merged instead of replaced."""
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
 
 
 def default_config_path() -> Path:

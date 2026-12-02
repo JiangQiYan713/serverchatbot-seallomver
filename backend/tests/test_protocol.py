@@ -1,6 +1,7 @@
 import unittest
 
-from app.protocol import ProtocolError, decode, encode, make_envelope
+import tests.support  # noqa: F401
+from module_mcserver.protocol import ProtocolError, decode, encode, make_envelope
 
 
 class ProtocolTest(unittest.TestCase):

@@ -28,11 +28,11 @@ public final class BindCommand implements CommandExecutor {
             @NotNull String[] args
     ) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Component.text("该命令只能由游戏内玩家执行。", NamedTextColor.RED));
+            plugin.tell(sender, Component.text("该命令只能由游戏内玩家执行。", NamedTextColor.RED));
             return true;
         }
         if (args.length != 1 || !TOKEN_PATTERN.matcher(args[0]).matches()) {
-            sender.sendMessage(Component.text("用法: /" + label + " <6位绑定验证码>", NamedTextColor.YELLOW));
+            plugin.tell(sender, Component.text("用法: /" + label + " <6位绑定验证码>", NamedTextColor.YELLOW));
             return true;
         }
 
@@ -44,11 +44,11 @@ public final class BindCommand implements CommandExecutor {
         payload.addProperty("playerUuid", player.getUniqueId().toString());
 
         if (!plugin.sendControlMessage("bind_confirm", payload)) {
-            sender.sendMessage(Component.text("机器人后台当前未连接，请稍后重试。", NamedTextColor.RED));
+            plugin.tell(sender, Component.text("机器人后台当前未连接，请稍后重试。", NamedTextColor.RED));
             return true;
         }
 
-        sender.sendMessage(Component.text("绑定验证码已提交，正在等待机器人后台确认。", NamedTextColor.YELLOW));
+        plugin.tell(sender, Component.text("绑定验证码已提交，正在等待机器人后台确认。", NamedTextColor.YELLOW));
         return true;
     }
 }

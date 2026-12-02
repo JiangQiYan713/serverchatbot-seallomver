@@ -20,3 +20,7 @@ deploy/remote-configure-lan-*.sh
 docs/局域网分机部署-*.md
 backend/.venv/
 backend/config.yml
+backend/module/
+backend/DataAndConfig/
+backend/DataAndConfig.migrating/
+backend/.update/

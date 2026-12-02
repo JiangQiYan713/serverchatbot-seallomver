@@ -33,7 +33,7 @@ if errorlevel 1 (
 :deps
 rem Reinstall dependencies only when requirements.txt changed.
 fc /b requirements.txt .venv\requirements.installed >nul 2>nul
-if not errorlevel 1 goto config
+if not errorlevel 1 goto run
 echo [INFO] Installing dependencies into .venv ...
 "%VENV_PY%" -m pip install --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 (
@@ -42,16 +42,13 @@ if errorlevel 1 (
 )
 copy /y requirements.txt .venv\requirements.installed >nul
 
-:config
-if exist config.yml goto run
-copy config.example.yml config.yml >nul
-echo [INFO] Created config.yml from config.example.yml.
-echo [INFO] Fill in the Matrix homeserver, bot account, password and room ID, then start again.
-exit /b 1
-
 :run
+if not exist "%~dp0module" mkdir "%~dp0module"
+rem The first run creates DataAndConfig\config_console.yml and exits;
+rem fill it in and start again. An old config.yml keeps working until
+rem "migrate dataandconfig confirm" is typed in the console.
 set MATRIX_BRIDGE_LAUNCHER=start.bat
-"%VENV_PY%" -m app --config "%~dp0config.yml" %*
+"%VENV_PY%" -m app %*
 set EXIT_CODE=%errorlevel%
 rem Exit code 75 means "update installed, restart me".
 if not "%EXIT_CODE%"=="75" exit /b %EXIT_CODE%

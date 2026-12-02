@@ -14,7 +14,8 @@ from nio import UploadResponse
 from PIL import Image
 
 from app import selfupdate
-from app.avatars import AvatarManager, texture_hash_from_url
+import tests.support  # noqa: F401
+from module_mcserver.avatars import AvatarManager, texture_hash_from_url
 from app.database import Database
 from app.network import RouteSessions
 from app.selfupdate import SelfUpdater, UpdateError, install, read_release_zip
@@ -271,7 +272,7 @@ class SelfUpdateTest(unittest.IsolatedAsyncioTestCase):
 
 class PluginVersionTest(unittest.TestCase):
     def test_outdated_plugin_is_reported_once_per_release(self) -> None:
-        from app.service import MatrixBridgeService
+        from module_mcserver.service import MinecraftModule as MatrixBridgeService
         service = SimpleNamespace(
             server_hello={"survival": {"pluginVersion": "0.5.0-beta.1"},
                           "creative": {"pluginVersion": "0.5.0-beta.2"}},

@@ -1,0 +1,68 @@
+# module_MCserver 配置（DataAndConfig/config_MCserver.yml）
+# Matrix 账号、主房间、路由组、监听端口、线路检测在 config_console.yml 中设置。
+# 本模块的数据：DataAndConfig/data_MCserver/（mcid_bind.db 绑定与服务器登记，avatar/ 头像缓存）
+
+matrix:
+  # Matrix → 游戏单条消息最大长度
+  max_message_length: 256
+  # 按事件类型分发到不同房间（别名 # 开头或内部 ID ! 开头）；留空表示使用主房间。
+  # 机器人会在启动时自动加入这些房间（需要先邀请它）。
+  # 各 MC 服的插件 config.yml 中 rooms 段可再覆盖本服的设置。
+  rooms:
+    chat: ""            # 玩家聊天
+    join_quit: ""       # 上线 / 下线
+    death: ""           # 死亡公告
+    advancement: ""     # 进度公告
+    server_status: ""   # 开服报告、关服通知、连接异常 / 恢复
+
+binding:
+  # scoped：按服务器绑定（离线服）；online_uuid：正版 UUID 全服通用
+  # 一个 Matrix 账号可以绑定多个游戏账号；一个游戏账号只能绑定一个 Matrix 账号。
+  mode: "scoped"
+  # #bind 验证码有效期（秒）
+  token_ttl_seconds: 600
+  # 未绑定用户在聊天室发言时，提醒绑定的最小间隔（秒）
+  unbound_reminder_cooldown_seconds: 300
+
+formatting:
+  # 双向富文本：游戏颜色/加粗等 → Matrix HTML；Matrix 加粗/颜色等 → 游戏格式
+  enabled: true
+
+health:
+  # 插件与后台断开后的连接异常通知
+  enabled: true
+  # 断开持续多少秒才发通知
+  grace_seconds: 60
+  # 同一服务器两条状态通知的最小间隔（秒）
+  min_notice_interval_seconds: 60
+  # 每天的豁免时段（如路由器定时重启）。时段内的断线不通知；
+  # 若时段结束后仍未恢复，再发送异常通知。支持跨零点，如 "23:50-00:20"。
+  quiet_windows: []
+  #  - "04:00-04:15"
+  # 豁免时段使用的时区：local 表示本机时区，也可填 Asia/Shanghai 等
+  timezone: "local"
+
+notifications:
+  server_start: true    # 开服报告（服务端版本、插件状态、有无更新）
+  server_stop: true     # 关服通知
+
+avatar:
+  # 头像来源：服务器上的皮肤（SkinsRestorer / 正版档案）→ 同名正版皮肤 → Steve
+  enabled: true
+  # text：所有客户端干净显示；emote：支持自定义表情的客户端显示头像（#avatar on/off 可切换）
+  display_mode: "text"
+  # 头像缓存目录，相对于 DataAndConfig/data_MCserver/
+  directory: "avatar"
+  lookup_timeout_seconds: 8
+
+reconnect_guard:
+  # 玩家掉线重连刷屏保护
+  enabled: true
+  window_seconds: 600
+  min_session_seconds: 60
+  max_session_seconds: 180
+  threshold: 2
+  quiet_seconds: 900
+  rapid_window_seconds: 60
+  rapid_max_session_seconds: 30
+  rapid_threshold: 3

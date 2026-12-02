@@ -256,14 +256,17 @@ def bind_token_notice_content(
         if ttl_seconds % 60 == 0
         else f"{ttl_seconds} 秒"
     )
-    current_text = f"当前已绑定 {current_player}。\n" if current_player else ""
+    current_text = (
+        f"当前已绑定 {current_player}；用新验证码可再绑定一个游戏账号。\n"
+        if current_player else ""
+    )
     body = (
         f"{matrix_id} {current_text}绑定验证码（{validity}内有效）：\n"
         f"{token}\n"
         f"请在游戏中输入：/matrixbind {token}"
     )
     current_html = (
-        f"当前已绑定 {html.escape(current_player)}。<br>"
+        f"当前已绑定 {html.escape(current_player)}；用新验证码可再绑定一个游戏账号。<br>"
         if current_player
         else ""
     )

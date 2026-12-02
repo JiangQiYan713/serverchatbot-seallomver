@@ -1,0 +1,100 @@
+# =====================================================================
+#  module_demo —— 示例模块 & 模块开发说明
+# =====================================================================
+#  这个模块默认什么也不做（enabled: false）。它的用途是演示“外壳 + 模块”的
+#  对接方式：打开 module_demo.zip 看源码，照着写一个自己的模块。
+#
+#  启用示例：把下面 enabled 改为 true，后台控制台输入 reload。
+#  之后在主房间发送 #demo 或 #demo echo 你好，控制台输入 demo 查看效果。
+# =====================================================================
+
+enabled: false
+# #demo 回复里的问候语
+greeting: "你好，我是示例模块"
+# 每隔多少秒在控制台打印一次心跳日志（0 表示不打印）
+heartbeat_seconds: 0
+
+# ---------------------------------------------------------------------
+#  一、模块是什么
+# ---------------------------------------------------------------------
+#  模块 = module/ 目录里的一个 zip（或一个文件夹），结构：
+#
+#    module_demo.zip
+#    ├─ module.yml              模块清单（名字、版本、包名…）
+#    ├─ config_demo.yml         默认配置；首次加载时复制到 DataAndConfig/
+#    └─ module_demo/            Python 包
+#       └─ __init__.py          必须提供 setup(context) 函数
+#
+#  module.yml 字段：
+#    name            模块名（字母开头，字母/数字/下划线，≤32）。决定
+#                    DataAndConfig/config_<name>.yml 和 data_<name>/ 的名字。
+#    version         版本号，显示在 #module 和控制台 status 中。
+#    api             所需的模块接口版本（当前 1）；高于后台支持的版本会拒绝加载。
+#    package         zip 里 Python 包的名字，全局唯一，不能叫 app/nio/yaml 等。
+#    description     一句话说明。
+#    config_example  默认配置文件名（可选）。
+#    after           先加载这些模块（可选，如 [MCserver]），用于使用它们共享的服务。
+#
+#  后台启动 / reload 时：
+#    1. 扫描 module/，解压 zip 到 module/.unpacked/；
+#    2. 按 after 排序，逐个 import 包并调用 setup(context)；
+#    3. 检查命令冲突：与外壳命令（help / admin / module）或已加载模块的命令、
+#       控制台命令、WebSocket 路径、共享服务名重复时，整个模块拒绝加载，
+#       并在控制台和 #module 里说明原因；
+#    4. 机器人登录、加入主房间之后，依次调用各模块的 start()；
+#    5. stop / reload / update 时按相反顺序调用 stop()。
+#
+# ---------------------------------------------------------------------
+#  二、setup(context) 能用什么（app.modapi.ModuleContext）
+# ---------------------------------------------------------------------
+#  注册（只能在 setup 里调用）：
+#    context.command(name, handler, aliases=())    Matrix 主房间命令 #name / !name
+#        handler(request) 为 async；request.sender / .text / .args / .argv
+#        / .room / .event。回复会自动进入该命令的消息串（thread）。
+#    context.console_command(name, handler, summary)   后台控制台命令
+#        handler(args) 可以是普通函数或 async 函数。
+#    context.websocket(path, handler)   在监听端口上挂一个 WebSocket 路径，
+#        如 "/minecraft"；handler(websocket) 为 async。
+#    context.on_message(hook)    主房间里“不是命令”的普通文字 hook(room, event, text)
+#    context.on_media(hook)      主房间里的图片/文件/贴纸 hook(room, event, label)
+#    context.provide(name, obj)  共享一个对象给其他模块
+#
+#  使用（任何时候）：
+#    context.config          本模块配置（dict，即 DataAndConfig/config_<name>.yml）
+#    context.data_dir        本模块数据目录 DataAndConfig/data_<name>/（自己创建）
+#    context.logger          日志
+#    context.service(name)   其他模块共享的对象，如 "minecraft"（见下）
+#    context.send_text(text)                     在主房间发一段文字
+#    context.send_user_notice(matrix_id, text)   发一条 @某人 的提示
+#    context.send_room_content(content, room_id=…)   发送任意 Matrix 消息内容
+#    context.ensure_room("#alias:server")        解析并加入其他房间
+#    context.admin_role(room, matrix_id)         "owner" / "admin" / None
+#    context.send_admin_denied(matrix_id)        标准的“无权限”回复
+#    context.matrix_client   matrix-nio 的 AsyncClient（谨慎使用）
+#    context.http.request(fetch)   走外壳选择的代理线路发 HTTP 请求
+#    context.spawn(coroutine)      后台任务，停止时自动取消
+#    context.relay_group / main_room_id / bot_user_id / settings
+#
+#  BridgeModule 可覆盖的方法：
+#    async start()   登录完成后调用
+#    async stop()    停止 / 重载 / 更新前调用，在这里关闭连接和文件
+#    help_lines(role) -> list[str]   出现在 #help 里的行（role 为 owner/admin/None）
+#    status_lines() -> list[str]     出现在控制台 status 里的行
+#
+#  module_MCserver 共享的服务 context.service("minecraft")：
+#    register_ingame_command(name, handler)   玩家在游戏内输入 #name 时调用
+#        handler(group, server_id, player_name, text)（module_game 就是这样接入的）
+#    unregister_ingame_command(name)
+#    player_name_for(matrix_id)               该 Matrix 账号绑定的第一个游戏名
+#    await broadcast(group, sender_name, body)       发到该路由组的所有服务器
+#    await tell_server(server_id, sender_name, body) 只发给一台服务器
+#
+# ---------------------------------------------------------------------
+#  三、开发与安装
+# ---------------------------------------------------------------------
+#  开发时可以直接把文件夹放进 module/（文件夹里要有 module.yml），改完输入
+#  reload 即可；发布时把文件夹内容压缩成 module_<名字>.zip。
+#  模块和后台在同一个 Python 进程里运行：不要阻塞事件循环（耗时操作用
+#  asyncio.to_thread），也不要修改 app 包里的内部对象。
+#  只依赖 requirements.txt 里已有的库（matrix-nio、aiohttp、websockets、
+#  Pillow、PyYAML）；需要其他库时请随模块一起打包纯 Python 代码。

@@ -1,6 +1,11 @@
 package dev.serverchatbot.matrixbridge;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import dev.serverchatbot.matrixbridge.bind.BindingCache;
+import dev.serverchatbot.matrixbridge.config.ConfigUpdater;
+import dev.serverchatbot.matrixbridge.platform.Platform;
+import dev.serverchatbot.matrixbridge.register.RegistrationStore;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
 import dev.serverchatbot.matrixbridge.format.LayoutTemplate;
 import dev.serverchatbot.matrixbridge.format.RichText;
@@ -12,13 +17,13 @@ import dev.serverchatbot.matrixbridge.protocol.MatrixInboundMessage;
 import dev.serverchatbot.matrixbridge.protocol.BridgeMessage;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolCodec;
 import dev.serverchatbot.matrixbridge.protocol.RelayInboundMessage;
-import io.papermc.paper.text.PaperComponents;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.OfflinePlayer;
@@ -29,6 +34,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.HashMap;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.security.SecureRandom;
@@ -47,9 +60,21 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     private final AtomicBoolean startupPending = new AtomicBoolean(true);
     private final long enabledAtNanos = System.nanoTime();
     private final Map<UUID, Long> onlineSinceNanos = new HashMap<>();
+    private Platform platform;
+    private final BindingCache bindingCache = new BindingCache(this::queryBindings);
+    private RegistrationStore registrations;
+    /** Bridge request id -> who asked (admin bind / unbind replies). */
+    private final Map<String, CommandSender> pendingReplies = new ConcurrentHashMap<>();
+    /** Ops already told about the current outage. */
+    private final Set<UUID> outageNotified = ConcurrentHashMap.newKeySet();
+    private volatile boolean outage;
 
     @Override
     public void onEnable() {
+        platform = Platform.detect(this);
+        getLogger().info("服务端接口：" + platform.name() + "（" + getServer().getName() + " "
+                + platform.minecraftVersion() + "）");
+        updateConfigFile();
         saveDefaultConfig();
         try {
             bridgeConfig = BridgeConfig.from(getConfig());
@@ -58,10 +83,11 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        registrations = new RegistrationStore(new File(getDataFolder(), "registrations.yml"));
 
         hookPlaceholderApi();
         getServer().getOnlinePlayers().forEach(this::notePlayerJoin);
-        getServer().getPluginManager().registerEvents(new ServerEventListener(this), this);
+        platform.registerEvents(this, new ServerEventListener(this));
         BridgeCommand bridgeCommand = new BridgeCommand(this);
         PluginCommand command = getCommand("matrixbridge");
         if (command != null) {
@@ -72,7 +98,38 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         if (bindCommand != null) {
             bindCommand.setExecutor(new BindCommand(this));
         }
+        PluginCommand unbindCommand = getCommand("matrixunbind");
+        if (unbindCommand != null) {
+            UnbindCommand executor = new UnbindCommand(this);
+            unbindCommand.setExecutor(executor);
+            unbindCommand.setTabCompleter(executor);
+        }
+        PluginCommand registerCommand = getCommand("matrixreg");
+        if (registerCommand != null) {
+            registerCommand.setExecutor(new RegisterCommand(this));
+        }
         startConfiguredBridge();
+    }
+
+    /** Merges an older config.yml into the bundled layout (with a backup). */
+    private void updateConfigFile() {
+        try {
+            ConfigUpdater.Result result = ConfigUpdater.update(
+                    new File(getDataFolder(), "config.yml"),
+                    () -> new InputStreamReader(
+                            Objects.requireNonNull(getResource("config.yml"), "config.yml"),
+                            StandardCharsets.UTF_8));
+            if (result.updated()) {
+                getLogger().info("config.yml 已从版本 " + result.fromVersion() + " 升级到 " + result.toVersion()
+                        + "，原有设置全部保留；旧文件备份在 " + result.backup().getPath());
+                if (!result.added().isEmpty()) {
+                    getLogger().info("新增配置项（使用默认值）：" + String.join(", ", result.added()));
+                }
+                reloadConfig();
+            }
+        } catch (IOException | RuntimeException error) {
+            getLogger().warning("自动更新 config.yml 失败，继续使用原文件: " + error);
+        }
     }
 
     @Override
@@ -80,8 +137,51 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         WebSocketBridge current = bridge;
         bridge = null;
         if (current != null) {
-            current.close(getServer().isStopping());
+            current.close(platform != null && platform.isStopping());
         }
+    }
+
+    public Platform platform() {
+        return platform;
+    }
+
+    public BindingCache bindingCache() {
+        return bindingCache;
+    }
+
+    public RegistrationStore registrations() {
+        return registrations;
+    }
+
+    /** Sends a component to a player or the console, on any platform. */
+    public void tell(CommandSender sender, Component message) {
+        platform.send(sender, message);
+    }
+
+    private boolean queryBindings(List<String> names) {
+        com.google.gson.JsonArray players = new com.google.gson.JsonArray();
+        names.forEach(players::add);
+        JsonObject payload = new JsonObject();
+        payload.add("players", players);
+        return sendControlMessage("binding_query", payload);
+    }
+
+    /** Sends a control request and remembers who to answer; false when offline. */
+    public boolean sendRequest(String type, JsonObject payload, CommandSender replyTo) {
+        WebSocketBridge current = bridge;
+        String id = current == null ? null : current.sendControl(type, payload);
+        if (id == null) {
+            return false;
+        }
+        pendingReplies.put(id, replyTo);
+        getServer().getScheduler().runTaskLater(this, () -> {
+            CommandSender sender = pendingReplies.remove(id);
+            if (sender != null) {
+                tell(sender, Component.text("机器人后台没有回应（可能版本低于 1.0.0），请稍后重试。",
+                        NamedTextColor.RED));
+            }
+        }, 20L * 10);
+        return true;
     }
 
     public BridgeConfig bridgeConfig() {
@@ -150,7 +250,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
                 case "server" -> Component.text(LayoutTemplate.SERVER_MARKER);
                 case "message" -> safeMessage;
                 case "player" -> Component.text(player.getName());
-                case "displayname" -> LayoutTemplate.stripMarkers(player.displayName());
+                case "displayname" -> LayoutTemplate.stripMarkers(platform.displayName(player));
                 case "uuid" -> Component.text(player.getUniqueId().toString());
                 case "world" -> Component.text(player.getWorld().getName());
                 case "online" -> Component.text(getServer().getOnlinePlayers().size());
@@ -189,13 +289,8 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         return new OutboundText(PLAIN.serialize(message), null);
     }
 
-    private static ComponentFlattener flattener() {
-        try {
-            // Paper's flattener renders translatable death/advancement text.
-            return PaperComponents.flattener();
-        } catch (LinkageError | RuntimeException unavailable) {
-            return ComponentFlattener.basic();
-        }
+    private ComponentFlattener flattener() {
+        return platform.flattener();
     }
 
     /** Resolves placeholderapi.extra into an object, or null when there is nothing to send. */
@@ -216,6 +311,16 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         return result;
     }
 
+    /** One %placeholder% for this player; null when PAPI is unavailable. */
+    public String resolvePlaceholder(Player player, String token) {
+        PlaceholderResolver resolver = placeholderResolver;
+        if (!resolver.available()) {
+            return null;
+        }
+        String value = resolver.resolve(player, token);
+        return value == null || value.equals(token) ? null : PLAIN.serialize(RichText.fromLegacy(value));
+    }
+
     public String placeholderApiState() {
         if (!bridgeConfig.placeholders().enabled()) {
             return "已关闭";
@@ -227,6 +332,13 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             placeholderResolver = new PlaceholderApiResolver();
             getLogger().info("已检测到 PlaceholderAPI，转发到 Matrix 的消息支持占位符。");
+            try {
+                if (new dev.serverchatbot.matrixbridge.placeholder.MatrixBridgeExpansion(this).register()) {
+                    getLogger().info("已注册占位符 %matrixbridge_bind_id% 和 %matrixbridge_bind_id_<玩家名>%。");
+                }
+            } catch (RuntimeException | LinkageError error) {
+                getLogger().warning("注册 PlaceholderAPI 扩展失败: " + error);
+            }
         } else {
             placeholderResolver = PlaceholderResolver.NONE;
         }
@@ -250,7 +362,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
 
     public boolean sendControlMessage(String type, JsonObject payload) {
         WebSocketBridge current = bridge;
-        return current != null && current.sendControl(type, payload);
+        return current != null && current.sendControl(type, payload) != null;
     }
 
     public boolean reconnect() {
@@ -264,6 +376,41 @@ public final class MatrixBridgePlugin extends JavaPlugin {
 
     public void notePlayerJoin(Player player) {
         onlineSinceNanos.put(player.getUniqueId(), System.nanoTime());
+        bindingCache.cached(player.getName()); // warm %matrixbridge_bind_id%
+        if (outage && player.isOp() && bridgeConfig.watchdog().notifyOps()
+                && outageNotified.add(player.getUniqueId())) {
+            getServer().getScheduler().runTaskLater(this, () -> {
+                if (player.isOnline()) {
+                    tell(player, outageNotice());
+                }
+            }, 40L);
+        }
+    }
+
+    private Component outageNotice() {
+        BridgeConfig.WatchdogSettings watchdog = bridgeConfig.watchdog();
+        return Component.text("[MatrixChatBridge] 无法连接机器人后台，Matrix 消息转发已暂停；正在每 "
+                + watchdog.slowRetry().toMinutes() + " 分钟重试一次。可执行 /matrixbridge reconnect 立即重试，"
+                + "详情见服务器控制台。", NamedTextColor.RED);
+    }
+
+    /** Called by the bridge (I/O thread) when slow retries start or end. */
+    private void onSlowRetry(boolean slow) {
+        outage = slow;
+        if (!slow) {
+            outageNotified.clear();
+            return;
+        }
+        if (!bridgeConfig.watchdog().notifyOps()) {
+            return;
+        }
+        getServer().getScheduler().runTask(this, () -> {
+            for (Player player : getServer().getOnlinePlayers()) {
+                if (player.isOp() && outageNotified.add(player.getUniqueId())) {
+                    tell(player, outageNotice());
+                }
+            }
+        });
     }
 
     public void notePlayerQuit(Player player) {
@@ -281,8 +428,12 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     }
 
     public void reloadBridge() {
+        updateConfigFile();
         reloadConfig();
         BridgeConfig newConfig = BridgeConfig.from(getConfig());
+        outage = false;
+        outageNotified.clear();
+        bindingCache.clear();
         WebSocketBridge previous = bridge;
         bridge = null;
         bridgeConfig = newConfig;
@@ -300,9 +451,13 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         if (current == null) {
             return "Matrix 桥接未运行；请检查 token 和配置。";
         }
-        String state = current.isConnected() ? "已连接" : "正在等待连接";
-        return "Matrix 桥接" + state + "，待确认事件 " + current.pendingCount() + " 条。"
-                + placeholderSummary();
+        String state = current.isConnected() ? "已连接"
+                : current.isInSlowRetry()
+                ? "无法连接（已连续失败 " + current.consecutiveFailures() + " 次，每 "
+                        + config().watchdog().slowRetry().toMinutes() + " 分钟重试）"
+                : "正在等待连接";
+        return "Matrix 桥接" + state + "，待确认事件 " + current.pendingCount() + " 条。服务端接口："
+                + platform.name() + "。" + placeholderSummary();
     }
 
     private String placeholderSummary() {
@@ -326,7 +481,8 @@ public final class MatrixBridgePlugin extends JavaPlugin {
                 new ProtocolCodec(),
                 this::acceptMatrixMessage,
                 this::acceptRelayMessage,
-                this::acceptControlMessage
+                this::acceptControlMessage,
+                this::onSlowRetry
         );
         bridge = replacement;
         replacement.start();
@@ -367,7 +523,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         }
 
         getServer().getScheduler().runTask(this, () -> {
-            getServer().broadcast(rendered);
+            platform.broadcast(rendered);
             if (config.logInboundToConsole()) {
                 getLogger().info("[Matrix] " + message.senderDisplayName() + ": " + body);
             }
@@ -394,7 +550,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         }
 
         getServer().getScheduler().runTask(this, () -> {
-            getServer().broadcast(rendered);
+            platform.broadcast(rendered);
             if (config.logRelayToConsole()) {
                 getLogger().info("[" + message.sourceDisplayName() + "]<"
                         + message.authorDisplayName() + "> " + body);
@@ -406,6 +562,8 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         switch (message.type()) {
             case "query_list_request" -> answerOnlinePlayerQuery(message);
             case "bind_result" -> deliverBindResult(message);
+            case "binding_info" -> acceptBindingInfo(message.payload());
+            case "unbind_result", "admin_bind_result" -> deliverReply(message);
             default -> getLogger().warning("收到未处理的控制消息: " + message.type());
         }
     }
@@ -435,8 +593,14 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             }
             payload.add("playerList", players);
             payload.add("playerDetails", playerDetails);
-            payload.addProperty("tps1m", getServer().getTPS()[0]);
-            payload.addProperty("mspt", getServer().getAverageTickTime());
+            Double tps = platform.tps();
+            Double mspt = platform.mspt();
+            if (tps != null) {
+                payload.addProperty("tps1m", tps);
+            }
+            if (mspt != null) {
+                payload.addProperty("mspt", mspt);
+            }
             boolean includeLeaderboard = message.payload().has("includeLeaderboard")
                     && message.payload().get("includeLeaderboard").isJsonPrimitive()
                     && message.payload().get("includeLeaderboard").getAsBoolean();
@@ -511,12 +675,60 @@ public final class MatrixBridgePlugin extends JavaPlugin {
                 player = getServer().getPlayerExact(playerName);
             }
             if (player != null) {
-                player.sendMessage(Component.text(resultText,
+                tell(player, Component.text(resultText,
                         success ? NamedTextColor.GREEN : NamedTextColor.RED));
             } else {
                 getLogger().info("绑定结果对应的玩家已离线: " + playerName + "；结果: " + resultText);
             }
         });
+    }
+
+    private BridgeConfig config() {
+        return bridgeConfig;
+    }
+
+    private void acceptBindingInfo(JsonObject payload) {
+        JsonElement raw = payload.get("bindings");
+        if (raw == null || !raw.isJsonArray()) {
+            return;
+        }
+        for (JsonElement item : raw.getAsJsonArray()) {
+            if (!item.isJsonObject()) {
+                continue;
+            }
+            JsonObject binding = item.getAsJsonObject();
+            String player = string(binding, "playerId");
+            if (!player.isBlank()) {
+                bindingCache.update(player, string(binding, "matrixId"));
+            }
+        }
+    }
+
+    /** unbind_result / admin_bind_result: answer whoever asked. */
+    private void deliverReply(BridgeMessage message) {
+        JsonObject payload = message.payload();
+        boolean success = payload.has("success") && payload.get("success").isJsonPrimitive()
+                && payload.get("success").getAsBoolean();
+        String text = string(payload, "message");
+        CommandSender sender = pendingReplies.remove(string(payload, "requestId"));
+        String player = string(payload, "playerId");
+        if (success && !player.isBlank()) {
+            bindingCache.update(player, string(payload, "matrixId"));
+        }
+        getServer().getScheduler().runTask(this, () -> {
+            Component reply = Component.text(text.isBlank() ? (success ? "完成。" : "失败。") : text,
+                    success ? NamedTextColor.GREEN : NamedTextColor.RED);
+            if (sender != null) {
+                tell(sender, reply);
+            } else {
+                getLogger().info("后台回复（请求者已离开）：" + text);
+            }
+        });
+    }
+
+    private static String string(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
     }
 
     private void warnAboutRemotePlaintext(BridgeConfig config) {

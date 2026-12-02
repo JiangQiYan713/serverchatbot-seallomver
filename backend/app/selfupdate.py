@@ -3,7 +3,9 @@
 ``update check`` shows what is available; ``update confirm`` downloads the
 backend zip, verifies its SHA-256 against GitHub's digest, backs up the files
 it replaces into ``.update/`` and asks the launcher to restart. ``config.yml``,
-``data/`` and ``.venv/`` are never touched. ``start.bat`` / ``start.sh`` are
+``DataAndConfig/``, ``data/`` and ``.venv/`` are never touched. Module zips in
+``module/`` are only updated when already installed (a removed module stays
+removed), except on the first update that introduces ``module/``. ``start.bat`` / ``start.sh`` are
 written as ``*.new`` because the running launcher is still reading them; the
 launcher swaps them in when it restarts.
 """
@@ -34,7 +36,8 @@ PLUGIN_ASSET_PREFIX = "matrix-chat-bridge-"
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_FILES = 2000
-PROTECTED = {"config.yml", "data", ".venv", ".update", "logs", ".env"}
+PROTECTED = {"config.yml", "data", ".venv", ".update", "logs", ".env", "DataAndConfig"}
+MODULE_PREFIX = "module/"
 LAUNCHERS = {"start.bat", "start.sh"}
 _VERSION_LINE = re.compile(r'__version__\s*=\s*"([^"]+)"')
 
@@ -113,6 +116,7 @@ class InstallResult:
     changed: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     staged_launchers: list[str] = field(default_factory=list)
+    skipped_modules: list[str] = field(default_factory=list)
     backup_dir: Path | None = None
     requirements_changed: bool = False
 
@@ -130,8 +134,14 @@ def install(root: Path, files: dict[str, bytes], current_version: str) -> Instal
         shutil.copy2(source, target)
         result.backup_dir = backup
 
+    module_dir = root / "module"
+    fresh_modules = not module_dir.is_dir() or not any(module_dir.glob("*.zip"))
     for relative, content in sorted(files.items()):
         target = root / relative
+        if relative.startswith(MODULE_PREFIX) and "/" not in relative[len(MODULE_PREFIX):]:
+            if not target.exists() and not fresh_modules:
+                result.skipped_modules.append(relative)
+                continue
         if target.is_file() and target.read_bytes() == content:
             continue
         if relative in LAUNCHERS:

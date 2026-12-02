@@ -11,9 +11,11 @@ from unittest.mock import patch
 from nio import MatrixRoom, RoomSendResponse, StickerEvent, UploadResponse
 
 from app.config import Settings
-from app.protocol import encode, make_envelope
-from app.service import BindToken, MatrixBridgeService, matrix_command
-from app.online_board import render_online_board
+from app.core import parse_command
+from tests.support import build_service  # noqa: F401  (adds modules_src to sys.path)
+from module_mcserver.protocol import encode, make_envelope
+from module_mcserver.service import BindToken
+from module_mcserver.online_board import render_online_board
 
 
 class FakeMatrixClient:
@@ -72,7 +74,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             admin_power_level=50,
             avatar_enabled=False,
         )
-        self.service = MatrixBridgeService(settings)
+        self.service = build_service(settings, Path(self.temporary_directory.name))
         self.fake_matrix = FakeMatrixClient()
         self.service.matrix_client = self.fake_matrix
         self.service.database.save_server(
@@ -269,21 +271,23 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(self.fake_matrix.sent))
 
     def test_matrix_commands_use_bang_or_hash_prefix(self) -> None:
-        self.assertEqual("bind", matrix_command("!bind"))
-        self.assertEqual("bind", matrix_command("#BIND"))
-        self.assertEqual("list", matrix_command("!list"))
-        self.assertEqual("list", matrix_command("#list"))
-        self.assertEqual("help", matrix_command("#help"))
-        self.assertEqual("help", matrix_command("!HELP"))
-        self.assertEqual("server", matrix_command("!server list"))
-        self.assertEqual("admin", matrix_command("#admin list"))
-        self.assertEqual("avatar", matrix_command("#avatar status"))
-        self.assertEqual("avatar", matrix_command("!AVATAR on"))
-        self.assertEqual("reconnect", matrix_command("#reconnect clear"))
-        self.assertEqual("reconnect", matrix_command("!RECONNECT status"))
-        self.assertEqual("ping", matrix_command("#ping"))
-        self.assertEqual("ping", matrix_command("!PING"))
-        self.assertIsNone(matrix_command("/bind"))
+        def command(text):
+            parsed = parse_command(text)
+            return parsed[0] if parsed else None
+
+        self.assertEqual("bind", command("!bind"))
+        self.assertEqual("bind", command("#BIND"))
+        self.assertEqual("list", command("!list"))
+        self.assertEqual("help", command("!HELP"))
+        self.assertEqual("server", command("!server list"))
+        self.assertEqual(("avatar", "on"), parse_command("!AVATAR on"))
+        self.assertIsNone(command("/bind"))
+        self.assertIsNone(command("# heading"))
+        # Every 0.x command still exists: shell or a bundled module owns it.
+        core = self.service.core
+        for name in ("bind", "list", "server", "avatar", "reconnect", "ping",
+                     "online", "在线榜", "game"):
+            self.assertIn(name, core.commands)
 
     async def test_ping_reports_realtime_server_connections(self) -> None:
         socket = FakeWebSocket()
@@ -334,7 +338,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_ping_query_timeout_is_reported_without_fake_zero_latency(self) -> None:
         self.service.servers["vanilla"] = FakeWebSocket()
-        with patch("app.service.PING_QUERY_TIMEOUT_SECONDS", 0.01):
+        with patch("module_mcserver.service.PING_QUERY_TIMEOUT_SECONDS", 0.01):
             await self.service._send_ping_status("@alice:example.org")
         body = self.fake_matrix.sent[-1]["content"]["body"]
         self.assertIn("查询超时（>10 ms）", body)
@@ -654,10 +658,11 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("#server help [子命令]", owner_body)
         self.assertIn("#avatar on|off", owner_body)
         self.assertIn("#admin add", owner_body)
-        self.assertIn("【服务器管理 · 当前角色 owner】", owner_body)
+        self.assertIn("【外壳管理 · 当前角色 owner】", owner_body)
+        self.assertIn("【模块 MCserver】", owner_body)
         owner_html = self.fake_matrix.sent[-1]["content"]["formatted_body"]
         self.assertIn("<code>#help</code> — 查看本帮助", owner_html)
-        self.assertIn("<strong>【公共指令】</strong>", owner_html)
+        self.assertIn("<strong>【外壳】</strong>", owner_html)
 
     async def test_command_response_is_sent_in_a_matrix_thread(self) -> None:
         room = MatrixRoom("!room:example.org", "@bot:example.org")
@@ -793,7 +798,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             captured.extend(entries)
             return render_online_board(entries)
 
-        with patch("app.service.render_online_board", side_effect=capture_board):
+        with patch("module_mcserver.service.render_online_board", side_effect=capture_board):
             task = asyncio.create_task(self.service._on_matrix_text(room, event))
             for _ in range(50):
                 if socket.sent:

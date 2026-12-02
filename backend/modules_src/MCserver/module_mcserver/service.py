@@ -1,3 +1,6 @@
+"""Minecraft servers <-> Matrix: the plugin WebSocket, account binding,
+#list / #online / #ping, avatars, cross-server relay, health notices and
+plugin version checks. Moved out of the 0.x backend into this module."""
 from __future__ import annotations
 
 import asyncio
@@ -13,40 +16,18 @@ import time
 import uuid
 from datetime import datetime
 from html import escape as html_escape
-from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Awaitable, Callable
 
-from nio import (
-    AsyncClient,
-    LoginResponse,
-    MatrixRoom,
-    RoomMessageAudio,
-    RoomMessageFile,
-    RoomMessageImage,
-    RoomMessageText,
-    RoomMessageVideo,
-    RoomSendResponse,
-    StickerEvent,
-    SyncResponse,
-    UploadResponse,
-    WhoamiResponse,
-)
-from websockets.asyncio.server import ServerConnection, serve
+from nio import MatrixRoom, RoomMessageText, UploadResponse
+from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from . import __version__
-from .avatars import AvatarManager
-from .config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
-from .formatting import matrix_event_html, plugin_html, plugin_layout
-from .network import RouteMonitor, RouteSessions
-from .schedule import QuietWindows, resolve_timezone
-from .selfupdate import plugin_jar_url
-from .updates import ReleaseInfo, UpdateChecker, is_newer, parse_version
-from .database import Binding, Database, Server
-from .games import GameManager
-from .online_board import BoardPlayer, BoardServer, render_online_board
-from .mentions import (
+from app import __version__
+from app.config import ROOM_ID_PATTERN, ROOM_KINDS, Settings
+from app.database import Binding, BindingConflict, Database, Server
+from app.formatting import matrix_event_html, plugin_html, plugin_layout
+from app.mentions import (
     MentionTarget,
     avatar_message_content,
     bind_token_notice_content,
@@ -54,8 +35,14 @@ from .mentions import (
     layout_content,
     multiline_text_content,
     replace_matrix_mentions,
-    user_notice_content,
 )
+from app.modapi import BridgeModule, CommandRequest, ModuleContext, ThreadTarget
+from app.network import RouteSessions
+from app.selfupdate import plugin_jar_url
+from app.updates import ReleaseInfo, is_newer, parse_version
+
+from .avatars import AvatarManager
+from .online_board import BoardPlayer, BoardServer, render_online_board
 from .protocol import (
     ProtocolError,
     decode,
@@ -65,10 +52,10 @@ from .protocol import (
     make_envelope,
 )
 
-
-LOGGER = logging.getLogger("matrix_bridge")
+LOGGER = logging.getLogger("matrix_bridge.mcserver")
 SERVER_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 MATRIX_ID_PATTERN = re.compile(r"@[^\s:]+:\S+")
+PLAYER_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.\-]{1,32}")
 TOKEN_ALPHABET = string.ascii_letters + string.digits
 PLAYER_EVENT_TYPES = {
     "player_join",
@@ -77,8 +64,9 @@ PLAYER_EVENT_TYPES = {
     "player_death",
     "player_advancement",
 }
-MATRIX_COMMAND_PREFIXES = frozenset({"!", "#"})
+COMMAND_PREFIXES = frozenset({"!", "#"})
 PING_QUERY_TIMEOUT_SECONDS = 3.0
+MAX_BINDING_QUERY = 64
 EVENT_ROOM_KINDS = {
     "player_chat": "chat",
     "player_join": "join_quit",
@@ -86,16 +74,18 @@ EVENT_ROOM_KINDS = {
     "player_death": "death",
     "player_advancement": "advancement",
 }
+# Matrix commands this module answers (others pass through as chat).
+MATRIX_COMMANDS = ("bind", "list", "server", "avatar", "reconnect", "ping", "online")
+MATRIX_COMMAND_ALIASES = {"online": ("在线榜",)}
+
+# In-game command handler: (relay group, server id, player name, full text).
+InGameCommand = Callable[[str, str, str, str], Awaitable[None]]
 
 
-def matrix_command(text: str) -> str | None:
-    if len(text) < 2 or text[0] not in MATRIX_COMMAND_PREFIXES:
+def ingame_command(text: str) -> str | None:
+    if len(text) < 2 or text[0] not in COMMAND_PREFIXES:
         return None
-    command = text[1:].split(maxsplit=1)[0].casefold()
-    return command if command in {
-        "bind", "list", "help", "server", "admin", "avatar", "reconnect", "ping",
-        "game", "online", "在线榜",
-    } else None
+    return text[1:].split(maxsplit=1)[0].casefold()
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +93,6 @@ class BindToken:
     matrix_id: str
     expires_at: float
     thread_root_event_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ThreadTarget:
-    root_event_id: str
-    reply_to_event_id: str
 
 
 @dataclass(slots=True)
@@ -145,11 +129,37 @@ class PingSample:
     mspt: float | None
 
 
-class MatrixBridgeService:
-    def __init__(self, settings: Settings):
+class MinecraftAPI:
+    """Shared with other modules as service "minecraft" (see module_game)."""
+
+    def __init__(self, module: "MinecraftModule"):
+        self._module = module
+
+    def register_ingame_command(self, name: str, handler: InGameCommand) -> None:
+        """Players typing ``#name …`` in game call ``handler`` instead of chatting."""
+        self._module.ingame_commands[name.casefold()] = handler
+
+    def unregister_ingame_command(self, name: str) -> None:
+        self._module.ingame_commands.pop(name.casefold(), None)
+
+    def player_name_for(self, matrix_id: str) -> str | None:
+        """The first Minecraft name bound to a Matrix account, if any."""
+        binding = self._module.database.get_binding_by_matrix(matrix_id)
+        return binding.player_id if binding is not None else None
+
+    async def broadcast(self, group: str, sender_name: str, body: str) -> None:
+        """Shows ``body`` in game on every connected server of ``group``."""
+        await self._module.broadcast_bot_message(group, sender_name, body)
+
+    async def tell_server(self, server_id: str, sender_name: str, body: str) -> None:
+        await self._module.tell_server(server_id, sender_name, body)
+
+
+class MinecraftModule(BridgeModule):
+    def __init__(self, context: ModuleContext, settings: Settings, database: Database):
+        super().__init__(context)
         self.settings = settings
-        self.database = Database(settings.database_path)
-        self.matrix_client = AsyncClient(settings.matrix_url, settings.matrix_id)
+        self.database = database
         self.servers: dict[str, ServerConnection] = {}
         self.connection_token_hashes: dict[str, str] = {}
         self.bind_tokens: dict[str, BindToken] = {}
@@ -160,10 +170,7 @@ class MatrixBridgeService:
         self.board_queries: dict[str, tuple[PendingOnlineBoard, str]] = {}
         self.expired_board_queries: dict[str, float] = {}
         self.board_last_request: dict[str, float] = {}
-        self.games = GameManager()
-        self.command_thread: ContextVar[ThreadTarget | None] = ContextVar(
-            f"matrix_command_thread_{id(self)}", default=None
-        )
+        self.ingame_commands: dict[str, InGameCommand] = {}
         saved_avatar_mode = self.database.get_setting("avatar_display_mode")
         self.avatar_display_mode = (
             saved_avatar_mode
@@ -174,217 +181,370 @@ class MatrixBridgeService:
         self.reconnect_activity: dict[tuple[str, str], ReconnectActivity] = {}
         self.reconnect_guard_task: asyncio.Task[None] | None = None
         self.server_health: dict[str, ServerHealthState] = {}
-        self.shutting_down = False
         # Per-server room overrides announced by each plugin in its hello.
         self.server_rooms: dict[str, dict[str, str]] = {}
         self.server_hello: dict[str, dict[str, Any]] = {}
         self.background_tasks: set[asyncio.Task[None]] = set()
-        # Room references (aliases or IDs) resolved to joined room IDs.
-        self.room_references: dict[str, str] = {}
         self.config_rooms: dict[str, str] = {}
-        # Aliases are resolved after login; an ID can be used right away.
-        self.main_room_id = settings.room_id if settings.room_id.startswith("!") else ""
+        self.update_notified: set[tuple[str, str]] = set()
+        from app.schedule import QuietWindows, resolve_timezone
+
         self.quiet_windows = QuietWindows.parse(settings.server_health_quiet_windows)
         self.timezone = resolve_timezone(settings.timezone)
-        self.route_monitor: RouteMonitor | None = (
-            RouteMonitor(
-                settings.matrix_url,
-                interval_seconds=settings.route_interval_seconds,
-                probe_timeout_seconds=settings.route_probe_timeout_seconds,
-                switch_margin_ms=settings.route_switch_margin_ms,
-                include_direct=settings.route_include_direct,
-                scan_host=settings.route_scan_host,
-                ports=settings.route_ports,
-                extra_proxies=settings.route_extra_proxies,
-                log_each_scan=settings.route_log_each_scan,
-            )
-            if settings.route_selection_enabled
-            else None
-        )
-        # GitHub (update checks, self-update downloads) and Mojang (avatars)
-        # follow the route the monitor picked for Matrix, falling back to the
-        # other working routes.
-        self.http_routes = RouteSessions(
-            self.route_monitor,
-            timeout_seconds=120,
-            user_agent=f"MatrixChatBridge/{__version__}",
-        )
-        self.update_checker = UpdateChecker(
-            settings.update_repository,
-            settings.update_include_prereleases,
-            settings.update_check_interval_hours,
-            sessions=self.http_routes,
-        )
-        self.update_notified: set[tuple[str, str]] = set()
         self.avatar_manager = AvatarManager(
             self.database,
-            self.matrix_client,
+            context.matrix_client,
             settings.avatar_directory,
             settings.avatar_lookup_timeout_seconds,
             sessions=RouteSessions(
-                self.route_monitor,
+                context.route_monitor,
                 timeout_seconds=settings.avatar_lookup_timeout_seconds,
                 user_agent=f"MatrixChatBridge/{__version__}",
             ),
         )
+        self.api = MinecraftAPI(self)
+        context.provide("minecraft", self.api)
+        context.websocket("/minecraft", self._websocket_handler)
+        for name in MATRIX_COMMANDS:
+            context.command(name, self._on_command, aliases=MATRIX_COMMAND_ALIASES.get(name, ()))
+        context.on_message(self._on_room_text)
+        context.on_media(self._on_room_media)
 
-    async def run(self) -> None:
-        try:
-            if self.route_monitor is not None:
-                # Pick the best route before logging in, then keep re-checking.
-                self.route_monitor.attach(self.matrix_client)
-                try:
-                    await self.route_monitor.scan()
-                except Exception:
-                    LOGGER.exception("首次线路检测失败，使用直连")
-                self.route_monitor.start()
-            await self._authenticate_matrix()
-            if self.settings.update_check_enabled:
-                self._spawn(self._update_watch_loop())
-            if self._avatar_emotes_enabled():
-                await self.avatar_manager.start()
-            if self.settings.reconnect_guard_enabled:
-                self.database.expire_reconnect_mutes(
-                    self.settings.reconnect_guard_quiet_seconds
-                )
-                self.reconnect_guard_task = asyncio.create_task(
-                    self._reconnect_guard_cleanup_loop(),
-                    name="reconnect-guard-cleanup",
-                )
-            sync_token = await self._prepare_sync()
-            await self._join_configured_rooms()
-            self._register_callbacks()
-            LOGGER.info(
-                "启动 WebSocket 服务端 %s:%d/minecraft",
-                self.settings.ws_host,
-                self.settings.ws_port,
+    # -------------------------------------------------------------- shell glue
+
+    @property
+    def matrix_client(self) -> Any:
+        return self.context.matrix_client
+
+    @property
+    def main_room_id(self) -> str:
+        return self.context.main_room_id
+
+    @property
+    def command_thread(self):
+        return self.context.command_thread
+
+    @property
+    def shutting_down(self) -> bool:
+        return self.context.shutting_down
+
+    async def start(self) -> None:
+        # The avatar manager was created before login; give it the live client.
+        self.avatar_manager.matrix_client = self.context.matrix_client
+        await self._join_event_rooms()
+        if self.settings.update_check_enabled:
+            self._spawn(self._plugin_version_loop())
+        if self._avatar_emotes_enabled():
+            await self.avatar_manager.start()
+        if self.settings.reconnect_guard_enabled:
+            self.database.expire_reconnect_mutes(self.settings.reconnect_guard_quiet_seconds)
+            self.reconnect_guard_task = asyncio.create_task(
+                self._reconnect_guard_cleanup_loop(), name="reconnect-guard-cleanup"
             )
-            async with serve(
-                self._websocket_handler,
-                self.settings.ws_host,
-                self.settings.ws_port,
-                max_size=65_536,
-                max_queue=32,
-                ping_interval=20,
-                ping_timeout=20,
-            ):
-                await self.matrix_client.sync_forever(
-                    timeout=30_000,
-                    since=sync_token,
-                    full_state=True,
-                    set_presence="online",
-                )
-        finally:
-            self.shutting_down = True
-            for state in self.server_health.values():
-                if state.pending_task is not None:
-                    state.pending_task.cancel()
-            await asyncio.gather(
-                *(
-                    state.pending_task
-                    for state in self.server_health.values()
-                    if state.pending_task is not None
-                ),
-                return_exceptions=True,
-            )
-            if self.reconnect_guard_task is not None:
-                self.reconnect_guard_task.cancel()
-                await asyncio.gather(
-                    self.reconnect_guard_task, return_exceptions=True
-                )
-            await self.avatar_manager.close()
-            background = list(self.background_tasks)
-            for task in background:
-                task.cancel()
-            await asyncio.gather(*background, return_exceptions=True)
-            if self.route_monitor is not None:
-                await self.route_monitor.close()
-            await self.http_routes.close()
-            await self.matrix_client.close()
-            self.database.close()
 
-    async def _authenticate_matrix(self) -> None:
-        saved_token = self.database.get_setting("matrix_access_token")
-        saved_device = self.database.get_setting("matrix_device_id")
-        if saved_token:
-            self.matrix_client.access_token = saved_token
-            self.matrix_client.user_id = self.settings.matrix_id
-            self.matrix_client.device_id = saved_device or ""
-            whoami = await self.matrix_client.whoami()
-            if isinstance(whoami, WhoamiResponse) and whoami.user_id == self.settings.matrix_id:
-                LOGGER.info("已恢复 Matrix 登录会话，设备 ID: %s", saved_device or "unknown")
-                return
-            LOGGER.warning("保存的 Matrix access token 已失效，将重新登录")
-            self.database.delete_setting("matrix_access_token")
-            self.database.delete_setting("matrix_device_id")
-            self.matrix_client.access_token = ""
-
-        if not self.settings.matrix_password:
-            raise RuntimeError("MATRIX_PASSWORD 未配置，且没有可恢复的登录会话")
-        response = await self.matrix_client.login(
-            self.settings.matrix_password,
-            device_name="Minecraft Matrix Bridge",
+    async def stop(self) -> None:
+        for state in self.server_health.values():
+            if state.pending_task is not None:
+                state.pending_task.cancel()
+        await asyncio.gather(
+            *(s.pending_task for s in self.server_health.values() if s.pending_task is not None),
+            return_exceptions=True,
         )
-        if not isinstance(response, LoginResponse):
-            raise RuntimeError(f"Matrix 登录失败: {response}")
-        self.database.set_setting("matrix_access_token", response.access_token)
-        self.database.set_setting("matrix_device_id", response.device_id)
-        LOGGER.info("Matrix 登录成功，设备 ID: %s", response.device_id)
+        if self.reconnect_guard_task is not None:
+            self.reconnect_guard_task.cancel()
+            await asyncio.gather(self.reconnect_guard_task, return_exceptions=True)
+        await self.avatar_manager.close()
+        background = list(self.background_tasks)
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
+        for websocket in list(self.servers.values()):
+            try:
+                await websocket.close(code=1012, reason="Bot restarting")
+            except Exception:
+                pass
+        self.servers.clear()
+        self.database.close()
 
-    async def _join_configured_rooms(self) -> None:
-        main = await self._ensure_room(self.settings.room_id)
-        if main is None:
-            if self.settings.room_id.startswith("#"):
-                raise RuntimeError(
-                    f"无法解析主房间别名 {self.settings.room_id}；请确认别名存在且已邀请机器人"
-                )
-            LOGGER.warning("无法加入主房间 %s，请确认已邀请机器人", self.settings.room_id)
-        else:
-            self.main_room_id = main
+    async def _join_event_rooms(self) -> None:
         for kind, reference in self.settings.rooms.items():
-            room_id = await self._ensure_room(reference)
+            room_id = await self.context.ensure_room(reference)
             if room_id is None:
-                LOGGER.warning(
-                    "matrix.rooms.%s=%s 不可用，改用主房间", kind, reference
-                )
+                LOGGER.warning("rooms.%s=%s 不可用，改用主房间", kind, reference)
             else:
                 self.config_rooms[kind] = room_id
 
-    async def _ensure_room(self, reference: str) -> str | None:
-        """Resolves an alias (#name:server) or ID (!id:server) to a joined
-        room ID, joining it if needed. Returns None when that fails."""
-        cached = self.room_references.get(reference)
-        if cached is not None:
-            return cached
-        joined = getattr(self.matrix_client, "rooms", {})
-        room_id = reference if reference.startswith("!") else None
-        if reference.startswith("#"):
+    def _spawn(self, coroutine: Any) -> None:
+        task = asyncio.create_task(coroutine)
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+
+    async def _send_user_notice(
+        self,
+        matrix_id: str,
+        text: str,
+        thread_root_event_id: str | None = None,
+        use_command_thread: bool = True,
+    ) -> None:
+        await self.context.send_user_notice(
+            matrix_id,
+            text,
+            thread_root_event_id=thread_root_event_id,
+            use_command_thread=use_command_thread,
+        )
+
+    async def _send_room_content(
+        self,
+        content: dict[str, object],
+        transaction_id: str | None = None,
+        thread_root_event_id: str | None = None,
+        reply_to_event_id: str | None = None,
+        use_command_thread: bool = True,
+        room_id: str | None = None,
+    ) -> None:
+        await self.context.send_room_content(
+            content,
+            transaction_id=transaction_id,
+            thread_root_event_id=thread_root_event_id,
+            reply_to_event_id=reply_to_event_id,
+            use_command_thread=use_command_thread,
+            room_id=room_id,
+        )
+
+    # ------------------------------------------------------------ matrix side
+
+    async def _on_command(self, request: CommandRequest) -> None:
+        room, event, text = request.room, request.event, request.text
+        command = request.command
+        if command == "server":
+            await self._handle_server_command(room, event, text)
+        elif command == "avatar":
+            await self._handle_avatar_command(room, event, text)
+        elif command == "reconnect":
+            await self._handle_reconnect_command(room, event, text)
+        elif command == "ping":
+            await self._send_ping_status(event.sender)
+        elif command in {"online", "在线榜"}:
+            await self._request_online_board(event.sender)
+        elif command == "bind":
+            await self._create_bind_token(event.sender)
+        elif command == "list":
+            await self._maybe_remind_unbound(event.sender)
+            await self._request_online_players(event.sender)
+
+    async def _on_room_text(self, room: MatrixRoom, event: Any, text: str) -> None:
+        await self._maybe_remind_unbound(event.sender)
+        if len(text) > self.settings.max_matrix_message_length:
+            await self._send_user_notice(
+                event.sender,
+                f"消息超过 {self.settings.max_matrix_message_length} 个字符，未发送到服务器。",
+                use_command_thread=False,
+            )
+            return
+        LOGGER.info("[Matrix -> MC] %s: %s", event.sender, text)
+        await self._push_to_minecraft(room.room_id, event, text)
+
+    async def _on_room_media(self, room: MatrixRoom, event: Any, label: str) -> None:
+        await self._maybe_remind_unbound(event.sender)
+        LOGGER.info("[Matrix -> MC] %s 发送了 %s", event.sender, label)
+        await self._push_to_minecraft(room.room_id, event, label)
+
+    def help_lines(self, role: str | None) -> list[str]:
+        lines = [
+            "#bind  获取游戏账号绑定验证码（一个 Matrix 账号可绑定多个游戏账号）",
+            "#list  查看已连接服务器的在线玩家",
+            "#online / #在线榜  生成各服累计游玩时长 PNG 榜单",
+            "#ping  实测机器人↔插件延迟、玩家 ping、TPS 与 MSPT",
+            "#reconnect status  查看自己的重连保护状态",
+            "#reconnect clear  处理登录后解除自己的上下线屏蔽",
+            "#reconnect help  查看重连保护说明",
+            "游戏内：/matrixbind <验证码> 绑定，/matrixunbind confirm 解绑",
+        ]
+        if role is not None:
+            lines.extend([
+                "",
+                "【服务器管理】",
+                "#server list  查看服务器列表",
+                "#server info <id>  查看服务器详情",
+                "#server rename <id> <名称>  覆盖显示名称",
+                "#server reset-name <id>  恢复插件端名称",
+                "#server port <id> <端口>  覆盖展示端口",
+                "#server reset-port <id>  恢复插件端端口",
+                "#server group <id> <组>  修改路由组",
+                "#server enable|disable <id>  启用或禁用服务器",
+                "#server audit [id]  查看服务器管理审计",
+                "#server help [子命令]  查看服务器管理帮助或某项详细说明",
+                "#avatar status  查看玩家头像显示模式",
+                "#avatar on|off  开关实验性内嵌头像",
+                "#reconnect list  查看被重连保护屏蔽的玩家",
+                "#reconnect clear <服务器> <玩家>  管理员解除指定玩家",
+            ])
+        return lines
+
+    def status_lines(self) -> list[str]:
+        connected = sorted(self.servers)
+        lines = [
+            f"Minecraft：已连接服务器 {len(connected)} 台："
+            + (", ".join(connected) if connected else "无")
+        ]
+        lines.extend(self.server_version_lines())
+        return lines
+
+    # ------------------------------------------------------- in-game commands
+
+    async def broadcast_bot_message(self, group: str, sender_name: str, body: str) -> None:
+        event_id = str(uuid.uuid4())
+        for server_id, websocket in self._connected_servers_in_group(group).items():
+            await self._send_to_server(server_id, websocket, "matrix_message", {
+                "roomId": self.main_room_id,
+                "eventId": event_id,
+                "sender": self.context.bot_user_id,
+                "senderDisplayName": sender_name,
+                "body": body,
+            })
+
+    async def tell_server(self, server_id: str, sender_name: str, body: str) -> None:
+        websocket = self.servers.get(server_id)
+        if websocket is None:
+            return
+        await self._send_to_server(server_id, websocket, "matrix_message", {
+            "roomId": self.main_room_id,
+            "eventId": str(uuid.uuid4()),
+            "sender": self.context.bot_user_id,
+            "senderDisplayName": sender_name,
+            "body": body,
+        })
+
+    async def _plugin_version_loop(self) -> None:
+        """Reports outdated plugins once per release (backend updates are
+        reported by the shell)."""
+        while True:
+            release = await self.context.update_checker.latest()
+            if release is not None:
+                for server_id in list(self.servers):
+                    self._warn_if_plugin_outdated(server_id, release, once=True)
+            await asyncio.sleep(self.context.update_checker.interval_seconds)
+
+    # ---------------------------------------------------------------- binding
+
+    def _binding_scope(self, server_id: str) -> str:
+        return "*" if self.settings.binding_mode == "online_uuid" else server_id
+
+    async def _handle_unbind_request(
+        self, websocket: ServerConnection, server_id: str, payload: dict[str, Any],
+        message_id: str, admin: bool,
+    ) -> None:
+        player_id = str(payload.get("playerId", "")).strip()
+        player_uuid = str(payload.get("playerUuid", "")).strip() or None
+        actor = str(payload.get("actor", "")).strip()[:64]
+        removed = None
+        if player_id:
+            removed = self.database.delete_binding(
+                self._binding_scope(server_id), player_id, player_uuid
+            )
+        if removed is None:
+            message = f"{player_id or '该玩家'} 当前没有绑定 Matrix 账号。"
+        elif admin:
+            message = f"已解除 {removed.player_id} 与 {removed.matrix_id} 的绑定。"
+        else:
+            message = f"已解除与 Matrix 账号 {removed.matrix_id} 的绑定。"
+        await self._send_envelope(websocket, "unbind_result", {
+            "requestId": message_id,
+            "playerId": player_id,
+            "playerUuid": player_uuid or "",
+            "success": removed is not None,
+            "message": message,
+        }, server_id)
+        if removed is not None:
+            LOGGER.info(
+                "解除绑定（%s）：%s -/-> %s",
+                f"管理员 {actor}" if admin else "玩家本人", removed.matrix_id, removed.player_id,
+            )
+            await self._push_binding_update(removed, "")
+            note = (
+                f"服务器 {server_id} 的管理员 {actor or ''} 解除了你与 Minecraft 玩家 {removed.player_id} 的绑定。"
+                if admin else
+                f"Minecraft 玩家 {removed.player_id} 已在服务器 {server_id} 解除与你的绑定。"
+            )
             try:
-                response = await self.matrix_client.room_resolve_alias(reference)
-            except Exception as error:
-                LOGGER.warning("解析房间别名 %s 失败: %s", reference, error)
-                response = None
-            resolved = getattr(response, "room_id", None)
-            if isinstance(resolved, str) and resolved.startswith("!"):
-                room_id = resolved
-                LOGGER.info("房间别名 %s → %s", reference, resolved)
-        if room_id is not None and room_id in joined:
-            self.room_references[reference] = room_id
-            return room_id
-        try:
-            # Joining by alias also works for rooms we were not invited to
-            # but which allow joining.
-            response = await self.matrix_client.join(reference)
-        except Exception as error:
-            LOGGER.warning("加入房间 %s 失败: %s", reference, error)
-            return None
-        joined_id = getattr(response, "room_id", None)
-        if isinstance(joined_id, str) and joined_id.startswith("!"):
-            LOGGER.info("已加入房间 %s (%s)", reference, joined_id)
-            self.room_references[reference] = joined_id
-            return joined_id
-        LOGGER.warning("加入房间 %s 失败（请先邀请机器人）: %s", reference, response)
-        return None
+                await self._send_user_notice(removed.matrix_id, note, use_command_thread=False)
+            except Exception:
+                LOGGER.exception("发送解绑通知失败")
+
+    async def _handle_admin_bind_request(
+        self, websocket: ServerConnection, server_id: str, payload: dict[str, Any],
+        message_id: str,
+    ) -> None:
+        matrix_id = str(payload.get("matrixId", "")).strip()
+        player_id = str(payload.get("playerId", "")).strip()
+        player_uuid = str(payload.get("playerUuid", "")).strip() or None
+        actor = str(payload.get("actor", "")).strip()[:64] or "管理员"
+        success = False
+        if not MATRIX_ID_PATTERN.fullmatch(matrix_id):
+            message = "Matrix ID 格式无效，应类似 @name:example.org。"
+        elif not PLAYER_NAME_PATTERN.fullmatch(player_id):
+            message = "Minecraft 玩家名格式无效。"
+        elif self.settings.binding_mode == "online_uuid" and player_uuid is None:
+            message = "正版 UUID 绑定模式需要玩家 UUID：请让该玩家至少进过一次服务器。"
+        else:
+            previous = self.database.save_binding(
+                matrix_id, server_id, player_id, player_uuid,
+                self.settings.binding_mode, replace_existing=True,
+            )
+            success = True
+            message = f"已将 {player_id} 绑定到 {matrix_id}。"
+            if previous is not None and previous.matrix_id != matrix_id:
+                message += f"（原绑定 {previous.matrix_id} 已解除）"
+            LOGGER.info("管理员 %s 在 %s 绑定 %s -> %s", actor, server_id, matrix_id, player_id)
+            binding = self.database.get_binding_by_player(player_id, server_id)
+            if binding is not None:
+                await self._push_binding_update(binding, matrix_id)
+            try:
+                await self._send_user_notice(
+                    matrix_id,
+                    f"服务器 {server_id} 的 {actor} 已将 Minecraft 玩家 {player_id} 绑定到你的 Matrix 账号。",
+                    use_command_thread=False,
+                )
+            except Exception:
+                LOGGER.exception("发送绑定通知失败")
+        await self._send_envelope(websocket, "admin_bind_result", {
+            "requestId": message_id,
+            "playerId": player_id,
+            "matrixId": matrix_id,
+            "success": success,
+            "message": message,
+        }, server_id)
+
+    async def _answer_binding_query(
+        self, websocket: ServerConnection, server_id: str, payload: dict[str, Any],
+        message_id: str,
+    ) -> None:
+        raw = payload.get("players", [])
+        names = [
+            str(item).strip() for item in raw if isinstance(item, str) and item.strip()
+        ][:MAX_BINDING_QUERY] if isinstance(raw, list) else []
+        bindings = []
+        for name in names:
+            binding = self.database.get_binding_by_player(name, server_id)
+            bindings.append({
+                "playerId": name,
+                "matrixId": binding.matrix_id if binding is not None else "",
+            })
+        await self._send_envelope(websocket, "binding_info", {
+            "requestId": message_id,
+            "bindings": bindings,
+        }, server_id)
+
+    async def _push_binding_update(self, binding: Binding, matrix_id: str) -> None:
+        """Refreshes the plugins' %matrixbridge_bind_id% caches."""
+        payload = {"bindings": [{"playerId": binding.player_id, "matrixId": matrix_id}]}
+        for server_id, websocket in list(self.servers.items()):
+            if binding.scope_id != "*" and binding.server_id != server_id:
+                continue
+            try:
+                await self._send_envelope(websocket, "binding_info", payload, server_id)
+            except ConnectionClosed:
+                pass
 
     def _room_for(self, server_id: str | None, kind: str) -> str:
         if server_id:
@@ -392,125 +552,6 @@ class MatrixBridgeService:
             if override:
                 return override
         return self.config_rooms.get(kind) or self.main_room_id
-
-    async def _prepare_sync(self) -> str | None:
-        saved_token = self.database.get_setting("matrix_sync_token")
-        if saved_token:
-            return saved_token
-
-        # Bootstrap room state without replaying old timeline messages into the
-        # game when this service is started for the first time.
-        response = await self.matrix_client.sync(timeout=0, full_state=True)
-        if not isinstance(response, SyncResponse):
-            raise RuntimeError(f"Matrix 初始同步失败: {response}")
-        self.database.set_setting("matrix_sync_token", response.next_batch)
-        LOGGER.info("首次同步完成；已有历史消息不会被重新转发")
-        return response.next_batch
-
-    def _register_callbacks(self) -> None:
-        self.matrix_client.add_event_callback(self._on_matrix_text, RoomMessageText)
-        self.matrix_client.add_event_callback(self._on_matrix_media, RoomMessageImage)
-        self.matrix_client.add_event_callback(self._on_matrix_media, RoomMessageVideo)
-        self.matrix_client.add_event_callback(self._on_matrix_media, RoomMessageAudio)
-        self.matrix_client.add_event_callback(self._on_matrix_media, RoomMessageFile)
-        self.matrix_client.add_event_callback(self._on_matrix_media, StickerEvent)
-        self.matrix_client.add_response_callback(self._on_sync_response, SyncResponse)
-
-    async def _on_sync_response(self, response: SyncResponse) -> None:
-        self.database.set_setting("matrix_sync_token", response.next_batch)
-
-    async def _on_matrix_text(self, room: MatrixRoom, event: RoomMessageText) -> None:
-        if not self._accept_matrix_event(room, event):
-            return
-        thread_token: Token[ThreadTarget | None] | None = None
-        try:
-            text = event.body.strip()
-            if not text:
-                return
-
-            command = matrix_command(text)
-            if command is not None:
-                thread_token = self.command_thread.set(
-                    self._thread_target_for_command(event)
-                )
-            if command == "server":
-                await self._handle_server_command(room, event, text)
-            elif command == "admin":
-                await self._handle_admin_command(room, event, text)
-            elif command == "avatar":
-                await self._handle_avatar_command(room, event, text)
-            elif command == "reconnect":
-                await self._handle_reconnect_command(room, event, text)
-            elif command == "ping":
-                await self._send_ping_status(event.sender)
-            elif command == "game":
-                binding = self.database.get_binding_by_matrix(event.sender)
-                actor_name = (
-                    binding.player_id if binding is not None else
-                    room.user_name(event.sender)
-                    or event.sender.split(":", 1)[0].lstrip("@")
-                )
-                await self._handle_game_command(
-                    self.settings.matrix_relay_group, f"matrix:{event.sender}",
-                    actor_name, text,
-                    event.sender,
-                )
-            elif command in {"online", "在线榜"}:
-                await self._request_online_board(event.sender)
-            elif command == "help":
-                await self._send_command_help(room, event.sender)
-            elif command == "bind":
-                await self._create_bind_token(event.sender)
-            else:
-                await self._maybe_remind_unbound(event.sender)
-                if command == "list":
-                    await self._request_online_players(event.sender)
-                elif len(text) > self.settings.max_matrix_message_length:
-                    await self._send_user_notice(
-                        event.sender,
-                        f"消息超过 {self.settings.max_matrix_message_length} 个字符，未发送到服务器。",
-                    )
-                else:
-                    LOGGER.info("[Matrix -> MC] %s: %s", event.sender, text)
-                    await self._push_to_minecraft(room.room_id, event, text)
-        except Exception:
-            LOGGER.exception("处理 Matrix 文本事件失败: %s", event.event_id)
-            return
-        finally:
-            if thread_token is not None:
-                self.command_thread.reset(thread_token)
-        self.database.mark_processed("matrix", event.event_id)
-
-    async def _on_matrix_media(self, room: MatrixRoom, event: Any) -> None:
-        if not self._accept_matrix_event(room, event):
-            return
-        media_names = {
-            RoomMessageImage: "[图片]",
-            RoomMessageVideo: "[视频]",
-            RoomMessageAudio: "[语音]",
-            RoomMessageFile: "[文件]",
-            StickerEvent: "[贴纸]",
-        }
-        body = next(
-            (name for event_type, name in media_names.items() if isinstance(event, event_type)),
-            "[媒体]",
-        )
-        try:
-            await self._maybe_remind_unbound(event.sender)
-            LOGGER.info("[Matrix -> MC] %s 发送了 %s", event.sender, body)
-            await self._push_to_minecraft(room.room_id, event, body)
-        except Exception:
-            LOGGER.exception("处理 Matrix 媒体事件失败: %s", event.event_id)
-            return
-        self.database.mark_processed("matrix", event.event_id)
-
-    def _accept_matrix_event(self, room: MatrixRoom, event: Any) -> bool:
-        return (
-            room.room_id == self.main_room_id
-            and event.sender != self.settings.matrix_id
-            and bool(getattr(event, "event_id", ""))
-            and not self.database.is_processed("matrix", event.event_id)
-        )
 
     async def _create_bind_token(self, matrix_id: str) -> None:
         self._remove_expired_bind_tokens()
@@ -524,13 +565,16 @@ class MatrixBridgeService:
                 else None
             ),
         )
-        current = self.database.get_binding_by_matrix(matrix_id)
+        current = self.database.get_bindings_by_matrix(matrix_id)
         await self._send_room_content(
             bind_token_notice_content(
                 matrix_id,
                 token,
                 self.settings.bind_token_ttl_seconds,
-                current.player_id if current else None,
+                "、".join(
+                    item.player_id if item.scope_id == "*" else f"{item.server_id}:{item.player_id}"
+                    for item in current
+                ) or None,
             )
         )
 
@@ -549,7 +593,7 @@ class MatrixBridgeService:
         )
 
     async def _request_online_players(self, requester: str) -> None:
-        targets = self._connected_servers_in_group(self.settings.matrix_relay_group)
+        targets = self._connected_servers_in_group(self.context.relay_group)
         if not targets:
             await self._send_user_notice(requester, "目前没有 Minecraft 服务器连接到总线。")
             return
@@ -645,41 +689,9 @@ class MatrixBridgeService:
                 if item[0] is not pending
             }
 
-    async def _handle_game_command(
-        self, group: str, actor_id: str, actor_name: str, text: str,
-        requester: str | None = None, source_server: str | None = None,
-    ) -> None:
-        response, broadcast = self.games.play(group, actor_id, actor_name, text)
-        if broadcast:
-            if group == self.settings.matrix_relay_group:
-                await self._send_room_content(
-                    multiline_text_content(response), use_command_thread=False
-                )
-            event_id = str(uuid.uuid4())
-            for server_id, websocket in self._connected_servers_in_group(group).items():
-                await self._send_to_server(server_id, websocket, "matrix_message", {
-                    "roomId": self.main_room_id,
-                    "eventId": event_id,
-                    "sender": self.settings.matrix_id,
-                    "senderDisplayName": "游戏助手",
-                    "body": response,
-                })
-        elif requester is not None:
-            await self._send_user_notice(requester, response)
-        elif source_server is not None and source_server in self.servers:
-            await self._send_to_server(
-                source_server, self.servers[source_server], "matrix_message", {
-                    "roomId": self.main_room_id,
-                    "eventId": str(uuid.uuid4()),
-                    "sender": self.settings.matrix_id,
-                    "senderDisplayName": "游戏助手",
-                    "body": response,
-                },
-            )
-
     async def _push_to_minecraft(self, room_id: str, event: Any, body: str) -> None:
         mentioned_ids = self._matrix_mentioned_user_ids(event)
-        targets = self._connected_servers_in_group(self.settings.matrix_relay_group)
+        targets = self._connected_servers_in_group(self.context.relay_group)
         for server_id, websocket in targets.items():
             display_names = {
                 matrix_id: self._matrix_display_for_server(matrix_id, server_id)
@@ -895,7 +907,7 @@ class MatrixBridgeService:
         if (
             server is None
             or not server.enabled
-            or server.relay_group != self.settings.matrix_relay_group
+            or server.relay_group != self.context.relay_group
         ):
             return
         if connected:
@@ -939,7 +951,7 @@ class MatrixBridgeService:
         if (
             server is None
             or not server.enabled
-            or server.relay_group != self.settings.matrix_relay_group
+            or server.relay_group != self.context.relay_group
         ):
             return
         state = self.server_health.setdefault(
@@ -1048,6 +1060,17 @@ class MatrixBridgeService:
             elif message_type == "bind_confirm":
                 await self._confirm_binding(websocket, server_id, payload)
                 self.database.mark_processed(source, message_id)
+            elif message_type in {"unbind_request", "admin_unbind_request"}:
+                await self._handle_unbind_request(
+                    websocket, server_id, payload, message_id,
+                    admin=message_type == "admin_unbind_request",
+                )
+                self.database.mark_processed(source, message_id)
+            elif message_type == "admin_bind_request":
+                await self._handle_admin_bind_request(websocket, server_id, payload, message_id)
+                self.database.mark_processed(source, message_id)
+            elif message_type == "binding_query":
+                await self._answer_binding_query(websocket, server_id, payload, message_id)
             elif message_type == "server_stopping":
                 await self._handle_server_stopping(server_id, payload)
                 self.database.mark_processed(source, message_id)
@@ -1065,12 +1088,12 @@ class MatrixBridgeService:
     ) -> None:
         player_name = extract_player_name(payload)
         plain_text = extract_plain_text(payload)
-        if message_type == "player_chat" and matrix_command(plain_text.strip()) == "game":
-            await self._handle_game_command(
-                server.relay_group, f"minecraft:{server.server_id}:{player_name}",
-                player_name, plain_text.strip(), source_server=server.server_id,
-            )
-            return
+        if message_type == "player_chat":
+            handler = self.ingame_commands.get(ingame_command(plain_text.strip()) or "")
+            if handler is not None:
+                # In-game commands of other modules (e.g. #game) are not chat.
+                await handler(server.relay_group, server.server_id, player_name, plain_text.strip())
+                return
         if message_type in {"player_join", "player_quit"}:
             if await self._handle_reconnect_guard(
                 server, message_type, player_name
@@ -1140,7 +1163,7 @@ class MatrixBridgeService:
             )
         # Reusing the Minecraft envelope ID as Matrix transaction ID makes a
         # retry idempotent at the homeserver as well as in our SQLite ledger.
-        if server.relay_group == self.settings.matrix_relay_group:
+        if server.relay_group == self.context.relay_group:
             await self._send_room_content(
                 content,
                 transaction_id=message_id,
@@ -1240,7 +1263,7 @@ class MatrixBridgeService:
     async def _send_reconnect_warning(
         self, server: Server, player_name: str
     ) -> None:
-        if server.relay_group != self.settings.matrix_relay_group:
+        if server.relay_group != self.context.relay_group:
             return
         binding = self.database.get_binding_by_player(
             player_name, server.server_id
@@ -1406,13 +1429,31 @@ class MatrixBridgeService:
             )
             return
 
-        self.database.save_binding(
-            bind_token.matrix_id,
-            server_id,
-            player_id,
-            player_uuid,
-            self.settings.binding_mode,
-        )
+        try:
+            self.database.save_binding(
+                bind_token.matrix_id,
+                server_id,
+                player_id,
+                player_uuid,
+                self.settings.binding_mode,
+            )
+        except BindingConflict as conflict:
+            await self._send_bind_result(
+                websocket,
+                server_id,
+                player_id,
+                player_uuid,
+                False,
+                f"{player_id} 已绑定 Matrix 账号 {conflict.existing.matrix_id}。"
+                "一个游戏账号只能绑定一个 Matrix 账号：请先在游戏内输入 "
+                "/matrixunbind confirm 解除旧绑定，再重新绑定。",
+            )
+            return
+        except ValueError as error:
+            await self._send_bind_result(
+                websocket, server_id, player_id, player_uuid, False, f"绑定失败：{error}"
+            )
+            return
         self.bind_tokens.pop(token, None)
         LOGGER.info("账号绑定成功: %s -> %s", bind_token.matrix_id, player_id)
         await self._send_bind_result(
@@ -1428,6 +1469,9 @@ class MatrixBridgeService:
             f"已成功绑定 Minecraft 玩家 {player_id}。",
             thread_root_event_id=bind_token.thread_root_event_id,
         )
+        binding = self.database.get_binding_by_player(player_id, server_id)
+        if binding is not None:
+            await self._push_binding_update(binding, bind_token.matrix_id)
 
     async def _relay_player_chat(
         self,
@@ -1547,7 +1591,7 @@ class MatrixBridgeService:
                 if not ROOM_ID_PATTERN.fullmatch(value):
                     LOGGER.warning("服务器 %s 的 rooms.%s 不是有效房间 ID 或别名", server_id, kind)
                     continue
-                room_id = await self._ensure_room(value)
+                room_id = await self.context.ensure_room(value)
                 if room_id is not None:
                     overrides[kind] = room_id
                 else:
@@ -1578,7 +1622,7 @@ class MatrixBridgeService:
             or self.shutting_down
             or server is None
             or not server.enabled
-            or server.relay_group != self.settings.matrix_relay_group
+            or server.relay_group != self.context.relay_group
         ):
             return
         # The update check may take seconds; never stall this server's
@@ -1603,11 +1647,6 @@ class MatrixBridgeService:
         except Exception:
             LOGGER.exception("发送服务器 %s 开服报告失败", server.server_id)
 
-    def _spawn(self, coroutine: Any) -> None:
-        task = asyncio.create_task(coroutine)
-        self.background_tasks.add(task)
-        task.add_done_callback(self.background_tasks.discard)
-
     def _warn_if_plugin_outdated(
         self, server_id: str, release: ReleaseInfo, *, once: bool
     ) -> None:
@@ -1626,33 +1665,13 @@ class MatrixBridgeService:
 
     async def _report_plugin_version(self, server_id: str) -> None:
         """Checks a newly connected server's plugin against GitHub."""
-        release = await self.update_checker.latest()
+        release = await self.context.update_checker.latest()
         if release is not None and server_id in self.servers:
             self._warn_if_plugin_outdated(server_id, release, once=False)
 
-    async def _update_watch_loop(self) -> None:
-        """Re-checks GitHub every update_check.interval_hours and reports a
-        newer backend or outdated plugins once per release."""
-        while True:
-            release = await self.update_checker.latest()
-            if release is not None:
-                if (
-                    is_newer(release.tag, __version__)
-                    and ("backend", release.tag) not in self.update_notified
-                ):
-                    self.update_notified.add(("backend", release.tag))
-                    LOGGER.warning(
-                        "机器人后台有新版本 %s（当前 %s）：输入 update check 查看，"
-                        "update confirm 自动更新并重启。",
-                        release.tag, __version__,
-                    )
-                for server_id in list(self.servers):
-                    self._warn_if_plugin_outdated(server_id, release, once=True)
-            await asyncio.sleep(self.update_checker.interval_seconds)
-
     def server_version_lines(self) -> list[str]:
         """Connected servers with their plugin versions, for the console."""
-        release = self.update_checker.cached
+        release = self.context.update_checker.cached
         lines = []
         for server_id in sorted(self.servers):
             version = str(self.server_hello.get(server_id, {}).get("pluginVersion", "")) or "未知"
@@ -1682,7 +1701,7 @@ class MatrixBridgeService:
             lines.append(f"核心版本：{text('serverVersion')}")
         plugin_line = f"桥接插件：{plugin_version}"
         if self.settings.update_check_enabled:
-            plugin_line += f"（{await self.update_checker.describe(plugin_version)}）"
+            plugin_line += f"（{await self.context.update_checker.describe(plugin_version)}）"
         lines.append(plugin_line)
         status = payload.get("pluginStatus")
         if isinstance(status, dict):
@@ -1694,7 +1713,7 @@ class MatrixBridgeService:
                 lines.append(f"已加载插件：{plugin_count} 个")
         backend_line = f"机器人后台：{__version__}"
         if self.settings.update_check_enabled:
-            backend_line += f"（{await self.update_checker.describe(__version__)}）"
+            backend_line += f"（{await self.context.update_checker.describe(__version__)}）"
         lines.append(backend_line)
         if outage_started is not None:
             downtime = max(0, int(time.monotonic() - outage_started))
@@ -1742,8 +1761,8 @@ class MatrixBridgeService:
         except ValueError:
             await self._send_user_notice(event.sender, "指令中的引号不完整。")
             return
-        if self._admin_role(room, event.sender) is None:
-            await self._send_admin_denied(event.sender)
+        if self.context.admin_role(room, event.sender) is None:
+            await self.context.send_admin_denied(event.sender)
             return
         action = parts[1].casefold() if len(parts) > 1 else "help"
         if action in {"help", "帮助"}:
@@ -1835,61 +1854,6 @@ class MatrixBridgeService:
             await self._send_user_notice(event.sender, f"未知服务器：{server_id}")
             return
         await self._send_user_notice(event.sender, f"已完成：{action} {server_id}")
-
-    async def _send_command_help(
-        self, room: MatrixRoom, requester: str
-    ) -> None:
-        role = self._admin_role(room, requester)
-        lines = [
-            "📖 MatrixChatBridge 指令帮助",
-            "# 与 ! 前缀等价",
-            "",
-            "【公共指令】",
-            "#help  查看本帮助",
-            "#bind  获取游戏账号绑定验证码",
-            "#list  查看已连接服务器的在线玩家",
-            "#online / #在线榜  生成各服累计游玩时长 PNG 榜单",
-            "#game help  查看跨聊天室和游戏内的小游戏玩法",
-            "#ping  实测机器人↔插件延迟、玩家 ping、TPS 与 MSPT",
-            "#reconnect status  查看自己的重连保护状态",
-            "#reconnect clear  处理登录后解除自己的上下线屏蔽",
-            "#reconnect help  查看重连保护说明",
-        ]
-        if role is not None:
-            lines.extend(
-                [
-                    "",
-                    f"【服务器管理 · 当前角色 {role}】",
-                    "#server list  查看服务器列表",
-                    "#server info <id>  查看服务器详情",
-                    "#server rename <id> <名称>  覆盖显示名称",
-                    "#server reset-name <id>  恢复插件端名称",
-                    "#server port <id> <端口>  覆盖展示端口",
-                    "#server reset-port <id>  恢复插件端端口",
-                    "#server group <id> <组>  修改路由组",
-                    "#server enable|disable <id>  启用或禁用服务器",
-                    "#server audit [id]  查看服务器管理审计",
-                    "#server help [子命令]  查看服务器管理帮助或某项详细说明",
-                    "#avatar status  查看玩家头像显示模式",
-                    "#avatar on|off  开关实验性内嵌头像",
-                    "#reconnect list  查看被重连保护屏蔽的玩家",
-                    "#reconnect clear <服务器> <玩家>  管理员解除指定玩家",
-                    "#admin list  查看机器人管理员名单",
-                ]
-            )
-        if role == "owner":
-            lines.extend(
-                [
-                    "",
-                    "【管理员身份管理 · 仅 owner】",
-                    "#admin add <Matrix ID> <owner|admin>  登记或修改管理员",
-                    "#admin remove <Matrix ID>  移除管理员",
-                    "#admin help  查看管理员身份管理简表",
-                ]
-            )
-        elif role == "admin":
-            lines.append("管理员增删仅限 owner 操作。")
-        await self._send_user_notice(requester, "\n".join(lines))
 
     async def _send_ping_status(self, requester: str) -> None:
         servers = self.database.all_servers()
@@ -1987,7 +1951,7 @@ class MatrixBridgeService:
             await self._send_user_notice(event.sender, "指令中的引号不完整。")
             return
         action = parts[1].casefold() if len(parts) > 1 else "help"
-        role = self._admin_role(room, event.sender)
+        role = self.context.admin_role(room, event.sender)
         self.database.expire_reconnect_mutes(
             self.settings.reconnect_guard_quiet_seconds
         )
@@ -2048,7 +2012,7 @@ class MatrixBridgeService:
             return
         if action == "list" and len(parts) == 2:
             if role is None:
-                await self._send_admin_denied(event.sender)
+                await self.context.send_admin_denied(event.sender)
                 return
             muted = self.database.all_reconnect_mutes()
             lines = [
@@ -2062,7 +2026,7 @@ class MatrixBridgeService:
             return
         if action == "clear" and len(parts) == 4:
             if role is None:
-                await self._send_admin_denied(event.sender)
+                await self.context.send_admin_denied(event.sender)
                 return
             server_id, player_name = parts[2], parts[3]
             removed = self.database.clear_reconnect_mute(
@@ -2134,8 +2098,8 @@ class MatrixBridgeService:
     async def _handle_avatar_command(
         self, room: MatrixRoom, event: RoomMessageText, text: str
     ) -> None:
-        if self._admin_role(room, event.sender) is None:
-            await self._send_admin_denied(event.sender)
+        if self.context.admin_role(room, event.sender) is None:
+            await self.context.send_admin_denied(event.sender)
             return
         try:
             parts = shlex.split(text[1:])
@@ -2199,91 +2163,6 @@ class MatrixBridgeService:
             "🖼️ 玩家头像显示\n"
             f"状态：{status}\n"
             "切换：#avatar on 或 #avatar off",
-        )
-
-    async def _handle_admin_command(
-        self, room: MatrixRoom, event: RoomMessageText, text: str
-    ) -> None:
-        role = self._admin_role(room, event.sender)
-        if role is None:
-            await self._send_admin_denied(event.sender)
-            return
-        try:
-            parts = shlex.split(text[1:])
-        except ValueError:
-            await self._send_user_notice(event.sender, "指令中的引号不完整。")
-            return
-        action = parts[1].casefold() if len(parts) > 1 else "help"
-        if action in {"help", "帮助"}:
-            await self._send_user_notice(event.sender, self._admin_command_help())
-            return
-        if action == "list":
-            admins = self.database.all_matrix_admins()
-            body = "\n".join(
-                f"• {admin.matrix_id} | {admin.role}" for admin in admins
-            ) or "• 尚未登记管理员"
-            await self._send_user_notice(event.sender, "🛡️ 管理员列表\n" + body)
-            return
-        if role != "owner":
-            await self._send_user_notice(
-                event.sender, "只有 owner 可以增加、修改或移除管理员身份。"
-            )
-            return
-        if action == "add" and len(parts) == 4:
-            target, target_role = parts[2], parts[3].casefold()
-            if not MATRIX_ID_PATTERN.fullmatch(target):
-                await self._send_user_notice(
-                    event.sender, "Matrix ID 格式无效，应类似 @name:example.org。"
-                )
-                return
-            if target_role not in {"owner", "admin"}:
-                await self._send_user_notice(event.sender, "角色只能是 owner 或 admin。")
-                return
-            try:
-                self.database.set_matrix_admin(
-                    target, target_role, event.sender, event.event_id
-                )
-            except ValueError as error:
-                await self._send_user_notice(event.sender, str(error))
-                return
-            await self._send_user_notice(
-                event.sender, f"已登记管理员：{target} ({target_role})"
-            )
-            return
-        if action == "remove" and len(parts) == 3:
-            target = parts[2]
-            try:
-                removed = self.database.remove_matrix_admin(
-                    target, event.sender, event.event_id
-                )
-            except ValueError as error:
-                await self._send_user_notice(event.sender, str(error))
-                return
-            message = (
-                f"已移除管理员：{target}"
-                if removed
-                else f"未找到管理员：{target}"
-            )
-            await self._send_user_notice(event.sender, message)
-            return
-        await self._send_user_notice(event.sender, self._admin_command_help())
-
-    def _admin_role(self, room: MatrixRoom, matrix_id: str) -> str | None:
-        identity = self.database.get_matrix_admin(matrix_id)
-        if identity is None:
-            return None
-        if (
-            room.power_levels.get_user_level(matrix_id)
-            < self.settings.admin_power_level
-        ):
-            return None
-        return identity.role
-
-    async def _send_admin_denied(self, requester: str) -> None:
-        await self._send_user_notice(
-            requester,
-            "无机器人管理权限。需要先在后端登记 Matrix ID，"
-            f"并具有房间权限等级 {self.settings.admin_power_level} 或以上。",
         )
 
     async def _send_server_info(self, requester: str, server_id: str) -> None:
@@ -2434,15 +2313,6 @@ class MatrixBridgeService:
             "示例：#server help group"
         )
 
-    @staticmethod
-    def _admin_command_help() -> str:
-        return (
-            "🛡️ 管理员身份指令\n"
-            "!admin list  查看管理员名单\n"
-            "!admin add <Matrix ID> <owner|admin>  登记或修改管理员（仅 owner）\n"
-            "!admin remove <Matrix ID>  移除管理员（仅 owner）"
-        )
-
     async def _send_bind_result(
         self,
         websocket: ServerConnection,
@@ -2479,72 +2349,6 @@ class MatrixBridgeService:
         server_id: str,
     ) -> None:
         await websocket.send(encode(make_envelope(message_type, payload, server_id)))
-
-    async def _send_user_notice(
-        self,
-        matrix_id: str,
-        text: str,
-        thread_root_event_id: str | None = None,
-        use_command_thread: bool = True,
-    ) -> None:
-        await self._send_room_content(
-            user_notice_content(matrix_id, text),
-            thread_root_event_id=thread_root_event_id,
-            use_command_thread=use_command_thread,
-        )
-
-    async def _send_room_content(
-        self,
-        content: dict[str, object],
-        transaction_id: str | None = None,
-        thread_root_event_id: str | None = None,
-        reply_to_event_id: str | None = None,
-        use_command_thread: bool = True,
-        room_id: str | None = None,
-    ) -> None:
-        target = self.command_thread.get() if use_command_thread else None
-        root_event_id = thread_root_event_id or (
-            target.root_event_id if target is not None else None
-        )
-        reply_event_id = reply_to_event_id or (
-            target.reply_to_event_id if target is not None else root_event_id
-        )
-        if root_event_id:
-            content = dict(content)
-            content["m.relates_to"] = {
-                "rel_type": "m.thread",
-                "event_id": root_event_id,
-                "is_falling_back": True,
-                "m.in_reply_to": {"event_id": reply_event_id or root_event_id},
-            }
-        response = await self.matrix_client.room_send(
-            room_id=room_id or self.main_room_id,
-            message_type="m.room.message",
-            content=content,
-            tx_id=transaction_id,
-        )
-        if not isinstance(response, RoomSendResponse):
-            raise RuntimeError(f"Matrix 发送失败: {response}")
-
-    @staticmethod
-    def _thread_target_for_command(event: RoomMessageText) -> ThreadTarget:
-        source = getattr(event, "source", {})
-        content = source.get("content", {}) if isinstance(source, dict) else {}
-        relation = (
-            content.get("m.relates_to", {}) if isinstance(content, dict) else {}
-        )
-        existing_root = (
-            relation.get("event_id")
-            if isinstance(relation, dict)
-            and relation.get("rel_type") == "m.thread"
-            else None
-        )
-        return ThreadTarget(
-            root_event_id=(
-                existing_root if isinstance(existing_root, str) else event.event_id
-            ),
-            reply_to_event_id=event.event_id,
-        )
 
     def _remove_expired_bind_tokens(self) -> None:
         now = time.time()

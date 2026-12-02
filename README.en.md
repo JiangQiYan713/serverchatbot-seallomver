@@ -4,16 +4,21 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **0.5.0**. For Paper / Leaf on Minecraft 1.21.x, Java 21.
+> Current version **1.0.0-alpha.1** (pre-release). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+>
+> Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`.
 
 ## Components
 
 ```text
  Minecraft server                 Bot backend                         Matrix
 ┌─────────────────────┐  WebSocket  ┌─────────────────────────┐  bot account ┌──────────┐
-│ MatrixChatBridge    │ ──────────► │ Python program           │ ───────────► │  rooms   │
-│ plugin (.jar)       │ ◄────────── │ Matrix login, routing, DB│ ◄─────────── │          │
-└─────────────────────┘             └─────────────────────────┘              └──────────┘
+│ MatrixChatBridge    │ ──────────► │ shell: Matrix login,     │ ───────────► │  rooms   │
+│ plugin (.jar)       │ ◄────────── │ admins, port, routes     │ ◄─────────── │          │
+└─────────────────────┘             │ ├ module_MCserver.zip    │              └──────────┘
+                                    │ ├ module_game.zip        │
+                                    │ └ module_demo.zip        │
+                                    └─────────────────────────┘
 ```
 
 | Part | What it is | What you configure |
@@ -34,6 +39,11 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 - **PlaceholderAPI** placeholders in those templates
 - **Startup report** (server software/version, plugin status, update availability) and **shutdown notice**
 - Connection-loss alerts after 60 s, with **daily quiet windows** (e.g. a scheduled router reboot)
+- **Plugin watchdog**: a silently dropped connection (router reboot) is detected after 60 s without data and reconnected quietly; after 3 failed attempts it retries every 10 minutes, logs it and tells online / joining ops once (all configurable)
+- **Multi-account binding**: one Matrix account may bind several Minecraft names, a name belongs to one Matrix account; `/matrixunbind confirm`, `/matrixbridge admin bind|unbind`; built-in PlaceholderAPI `%matrixbridge_bind_id%` and `%matrixbridge_bind_id_<name>%`
+- `/matrixreg`: entry point for requesting a Matrix account (PAPI condition expression, once per week, request log); issuing invites automatically comes later
+- **Plugin config auto-upgrade**: an old `config.yml` is backed up and merged into the new template, keeping every setting
+- **Backend modules**: drop module zips into `module/`; command clashes are checked on load; `module_demo` documents the API
 - Account binding, mentions, `#list`, `#online` PNG leaderboard, `#ping`, `#game` mini-games, reconnect-spam guard
 - Automatic route selection: direct vs. local proxy/VPN ports, lowest latency wins (`vpnlist` console command)
 - **Self-update**: `update check` / `update confirm` in the backend console download, verify (SHA-256), install and restart; `config.yml`, `data/` and `.venv/` are kept and replaced files are backed up in `.update/`
@@ -47,9 +57,9 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 
 1. **Bot account** – register e.g. `@chatbot:example.org`, invite it to your room, and copy the room's internal ID (Element → Room settings → Advanced, starts with `!`).
 2. **Backend** – download `matrix-chat-bridge-backend-*.zip` from [Releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases) and extract it.
-   - **Windows**: install [Python 3.11+](https://www.python.org/downloads/) with “Add python.exe to PATH”, run `start.bat`. The first run creates an isolated `.venv`, installs dependencies, writes `config.yml` and exits. Fill in `matrix.homeserver`, `user_id`, `password`, `room_id`, then run `start.bat` again. Type `stop` to shut down, `status` to list connected servers. In **MCSManager** use `start.bat` as the start command and `stop` as the stop command.
+   - **Windows**: install [Python 3.11+](https://www.python.org/downloads/) with “Add python.exe to PATH”, run `start.bat`. The first run creates an isolated `.venv`, installs dependencies, writes `DataAndConfig/config_console.yml` and exits. Fill in `matrix.homeserver`, `user_id`, `password`, `room_id`, then run `start.bat` again (module configs such as `config_MCserver.yml` are created on that start). Type `stop` to shut down, `status` to list connected servers. In **MCSManager** use `start.bat` as the start command and `stop` as the stop command.
    - **Linux**: `./start.sh` (same flow).
-   - **Docker**: unchanged from 0.4.x, see [backend/README.md](backend/README.md). Without `config.yml` the backend falls back to the old environment variables.
+   - **Docker**: unchanged from 0.4.x, see [backend/README.md](backend/README.md). Without a config file the backend falls back to the old environment variables.
 3. **Plugin** – put `matrix-chat-bridge-*.jar` into `plugins/`, start the server once, set `bridge.server-id` / `server-name`.
 4. **Register** – run `/matrixbridge token generate` in game or console, then in the backend folder:
 
@@ -60,11 +70,35 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 
    (Windows: `.venv\Scripts\python`.) Check with `/matrixbridge status`, then send `#list` in Matrix.
 
+## Upgrading from 0.x
+
+1. Backend: `update check` / `update confirm` in the 0.5 console (pre-releases must be enabled), or unpack the new zip over the old one. A `module/` folder appears; the old `config.yml` and `data/` keep working unchanged.
+2. Recommended: type `migrate dataandconfig` (preview) and `migrate dataandconfig confirm`. The backend stops, moves `config.yml` and `data/` into `.update/migrate-<time>/` as a backup, splits them into `DataAndConfig/config_console.yml`, `config_MCserver.yml`, `data_console/bridge.db` (session, admins) and `data_MCserver/mcid_bind.db` + `avatar/` (servers, bindings, avatars), then restarts. Any failure restores the old layout.
+3. Plugin: replace the jar and restart Minecraft; the old config is backed up to `config-backups/` and merged automatically.
+
+Old plugins work with the new backend and vice versa; unbinding, admin binding and `%matrixbridge_bind_id%` need backend 1.0.
+
+## Backend modules
+
+| Module | Provides | Config |
+|---|---|---|
+| `module_MCserver.zip` | Minecraft bridge: plugin WebSocket `/minecraft`, binding, `#list #online #ping #server #avatar #reconnect`, relay, avatars, health notices, plugin version checks | `config_MCserver.yml` |
+| `module_game.zip` | `#game` (also in game when MCserver is installed) | `config_game.yml` |
+| `module_demo.zip` | Example module that does nothing by default; `config_demo.yml` is the developer guide | `config_demo.yml` |
+
+With an empty `module/` the backend runs as a bare shell. A module whose Matrix commands, console commands, WebSocket paths or shared services clash with the shell (`#help #admin #module`) or another module is refused as a whole; `#module` and the console `module` command show why.
+
 ## Configuration highlights
 
 **Plugin `config.yml`**
 
 ```yaml
+bridge:
+  watchdog: {enabled: true, idle-timeout-seconds: 60, fast-retry-attempts: 3, slow-retry-minutes: 10, notify-ops: true}
+registration:
+  enabled: false
+  condition: "%player_level% >= 50 and not %player_gamemode% == CREATIVE"
+  cooldown-days: 7
 message-format:
   chat: "{avatar}&6[{server}]&r %luckperms_prefix%**{displayname}**&7: &r{message}"
   death: "{avatar}&c☠&r {message} &7({world})"
@@ -82,11 +116,14 @@ rooms:                       # optional per-server overrides (internal room IDs)
   server-status: ""
 ```
 
-**Backend `config.yml`** (fully commented in [backend/config.example.yml](backend/config.example.yml))
+**Backend** `DataAndConfig/config_console.yml` ([example](backend/config_console.example.yml)) and `config_MCserver.yml` ([example](backend/modules_src/MCserver/config_MCserver.example.yml))
 
 ```yaml
+# config_console.yml
 matrix:
   room_id: "!main:example.org"     # inbound messages and all commands
+# config_MCserver.yml
+matrix:
   rooms: {death: "!deaths:example.org", server_status: "!ops:example.org"}
 health:
   grace_seconds: 60
@@ -102,19 +139,24 @@ Rooms the bot cannot join fall back to `room_id`. Rich text in both directions i
 
 | In game | Permission | Purpose |
 |---|---|---|
+| `/matrixbridge help` | everyone | Usage of every command |
 | `/matrixbridge status｜reconnect｜reload` | `matrixbridge.admin` (op) | Status, reconnect, reload |
 | `/matrixbridge token generate` | same | Generate this server's token |
-| `/matrixbind <code>` (`/bind`) | `matrixbridge.bind` (everyone) | Link a Matrix account |
+| `/matrixbridge admin bind <Matrix ID> <player>` / `admin unbind <player>` | same | Bind / unbind on a player's behalf |
+| `/matrixbind <code>` (`/bind`) | `matrixbridge.bind` (everyone) | Link a Matrix account (repeat for more names) |
+| `/matrixunbind [confirm]` (`/unbind`) | `matrixbridge.unbind` (everyone) | Show / remove your binding |
+| `/matrixreg` | `matrixbridge.register` (everyone) | Request a Matrix account |
 
-Matrix (`#` = `!`): `#help`, `#bind`, `#list`, `#online`, `#ping`, `#game help`, `#reconnect status|clear|help`; admins: `#server …`, `#avatar …`, `#reconnect list|clear`, `#admin …`.
+Matrix (`#` = `!`): shell `#help`, `#module`, `#admin …`; MCserver `#bind`, `#list`, `#online`, `#ping`, `#game help`, `#reconnect status|clear|help`; admins: `#server …`, `#avatar …`, `#reconnect list|clear`; game `#game help`.
 
-Backend console: `stop` / `status` / `vpnlist` / `vpnlist scan` / `update check` / `update confirm` / `help`. Automatic restart after an update needs `start.bat` / `start.sh`; Docker users pull a new image. Admin CLI: `python -m app.admin -h`.
+Backend console: `stop` / `status` / `reload` (re-read config and reload modules in-process) / `module` / `migrate dataandconfig [confirm]` / `vpnlist` / `vpnlist scan` / `update check` / `update confirm` / `help`. Automatic restart after an update needs `start.bat` / `start.sh`; Docker users pull a new image. Admin CLI: `python -m app.admin -h`.
 
 ## Build
 
 ```bash
 ./gradlew clean test shadowJar
 cd backend && python -m unittest discover -s tests
+python tools/build_modules.py     # modules_src/<name>/ -> module/module_<name>.zip
 ```
 
 ## Documentation

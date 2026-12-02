@@ -13,13 +13,18 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY modules_src ./modules_src
+COPY tools ./tools
+COPY config_console.example.yml ./
 COPY tests ./tests
-RUN python -m unittest discover -s tests -v
+RUN python -m unittest discover -s tests -v \
+    && python tools/build_modules.py /app/module
 
 RUN groupadd --gid 10001 bridge \
     && useradd --uid 10001 --gid bridge --no-create-home bridge \
     && mkdir -p /data \
-    && chown bridge:bridge /data
+    && chown bridge:bridge /data \
+    && chown -R bridge:bridge /app/module
 
 USER bridge
 

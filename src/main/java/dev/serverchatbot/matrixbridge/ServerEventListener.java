@@ -2,21 +2,17 @@ package dev.serverchatbot.matrixbridge;
 
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.config.BridgeConfig;
-import dev.serverchatbot.matrixbridge.skin.SkinTextures;
-import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerAdvancementDoneEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 
-public final class ServerEventListener implements Listener {
+/**
+ * Turns server events into bridge messages. The platform (Paper or Spigot)
+ * listens to the actual Bukkit events and calls these methods with the
+ * message already converted to an Adventure component.
+ */
+public final class ServerEventListener {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private static final GsonComponentSerializer COMPONENT_JSON = GsonComponentSerializer.gson();
 
@@ -28,14 +24,11 @@ public final class ServerEventListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onPlayerJoin(PlayerJoinEvent event) {
-        plugin.notePlayerJoin(event.getPlayer());
+    public void join(Player player, Component joinMessage) {
+        plugin.notePlayerJoin(player);
         if (!plugin.bridgeConfig().events().playerJoin()) {
             return;
         }
-        Player player = event.getPlayer();
-        Component joinMessage = event.joinMessage();
         Runnable publish = () -> {
             if (!plugin.isEnabled()) {
                 return;
@@ -48,7 +41,7 @@ public final class ServerEventListener implements Listener {
         };
         // SkinsRestorer applies the skin shortly after join; wait a moment so
         // the join message already carries the right avatar.
-        if (SkinTextures.skinUrl(player) == null
+        if (plugin.platform().skinUrl(player) == null
                 && plugin.getServer().getPluginManager().isPluginEnabled("SkinsRestorer")) {
             plugin.getServer().getScheduler().runTaskLater(plugin, publish, SKIN_WAIT_TICKS);
         } else {
@@ -56,39 +49,35 @@ public final class ServerEventListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onPlayerQuit(PlayerQuitEvent event) {
-        plugin.notePlayerQuit(event.getPlayer());
+    public void quit(Player player, Component quitMessage) {
+        plugin.notePlayerQuit(player);
         if (!plugin.bridgeConfig().events().playerQuit()) {
             return;
         }
-        JsonObject payload = playerPayload(event.getPlayer());
-        addMessage(payload, event.quitMessage());
-        addLayout(payload, event.getPlayer(), "quit", event.quitMessage());
+        JsonObject payload = playerPayload(player);
+        addMessage(payload, quitMessage);
+        addLayout(payload, player, "quit", quitMessage);
         plugin.publish("player_quit", payload);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPlayerChat(AsyncChatEvent event) {
+    /** {@code async}: called from the async chat thread. */
+    public void chat(Player player, Component message, boolean async) {
         if (!plugin.bridgeConfig().events().playerChat()) {
             return;
         }
-        String plainMessage = PLAIN.serialize(event.message());
+        String plainMessage = PLAIN.serialize(message);
         // Commands have their own preprocess event and do not normally reach
-        // AsyncChatEvent. Keep this guard for plugins that synthesize chat events.
+        // the chat event. Keep this guard for plugins that synthesize chat.
         if (plainMessage.stripLeading().startsWith("/")) {
             return;
         }
-        Player player = event.getPlayer();
-        Component message = event.message();
         Runnable publish = () -> {
             if (!plugin.isEnabled()) {
                 return;
             }
             JsonObject payload = playerPayload(player);
-            String plain = PLAIN.serialize(message);
+            String trimmed = plainMessage.stripLeading();
             // Bot commands such as #game must reach the backend unchanged.
-            String trimmed = plain.stripLeading();
             MatrixBridgePlugin.OutboundText outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
                     ? plugin.plainOutbound(message)
                     : plugin.renderOutbound(player, placeholders().chatFormat(), message);
@@ -97,7 +86,7 @@ public final class ServerEventListener implements Listener {
             addExtraPlaceholders(payload, player);
             plugin.publish("player_chat", payload);
         };
-        if (event.isAsynchronous()) {
+        if (async) {
             // Player/world/display-name reads stay on the server thread. The
             // WebSocket send itself remains asynchronous inside WebSocketBridge.
             plugin.getServer().getScheduler().runTask(plugin, publish);
@@ -106,49 +95,41 @@ public final class ServerEventListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onPlayerDeath(PlayerDeathEvent event) {
+    public void death(Player player, Component deathMessage) {
         if (!plugin.bridgeConfig().events().playerDeath()) {
             return;
         }
-        Player player = event.getEntity();
         JsonObject payload = playerPayload(player);
-        addRenderedMessage(payload, player, event.deathMessage(), placeholders().deathFormat());
-        if (event.deathMessage() != null) {
-            addLayout(payload, player, "death", event.deathMessage());
+        addRenderedMessage(payload, player, deathMessage, placeholders().deathFormat());
+        if (deathMessage != null) {
+            addLayout(payload, player, "death", deathMessage);
         }
         addExtraPlaceholders(payload, player);
         plugin.publish("player_death", payload);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onAdvancement(PlayerAdvancementDoneEvent event) {
-        if (!plugin.bridgeConfig().events().advancement()) {
+    /** {@code announcement}: null for recipes / hidden / silent advancements. */
+    public void advancement(Player player, String key, Component announcement) {
+        if (!plugin.bridgeConfig().events().advancement() || announcement == null) {
             return;
         }
-        Component announcement = event.message();
-        // Null covers recipes, hidden advancements, and advancements configured
-        // not to announce in chat.
-        if (announcement == null) {
-            return;
-        }
-        JsonObject payload = playerPayload(event.getPlayer());
-        payload.addProperty("advancementKey", event.getAdvancement().getKey().asString());
-        addRenderedMessage(payload, event.getPlayer(), announcement, placeholders().advancementFormat());
-        addLayout(payload, event.getPlayer(), "advancement", announcement);
-        addExtraPlaceholders(payload, event.getPlayer());
+        JsonObject payload = playerPayload(player);
+        payload.addProperty("advancementKey", key);
+        addRenderedMessage(payload, player, announcement, placeholders().advancementFormat());
+        addLayout(payload, player, "advancement", announcement);
+        addExtraPlaceholders(payload, player);
         plugin.publish("player_advancement", payload);
     }
 
-    private static JsonObject playerPayload(Player player) {
+    private JsonObject playerPayload(Player player) {
         JsonObject payload = new JsonObject();
         payload.addProperty("playerUuid", player.getUniqueId().toString());
         payload.addProperty("playerName", player.getName());
-        payload.addProperty("playerDisplayName", PLAIN.serialize(player.displayName()));
+        payload.addProperty("playerDisplayName", PLAIN.serialize(plugin.platform().displayName(player)));
         payload.addProperty("world", player.getWorld().getName());
         // The skin shown on this server (SkinsRestorer or online-mode profile);
         // the backend falls back to a Mojang lookup by name without it.
-        String skin = SkinTextures.skinUrl(player);
+        String skin = plugin.platform().skinUrl(player);
         if (skin != null) {
             payload.addProperty("skinTexture", skin);
         }

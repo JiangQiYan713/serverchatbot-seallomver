@@ -1,0 +1,64 @@
+# MatrixChatBridge 后台外壳配置：DataAndConfig/config_console.yml
+# 首次启动时由 config_console.example.yml 复制生成。相对路径以本文件所在目录为基准。
+# 各功能模块（module/ 目录里的 zip）有自己的 DataAndConfig/config_<模块名>.yml。
+# 修改后在后台控制台输入 reload 即可生效（改监听端口也一样）。
+
+matrix:
+  # Matrix 服务器（homeserver）地址，必须是 https://
+  homeserver: "https://matrix.example.org"
+  # 机器人账号的完整 ID
+  user_id: "@chatbot:matrix.example.org"
+  # 机器人密码。二选一：直接填写，或填写 password_file 指向只含密码的文件。
+  # 首次登录成功后会保存会话，之后可以清空此项。
+  password: ""
+  password_file: ""
+  # 主房间：房间别名（# 开头，如 #mc:example.org）或内部房间 ID
+  # （! 开头的一串随机字符，Element：房间设置 → 高级）。
+  # 模块的命令（#list、#game…）和聊天转发都在这个房间。
+  room_id: "!replace-with-internal-room-id:matrix.example.org"
+  # 主房间对应的路由组：MC 插件 bridge.relay-group、后台登记的服务器组
+  # （add-server --group）都要与它一致，消息才会互通。
+  relay_group: "main"
+  # 使用 #admin、#module、#server 等管理命令需要的房间权限等级
+  admin_power_level: 50
+
+websocket:
+  # 监听地址：模块在这个端口上提供 WebSocket 路径（module_MCserver 使用 /minecraft）。
+  # 插件与后台在同一台机器时保持 127.0.0.1；需要让其他机器连接时改为 0.0.0.0，
+  # 并务必在前面加 TLS 反向代理（wss://）。没有任何模块注册路径时不会监听。
+  host: "127.0.0.1"
+  port: 8766
+
+network:
+  # Matrix 服务器有时连不上时，自动在“直连”和本机代理 / VPN 端口之间选择最快的线路。
+  # 每隔 interval_seconds 扫描本机端口，识别 HTTP / SOCKS5 代理（Clash、v2rayN 等），
+  # 分别测量到 Matrix 服务器的 HTTP 往返延迟，切换到延迟最低且可用的线路。
+  # 控制台输入 vpnlist 查看所有线路，vpnlist scan 立即重新检测。
+  route_selection:
+    enabled: true
+    interval_seconds: 120
+    # 单条线路测速超时（秒）
+    probe_timeout_seconds: 5
+    # 新线路至少快这么多毫秒才切换，避免来回抖动
+    switch_margin_ms: 50
+    # 是否把“直连”也作为候选
+    include_direct: true
+    # 扫描哪台机器上的代理端口（通常是本机）
+    scan_host: "127.0.0.1"
+    # 要扫描的端口；默认包含 Clash、v2rayN、v2rayA、sing-box 等常见端口
+    ports: [1080, 7890, 7891, 7897, 7898, 10808, 10809, 20170, 20171, 20172, 2080, 2081, 8889, 33210, 33211, 8080]
+    # 额外扫描的端口范围，如 "7000-7999"（总端口数上限 4096）
+    port_ranges: []
+    # 手动指定的代理（可以是局域网内其他机器），如 "socks5://192.168.1.5:7890"
+    extra_proxies: []
+    # 每次检测都在控制台输出一行结果
+    log_each_scan: true
+
+update_check:
+  # 定期检查 GitHub：后端有新版本、或已连接服务器的插件过旧时在控制台提示。
+  # 控制台 update check 查看，update confirm 自动更新后端并重启。
+  enabled: true
+  repository: "JiangQiYan713/serverchatbot-seallomver"
+  include_prereleases: true
+  interval_hours: 6
+

@@ -1,0 +1,8 @@
+# module_demo：示例模块，本身不提供任何功能（config_demo.yml 里 enabled: false）。
+# 复制本模块的结构即可开发自己的模块，开发说明见 config_demo.yml。
+name: demo
+version: 1.0.0-alpha.1
+api: 1
+package: module_demo
+description: 示例模块（默认不启用任何功能，供开发参考）
+config_example: config_demo.yml

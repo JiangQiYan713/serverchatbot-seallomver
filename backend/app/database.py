@@ -50,6 +50,14 @@ class Binding:
     player_uuid: str | None
 
 
+class BindingConflict(ValueError):
+    """The Minecraft name is already bound to another Matrix account."""
+
+    def __init__(self, existing: "Binding"):
+        super().__init__(f"{existing.player_id} 已绑定 {existing.matrix_id}")
+        self.existing = existing
+
+
 @dataclass(frozen=True, slots=True)
 class PlayerAvatar:
     player_id: str
@@ -209,8 +217,7 @@ class Database:
                     player_uuid TEXT,
                     bound_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    PRIMARY KEY (matrix_id, scope_id),
-                    UNIQUE (scope_id, player_id)
+                    PRIMARY KEY (scope_id, player_id)
                 );
                 INSERT INTO bindings(
                     matrix_id, server_id, scope_id, player_id, player_uuid,
@@ -233,11 +240,45 @@ class Database:
                     player_uuid TEXT,
                     bound_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    PRIMARY KEY (matrix_id, scope_id),
-                    UNIQUE (scope_id, player_id)
+                    PRIMARY KEY (scope_id, player_id)
                 )
                 """
             )
+        table_sql = self._connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bindings'"
+        ).fetchone()
+        if table_sql is not None and "PRIMARY KEY (matrix_id, scope_id)" in str(table_sql[0]):
+            # 1.0: one Matrix account may bind several Minecraft names; a
+            # Minecraft name still belongs to exactly one Matrix account.
+            self._connection.executescript(
+                """
+                DROP INDEX IF EXISTS bindings_scope_uuid_unique;
+                ALTER TABLE bindings RENAME TO bindings_v2;
+                CREATE TABLE bindings (
+                    matrix_id TEXT NOT NULL,
+                    server_id TEXT NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    player_id TEXT NOT NULL COLLATE NOCASE,
+                    player_uuid TEXT,
+                    bound_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (scope_id, player_id)
+                );
+                INSERT INTO bindings(
+                    matrix_id, server_id, scope_id, player_id, player_uuid,
+                    bound_at, updated_at
+                )
+                SELECT matrix_id, server_id, scope_id, player_id, player_uuid,
+                       bound_at, updated_at
+                FROM bindings_v2;
+                DROP TABLE bindings_v2;
+                """
+            )
+        self._connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS bindings_matrix ON bindings(matrix_id)
+            """
+        )
         self._connection.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS bindings_scope_uuid_unique
@@ -602,7 +643,7 @@ class Database:
                 """
                 SELECT matrix_id, server_id, scope_id, player_id, player_uuid
                 FROM bindings WHERE matrix_id = ?
-                ORDER BY CASE WHEN scope_id = '*' THEN 0 ELSE 1 END, server_id
+                ORDER BY CASE WHEN scope_id = '*' THEN 0 ELSE 1 END, bound_at, server_id
                 LIMIT 1
                 """,
                 (matrix_id,),
@@ -613,7 +654,7 @@ class Database:
                 SELECT matrix_id, server_id, scope_id, player_id, player_uuid
                 FROM bindings
                 WHERE matrix_id = ? AND scope_id IN (?, '*')
-                ORDER BY CASE WHEN scope_id = ? THEN 0 ELSE 1 END
+                ORDER BY CASE WHEN scope_id = ? THEN 0 ELSE 1 END, bound_at
                 LIMIT 1
                 """,
                 (matrix_id, server_id, server_id),
@@ -775,7 +816,13 @@ class Database:
         player_id: str,
         player_uuid: str | None,
         binding_mode: str,
-    ) -> None:
+        replace_existing: bool = False,
+    ) -> Binding | None:
+        """Binds a Minecraft name to a Matrix account. A Matrix account may
+        hold several names; a name belongs to one account. Raises
+        :class:`BindingConflict` when the name (or UUID) is bound to another
+        account, unless ``replace_existing`` (admin binding). Returns the
+        binding that was replaced, if any."""
         scope_id = "*" if binding_mode == "online_uuid" else server_id
         normalized_uuid = player_uuid or None
         if binding_mode == "online_uuid" and normalized_uuid is None:
@@ -783,14 +830,28 @@ class Database:
         now = datetime.now(timezone.utc).isoformat()
         try:
             self._connection.execute("BEGIN IMMEDIATE")
-            self._connection.execute(
+            rows = self._connection.execute(
                 """
-                DELETE FROM bindings
-                WHERE scope_id = ? AND matrix_id <> ?
+                SELECT matrix_id, server_id, scope_id, player_id, player_uuid
+                FROM bindings
+                WHERE scope_id = ?
                   AND (player_id = ? COLLATE NOCASE
                        OR (? IS NOT NULL AND player_uuid = ?))
                 """,
-                (scope_id, matrix_id, player_id, normalized_uuid, normalized_uuid),
+                (scope_id, player_id, normalized_uuid, normalized_uuid),
+            ).fetchall()
+            existing = [self._binding(row) for row in rows]
+            others = [item for item in existing if item is not None and item.matrix_id != matrix_id]
+            if others and not replace_existing:
+                raise BindingConflict(others[0])
+            self._connection.execute(
+                """
+                DELETE FROM bindings
+                WHERE scope_id = ?
+                  AND (player_id = ? COLLATE NOCASE
+                       OR (? IS NOT NULL AND player_uuid = ?))
+                """,
+                (scope_id, player_id, normalized_uuid, normalized_uuid),
             )
             self._connection.execute(
                 """
@@ -798,11 +859,6 @@ class Database:
                     matrix_id, server_id, scope_id, player_id, player_uuid,
                     bound_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(matrix_id, scope_id) DO UPDATE SET
-                    server_id = excluded.server_id,
-                    player_id = excluded.player_id,
-                    player_uuid = excluded.player_uuid,
-                    updated_at = excluded.updated_at
                 """,
                 (
                     matrix_id, server_id, scope_id, player_id, normalized_uuid,
@@ -813,6 +869,32 @@ class Database:
         except Exception:
             self._connection.rollback()
             raise
+        return others[0] if others else (existing[0] if existing else None)
+
+    def delete_binding(
+        self, scope_id: str, player_id: str, player_uuid: str | None = None
+    ) -> Binding | None:
+        """Removes the binding of one Minecraft name; returns it, or None."""
+        row = self._connection.execute(
+            """
+            SELECT matrix_id, server_id, scope_id, player_id, player_uuid
+            FROM bindings
+            WHERE scope_id = ?
+              AND (player_id = ? COLLATE NOCASE
+                   OR (? IS NOT NULL AND player_uuid = ?))
+            LIMIT 1
+            """,
+            (scope_id, player_id, player_uuid, player_uuid),
+        ).fetchone()
+        binding = self._binding(row)
+        if binding is None:
+            return None
+        self._connection.execute(
+            "DELETE FROM bindings WHERE scope_id = ? AND player_id = ? COLLATE NOCASE",
+            (binding.scope_id, binding.player_id),
+        )
+        self._connection.commit()
+        return binding
 
     def get_setting(self, key: str) -> str | None:
         row = self._connection.execute(

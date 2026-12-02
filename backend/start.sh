@@ -19,18 +19,16 @@ install_requirements() {
   fi
 }
 install_requirements
-if [[ ! -f config.yml ]]; then
-  cp config.example.yml config.yml
-  chmod 600 config.yml
-  echo "[INFO] Created config.yml; fill it in and start again."
-  exit 1
-fi
+mkdir -p module
+# The first run creates DataAndConfig/config_console.yml and exits; fill it
+# in and start again. An old config.yml keeps working until
+# "migrate dataandconfig confirm" is typed in the console.
 export MATRIX_BRIDGE_LAUNCHER=start.sh
 # Exit code 75 means "update installed, restart me". The loop is parsed as a
 # whole before it runs, so replacing start.sh inside it is safe.
 while true; do
   set +e
-  .venv/bin/python -m app --config "$PWD/config.yml" "$@"
+  .venv/bin/python -m app "$@"
   code=$?
   set -e
   [[ $code -eq 75 ]] || exit "$code"

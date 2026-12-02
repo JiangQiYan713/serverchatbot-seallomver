@@ -4,10 +4,16 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "0.5.0"
+version = "1.0.0-alpha.1"
 
 repositories {
     mavenCentral()
+    maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") {
+        name = "spigotmc"
+    }
+    maven("https://oss.sonatype.org/content/repositories/snapshots/") {
+        name = "sonatype"
+    }
     maven("https://repo.papermc.io/repository/maven-public/") {
         name = "papermc"
     }
@@ -16,12 +22,29 @@ repositories {
     }
 }
 
+// Common code is compiled against the Spigot API, so it cannot touch a
+// Paper-only method by accident. Paper-specific code lives in src/paper and
+// is loaded only when the server is Paper (or a fork: Purpur, Leaf, …).
+val adventureVersion = "4.17.0"
+val paper: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+}
+
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
+    compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
     compileOnly("me.clip:placeholderapi:2.11.6")
     implementation("com.google.code.gson:gson:2.13.2")
+    // Spigot has no Adventure; Paper ships its own, which wins because the
+    // plugin class loader asks the server first.
+    implementation("net.kyori:adventure-api:$adventureVersion")
+    implementation("net.kyori:adventure-text-minimessage:$adventureVersion")
+    implementation("net.kyori:adventure-text-serializer-gson:$adventureVersion")
+    implementation("net.kyori:adventure-text-serializer-legacy:$adventureVersion")
+    implementation("net.kyori:adventure-text-serializer-plain:$adventureVersion")
 
-    testImplementation("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
+    "paperCompileOnly"("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
+
+    testImplementation("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -32,7 +55,7 @@ java {
 }
 
 tasks {
-    compileJava {
+    withType<JavaCompile> {
         options.encoding = "UTF-8"
         options.release.set(21)
     }
@@ -50,11 +73,15 @@ tasks {
 
     jar {
         archiveClassifier.set("plain")
+        from(paper.output)
     }
 
     shadowJar {
         archiveClassifier.set("")
+        from(paper.output)
         relocate("com.google.gson", "dev.serverchatbot.matrixbridge.internal.gson")
+        exclude("org/jetbrains/annotations/**", "org/intellij/lang/annotations/**")
+        mergeServiceFiles()
     }
 
     assemble {

@@ -130,3 +130,22 @@ X-Minecraft-Server-Id: <bridge.server-id>
 | `matrix_message` | `formattedBody` | 过滤后的 HTML 子集：`b i u del code br span[data-mx-color, data-mx-spoiler]` |
 | `player_*` | `message.layout`（对象，0.5.0） | 按 `message-format` 渲染的整行：`plain`（Markdown 备用文本）和可选的 `html`；U+E000 表示 `{avatar}`、U+E001 表示 `{server}`，由后端填入。`message.plain` 仍是玩家原话 |
 | `player_*` | `skinTexture`（字符串，beta.2） | 玩家档案中的皮肤地址（`textures.minecraft.net`，来自 SkinsRestorer 或正版档案），用于头像 |
+
+## 1.0.0 新增消息
+
+WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封格式不变。旧后端收到下列新消息会记录“未知消息类型”并忽略；插件在 10 秒内没有收到回复时提示后端版本过旧。
+
+| 方向 | 类型 | 载荷 | 说明 |
+|---|---|---|---|
+| 插件 → 后端 | `unbind_request` | `playerId`、`playerUuid` | 玩家 `/matrixunbind confirm` 解除自己的绑定 |
+| 插件 → 后端 | `admin_unbind_request` | `playerId`、可选 `playerUuid`、`actor` | `/matrixbridge admin unbind` |
+| 插件 → 后端 | `admin_bind_request` | `matrixId`、`playerId`、可选 `playerUuid`、`actor` | `/matrixbridge admin bind`，会替换该游戏账号原有绑定 |
+| 插件 → 后端 | `binding_query` | `players`（字符串数组，最多 64 个） | 查询绑定，供 `%matrixbridge_bind_id%` 和 `/matrixreg` 使用 |
+| 后端 → 插件 | `unbind_result` / `admin_bind_result` | `requestId`（= 请求信封 `id`）、`playerId`、`success`、`message`，`admin_bind_result` 另有 `matrixId` | 回复给发起者 |
+| 后端 → 插件 | `binding_info` | `bindings`：`[{playerId, matrixId}]`（未绑定为空字符串）；回复查询时带 `requestId` | 查询结果；绑定变化时后端也会主动推送给相关服务器 |
+
+其他变化：
+
+- 绑定规则：一个 Matrix 账号可以绑定多个游戏账号，一个游戏账号（同一作用域内）只能绑定一个 Matrix 账号。`bind_confirm` 遇到已被其他 Matrix 账号绑定的游戏账号时返回 `success: false`。
+- `hello` 新增可选字段 `platform`：`Paper` 或 `Spigot`。
+- 插件看门狗：插件在空闲 `ping-interval-seconds` 后发送 WebSocket ping 帧，超过 `idle-timeout-seconds` 未收到任何帧（文本、ping、pong）即断开重连。

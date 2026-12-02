@@ -166,3 +166,18 @@ All fields are optional and ignored by older peers.
 | `matrix_message` | `formattedBody` | Sanitised HTML subset: `b i u del code br span[data-mx-color, data-mx-spoiler]` |
 | `player_*` | `message.layout` (object, 0.5.0) | Whole line for Matrix from `message-format`: `plain` (Markdown fallback) and optional `html`; U+E000 marks `{avatar}`, U+E001 marks `{server}`, filled in by the backend. `message.plain` stays the player's own text |
 | `player_*` | `skinTexture` (string, beta.2) | `textures.minecraft.net` skin URL from the player's profile (SkinsRestorer or online mode); used for avatars |
+
+## 1.0.0 additions
+
+The `/minecraft` WebSocket path is now served by the backend module `module_MCserver`; the envelope is unchanged. Older backends log the new types as unknown and ignore them; the plugin reports an outdated backend when no reply arrives within 10 s.
+
+| Direction | Type | Payload | Purpose |
+|---|---|---|---|
+| plugin → backend | `unbind_request` | `playerId`, `playerUuid` | `/matrixunbind confirm` |
+| plugin → backend | `admin_unbind_request` | `playerId`, optional `playerUuid`, `actor` | `/matrixbridge admin unbind` |
+| plugin → backend | `admin_bind_request` | `matrixId`, `playerId`, optional `playerUuid`, `actor` | `/matrixbridge admin bind`; replaces an existing binding of that name |
+| plugin → backend | `binding_query` | `players` (array, at most 64) | Lookup for `%matrixbridge_bind_id%` and `/matrixreg` |
+| backend → plugin | `unbind_result` / `admin_bind_result` | `requestId` (= request envelope `id`), `playerId`, `success`, `message`; `admin_bind_result` also `matrixId` | Reply to the requester |
+| backend → plugin | `binding_info` | `bindings`: `[{playerId, matrixId}]` (empty string = unbound); `requestId` when answering a query | Also pushed whenever a binding changes |
+
+Also: one Matrix account may bind several Minecraft names, a name belongs to one Matrix account (`bind_confirm` fails for a name bound to someone else); `hello` gains optional `platform` (`Paper` / `Spigot`); the plugin sends WebSocket pings when idle and reconnects after `idle-timeout-seconds` without any frame.

@@ -14,8 +14,8 @@ import aiohttp
 from nio import AsyncClient, UploadResponse
 from PIL import Image, ImageDraw
 
-from .database import Database, PlayerAvatar
-from .network import RouteSessions, read_limited
+from app.database import Database, PlayerAvatar
+from app.network import RouteSessions, read_limited
 
 
 LOGGER = logging.getLogger("matrix_bridge.avatars")

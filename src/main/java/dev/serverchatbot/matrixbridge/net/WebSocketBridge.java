@@ -47,6 +47,14 @@ public final class WebSocketBridge implements AutoCloseable {
 
     private volatile boolean stopping;
     private volatile long reconnectDelaySeconds;
+    // Watchdog: a router reboot drops the TCP connection silently, so neither
+    // side gets a close frame. The backend pings every 20 s; when nothing at
+    // all arrives for idle-timeout seconds the connection is treated as dead.
+    private volatile long lastReceivedNanos = System.nanoTime();
+    private volatile long lastPingNanos;
+    private volatile int consecutiveFailures;
+    private volatile boolean slowMode;
+    private final Consumer<Boolean> slowModeListener;
     private CompletableFuture<Void> sendChain = CompletableFuture.completedFuture(null);
 
     public WebSocketBridge(
@@ -55,7 +63,8 @@ public final class WebSocketBridge implements AutoCloseable {
             ProtocolCodec codec,
             Consumer<MatrixInboundMessage> inboundConsumer,
             Consumer<RelayInboundMessage> relayConsumer,
-            Consumer<BridgeMessage> controlConsumer
+            Consumer<BridgeMessage> controlConsumer,
+            Consumer<Boolean> slowModeListener
     ) {
         this.plugin = plugin;
         this.config = config;
@@ -63,6 +72,7 @@ public final class WebSocketBridge implements AutoCloseable {
         this.inboundConsumer = inboundConsumer;
         this.relayConsumer = relayConsumer;
         this.controlConsumer = controlConsumer;
+        this.slowModeListener = slowModeListener;
         this.reconnectDelaySeconds = config.reconnectInitial().toSeconds();
         this.executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "matrix-chat-bridge-io");
@@ -78,7 +88,47 @@ public final class WebSocketBridge implements AutoCloseable {
     public void start() {
         if (!stopping) {
             executor.execute(this::connect);
+            BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+            if (watchdog.enabled()) {
+                executor.scheduleWithFixedDelay(this::watchdogTick, 5, 5, TimeUnit.SECONDS);
+            }
         }
+    }
+
+    private void watchdogTick() {
+        WebSocket current = socket.get();
+        if (stopping || current == null) {
+            return;
+        }
+        BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+        long now = System.nanoTime();
+        long idleSeconds = TimeUnit.NANOSECONDS.toSeconds(now - lastReceivedNanos);
+        if (idleSeconds >= watchdog.idleTimeout().toSeconds()) {
+            plugin.getLogger().info("已 " + idleSeconds + " 秒未收到机器人后台的任何数据（可能是网络中断），正在静默重连。");
+            // Start over with the fast retries; this was not a failed attempt.
+            reconnectDelaySeconds = config.reconnectInitial().toSeconds();
+            disconnected(current, null);
+            return;
+        }
+        // Our own ping makes the backend answer even if its pings are off.
+        if (TimeUnit.NANOSECONDS.toSeconds(now - lastReceivedNanos) >= watchdog.pingInterval().toSeconds()
+                && TimeUnit.NANOSECONDS.toSeconds(now - lastPingNanos) >= watchdog.pingInterval().toSeconds()) {
+            lastPingNanos = now;
+            current.sendPing(ByteBuffer.allocate(0));
+        }
+    }
+
+    private void markReceived() {
+        lastReceivedNanos = System.nanoTime();
+    }
+
+    /** True after several failed reconnects, while retrying slowly. */
+    public boolean isInSlowRetry() {
+        return slowMode;
+    }
+
+    public int consecutiveFailures() {
+        return consecutiveFailures;
     }
 
     public void publish(String type, JsonObject payload) {
@@ -103,17 +153,17 @@ public final class WebSocketBridge implements AutoCloseable {
      * not acknowledge. It is intentionally not added to the reliable event
      * queue, otherwise query and binding responses would remain pending forever.
      */
-    public boolean sendControl(String type, JsonObject payload) {
+    public String sendControl(String type, JsonObject payload) {
         if (stopping) {
-            return false;
+            return null;
         }
         WebSocket current = socket.get();
         if (current == null) {
-            return false;
+            return null;
         }
-        String json = codec.encode(codec.create(type, config.serverId(), payload));
-        transmit(current, json);
-        return true;
+        BridgeMessage message = codec.create(type, config.serverId(), payload);
+        transmit(current, codec.encode(message));
+        return message.id();
     }
 
     public boolean isConnected() {
@@ -136,6 +186,7 @@ public final class WebSocketBridge implements AutoCloseable {
             current.abort();
         }
         reconnectScheduled.set(false);
+        consecutiveFailures = 0;
         executor.execute(this::connect);
     }
 
@@ -153,7 +204,9 @@ public final class WebSocketBridge implements AutoCloseable {
                 .whenComplete((ignored, error) -> {
                     connecting.set(false);
                     if (error != null && !stopping) {
-                        plugin.getLogger().warning("无法连接机器人后台: " + rootMessage(error));
+                        consecutiveFailures++;
+                        plugin.getLogger().warning("无法连接机器人后台（连续第 " + consecutiveFailures
+                                + " 次）: " + rootMessage(error));
                         scheduleReconnect();
                     }
                 });
@@ -170,12 +223,21 @@ public final class WebSocketBridge implements AutoCloseable {
         }
         reconnectScheduled.set(false);
         reconnectDelaySeconds = config.reconnectInitial().toSeconds();
-        plugin.getLogger().info("已连接机器人后台 " + config.url());
+        markReceived();
+        consecutiveFailures = 0;
+        if (slowMode) {
+            slowMode = false;
+            slowModeListener.accept(false);
+            plugin.getLogger().info("已恢复与机器人后台的连接 " + config.url());
+        } else {
+            plugin.getLogger().info("已连接机器人后台 " + config.url());
+        }
 
         JsonObject hello = new JsonObject();
-        hello.addProperty("pluginVersion", plugin.getPluginMeta().getVersion());
-        hello.addProperty("minecraftVersion", plugin.getServer().getMinecraftVersion());
+        hello.addProperty("pluginVersion", plugin.getDescription().getVersion());
+        hello.addProperty("minecraftVersion", plugin.platform().minecraftVersion());
         hello.addProperty("serverSoftware", plugin.getServer().getName());
+        hello.addProperty("platform", plugin.platform().name());
         hello.addProperty("serverName", config.serverName());
         hello.addProperty("relayGroup", config.relayGroup());
         hello.addProperty("gamePort", config.gamePort());
@@ -243,7 +305,8 @@ public final class WebSocketBridge implements AutoCloseable {
                 case "matrix_message" -> receiveMatrixMessage(message);
                 case "relay_message" -> receiveRelayMessage(message);
                 case "query_list_request" -> controlConsumer.accept(message);
-                case "bind_result" -> controlConsumer.accept(message);
+                case "bind_result", "unbind_result", "admin_bind_result", "binding_info" ->
+                        controlConsumer.accept(message);
                 default -> plugin.getLogger().warning("忽略未知后台消息类型: " + message.type());
             }
         } catch (ProtocolException exception) {
@@ -333,10 +396,13 @@ public final class WebSocketBridge implements AutoCloseable {
         transmitIfConnected(codec.encode(codec.create("ack", config.serverId(), payload)));
     }
 
+    /** {@code reason} null: a silent reconnect started by the watchdog. */
     private void disconnected(WebSocket webSocket, String reason) {
         if (socket.compareAndSet(webSocket, null) && !stopping) {
             webSocket.abort();
-            plugin.getLogger().warning("与机器人后台断开: " + reason);
+            if (reason != null) {
+                plugin.getLogger().warning("与机器人后台断开: " + reason);
+            }
             scheduleReconnect();
         }
     }
@@ -350,6 +416,16 @@ public final class WebSocketBridge implements AutoCloseable {
                 Math.max(delay * 2, config.reconnectInitial().toSeconds()),
                 config.reconnectMax().toSeconds()
         );
+        BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+        if (watchdog.enabled() && consecutiveFailures >= watchdog.fastRetryAttempts()) {
+            delay = watchdog.slowRetry().toSeconds();
+            if (!slowMode) {
+                slowMode = true;
+                slowModeListener.accept(true);
+            }
+            plugin.getLogger().warning("已连续 " + consecutiveFailures + " 次无法连接机器人后台，"
+                    + watchdog.slowRetry().toMinutes() + " 分钟后再试；可用 /matrixbridge reconnect 立即重试。");
+        }
         executor.schedule(() -> {
             reconnectScheduled.set(false);
             connect();
@@ -388,7 +464,7 @@ public final class WebSocketBridge implements AutoCloseable {
                 if (serverStopping) {
                     JsonObject payload = new JsonObject();
                     payload.addProperty("reason", "server_stopping");
-                    payload.addProperty("minecraftVersion", plugin.getServer().getMinecraftVersion());
+                    payload.addProperty("minecraftVersion", plugin.platform().minecraftVersion());
                     payload.addProperty("uptimeSeconds", plugin.uptimeSeconds());
                     payload.addProperty("onlineCount", plugin.getServer().getOnlinePlayers().size());
                     String json = codec.encode(codec.create(
@@ -414,6 +490,20 @@ public final class WebSocketBridge implements AutoCloseable {
         private final StringBuilder textBuffer = new StringBuilder();
 
         @Override
+        public CompletionStage<?> onPong(WebSocket webSocket, ByteBuffer message) {
+            markReceived();
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+            markReceived();
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
         public void onOpen(WebSocket webSocket) {
             connected(webSocket);
             webSocket.request(1);
@@ -421,6 +511,7 @@ public final class WebSocketBridge implements AutoCloseable {
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            markReceived();
             if (textBuffer.length() + data.length() > MAX_PROTOCOL_MESSAGE_LENGTH) {
                 disconnected(webSocket, "收到的消息超过 64 KiB 限制");
                 return CompletableFuture.completedFuture(null);
@@ -437,12 +528,17 @@ public final class WebSocketBridge implements AutoCloseable {
 
         @Override
         public CompletionStage<?> onPing(WebSocket webSocket, ByteBuffer message) {
+            markReceived();
             webSocket.request(1);
             return webSocket.sendPong(message);
         }
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            if (statusCode == 4001 || statusCode == 4003) {
+                // Rejected token / server id: retrying fast will not help.
+                consecutiveFailures++;
+            }
             disconnected(webSocket, "关闭码 " + statusCode + (reason.isBlank() ? "" : " (" + reason + ")"));
             return CompletableFuture.completedFuture(null);
         }

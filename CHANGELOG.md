@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.0.0-alpha.1 - 2026-12-02
+
+Pre-release. The backend becomes a shell plus modules; the plugin runs on
+Spigot as well as Paper and its forks.
+
+Plugin
+- Watchdog: no data from the backend for `bridge.watchdog.idle-timeout-seconds`
+  (60) means a silently dropped connection (router reboot); the plugin
+  reconnects quietly. After `fast-retry-attempts` (3) failures in a row it
+  retries every `slow-retry-minutes` (10), logs each attempt and tells online
+  ops, and each op who joins later, once per outage. The plugin also sends
+  WebSocket pings while idle. `/matrixbridge reconnect` retries at once.
+- `/matrixbridge help` (everyone) lists every command; `/matrixbridge admin
+  bind <Matrix ID> <player>` and `admin unbind <player>`.
+- One Matrix account may bind several Minecraft names; a name belongs to one
+  Matrix account. `/matrixunbind [confirm]` shows / removes your binding.
+- Built-in PlaceholderAPI expansion: `%matrixbridge_bind_id%` and
+  `%matrixbridge_bind_id_<player>%` (cached, filled in from the backend).
+- `/matrixreg`: request a Matrix account if not bound, if
+  `registration.condition` (PAPI expression with `and/or/not`, brackets and
+  comparisons) holds and once per `cooldown-days` (7); requests are kept in
+  `registrations.yml`. Issuing invites is not connected yet: the player is
+  told to contact the owner. Disabled by default.
+- Config auto-upgrade: an older `config.yml` (by `config-version`) is backed
+  up to `config-backups/` and merged into the new template with every value
+  kept.
+- Spigot support: common code is compiled against spigot-api; Paper-only code
+  is in `src/paper` and loaded only on Paper / Purpur / Leaf. Adventure is
+  bundled for Spigot (Paper keeps using its own). Tested on Paper 1.21.1;
+  Spigot is compile-checked but not yet tested on a running server.
+  BungeeCord is planned for the next alpha.
+
+Backend
+- Shell + modules. The shell keeps the Matrix login, main room, admins
+  (`#help`, `#admin`, `#module`), the listen port, route selection,
+  self-update and the console. Modules are zips (or folders) in `module/`:
+  `module_MCserver` (everything Minecraft from 0.x), `module_game` (`#game`,
+  with `config_game.yml`) and `module_demo` (does nothing; its
+  `config_demo.yml` documents the module API). Modules are refused as a whole
+  when their Matrix commands, console commands, WebSocket paths or shared
+  services clash with the shell or another module.
+- New console commands: `reload` (re-read config and reload modules without
+  restarting the process), `module`, `migrate dataandconfig [confirm]`.
+- `migrate dataandconfig confirm` splits `config.yml` + `data/` into
+  `DataAndConfig/config_console.yml`, `config_MCserver.yml`,
+  `data_console/bridge.db` and `data_MCserver/mcid_bind.db` + `avatar/`, keeps
+  the originals in `.update/migrate-<time>/`, and restarts. The 0.x layout
+  keeps working until then.
+- New protocol messages for unbinding, admin binding and binding queries
+  (see docs/protocol.md). Bindings table migrates to one row per Minecraft
+  name.
+- First run creates `DataAndConfig/config_console.yml` (replaces
+  `config.example.yml`). Self-update also updates installed module zips and
+  never touches `DataAndConfig/`.
+
 ## 0.5.0 - 2026-12-01
 
 First stable 0.5 release.

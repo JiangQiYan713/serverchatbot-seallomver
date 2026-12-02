@@ -2,23 +2,31 @@ import argparse
 import asyncio
 import logging
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 from . import __version__
-from .config import Settings, default_config_path
+from .config import Settings, load_yaml
+from .core import BotCore
+from .layout import CONSOLE_EXAMPLE, Layout
 from .selfupdate import LAUNCHER_ENV, RESTART_EXIT_CODE, SelfUpdater, UpdateError
-from .service import MatrixBridgeService
 
 LOGGER = logging.getLogger("matrix_bridge.console")
 STOP_COMMANDS = {"stop", "end", "exit", "quit"}
 RESTART_SIGNAL = "\x00restart"
-HELP = (
-    "可用命令：stop（停止）、status（状态与插件版本）、"
-    "vpnlist（查看线路/代理端口）、vpnlist scan（立即重新检测）、"
-    "update check（检查更新）、update confirm（下载更新并重启）、help（帮助）"
-)
+SHELL_HELP = [
+    "stop  停止机器人",
+    "status  状态（后台、模块、已连接服务器与插件版本）",
+    "reload  重新读取配置并重新加载全部模块（不重启进程、不重装依赖）",
+    "module  查看已加载模块和未能加载的原因",
+    "vpnlist / vpnlist scan  查看线路 / 立即重新检测",
+    "update check / update confirm  检查更新 / 下载更新并重启",
+    "migrate dataandconfig [confirm]  把旧版 config.yml + data/ 拆分到 DataAndConfig/",
+    "help  查看本帮助",
+]
 
 
 def _console_reader(loop: asyncio.AbstractEventLoop, queue: "asyncio.Queue[str]") -> None:
@@ -34,20 +42,37 @@ def _console_reader(loop: asyncio.AbstractEventLoop, queue: "asyncio.Queue[str]"
         pass  # no usable stdin (service manager, Docker without -i)
 
 
-def _print_status(service: MatrixBridgeService) -> None:
-    connected = sorted(service.servers)
-    LOGGER.info(
-        "版本 %s；已连接服务器 %d 台：%s",
-        __version__,
-        len(connected),
-        ", ".join(connected) if connected else "无",
-    )
-    for line in service.server_version_lines():
-        LOGGER.info("%s", line)
+def load_settings(layout: Layout) -> tuple[Settings, dict[str, Any]]:
+    """Shell settings and the raw console config they came from."""
+    if layout.split:
+        raw = load_yaml(layout.console_config)
+        return Settings.from_mapping(raw, layout.console_config.parent), raw
+    if layout.legacy_config.is_file():
+        raw = load_yaml(layout.legacy_config)
+        return Settings.from_mapping(raw, layout.legacy_config.resolve().parent), raw
+    return Settings.load(layout.legacy_config), {}
 
 
-def _vpnlist(service: MatrixBridgeService, rescan: bool) -> None:
-    monitor = service.route_monitor
+def create_first_config(layout: Layout) -> bool:
+    """Fresh install: writes DataAndConfig/config_console.yml. True if written."""
+    if layout.split or layout.legacy_config.is_file() or os.getenv("MATRIX_URL"):
+        return False
+    example = layout.root / CONSOLE_EXAMPLE
+    if not example.is_file():
+        return False
+    target = layout.data_and_config / "config_console.yml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(example, target)
+    try:
+        target.chmod(0o600)
+    except OSError:
+        pass
+    LOGGER.info("已创建 %s：请填写 Matrix 服务器、机器人账号、密码和主房间后再次启动。", target)
+    return True
+
+
+def _vpnlist(core: BotCore, rescan: bool) -> None:
+    monitor = core.route_monitor
     if monitor is None:
         LOGGER.info("线路自动选择未启用（network.route_selection.enabled: false）")
         return
@@ -62,21 +87,13 @@ def _vpnlist(service: MatrixBridgeService, rescan: bool) -> None:
             for line in monitor.describe():
                 LOGGER.info("%s", line)
 
-        task = asyncio.create_task(scan_and_print())
-        service.background_tasks.add(task)
-        task.add_done_callback(service.background_tasks.discard)
+        core.spawn(scan_and_print())
         return
     for line in monitor.describe():
         LOGGER.info("%s", line)
 
 
-def _spawn(service: MatrixBridgeService, coroutine) -> None:
-    task = asyncio.create_task(coroutine)
-    service.background_tasks.add(task)
-    task.add_done_callback(service.background_tasks.discard)
-
-
-async def _update_check(service: MatrixBridgeService, updater: SelfUpdater) -> None:
+async def _update_check(core: BotCore, updater: SelfUpdater) -> None:
     LOGGER.info("正在检查 GitHub 上的最新版本……")
     try:
         _, lines = await updater.check()
@@ -85,11 +102,8 @@ async def _update_check(service: MatrixBridgeService, updater: SelfUpdater) -> N
         return
     for line in lines:
         LOGGER.info("%s", line)
-    version_lines = service.server_version_lines()
-    if version_lines:
-        LOGGER.info("已连接服务器的插件版本（插件需手动替换 jar）：")
-        for line in version_lines:
-            LOGGER.info("%s", line)
+    for line in core.status_lines()[2:]:
+        LOGGER.info("%s", line)
 
 
 async def _update_confirm(updater: SelfUpdater, commands: "asyncio.Queue[str]") -> None:
@@ -124,18 +138,19 @@ async def _update_confirm(updater: SelfUpdater, commands: "asyncio.Queue[str]") 
     commands.put_nowait(RESTART_SIGNAL)
 
 
-async def _run(settings: Settings) -> int:
-    service = MatrixBridgeService(settings)
-    loop = asyncio.get_running_loop()
-    commands: asyncio.Queue[str] = asyncio.Queue()
-    if sys.stdin is not None:
-        threading.Thread(
-            target=_console_reader, args=(loop, commands), name="console", daemon=True
-        ).start()
+async def _stop_core(task: "asyncio.Task[None]") -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
 
-    service_task = asyncio.create_task(service.run(), name="bridge-service")
-    updater = SelfUpdater(service.update_checker, service.http_routes, __version__)
-    LOGGER.info("输入 stop 停止机器人，status 查看状态，vpnlist 查看线路，help 查看全部命令。")
+
+async def _session(
+    layout: Layout, settings: Settings, raw: dict[str, Any],
+    commands: "asyncio.Queue[str]",
+) -> tuple[str, Any]:
+    """Runs one BotCore until stop / restart / reload / migrate."""
+    core = BotCore(settings, layout, console_raw=raw)
+    service_task = asyncio.create_task(core.run(), name="bridge-core")
+    updater = SelfUpdater(core.update_checker, core.http_routes, __version__)
     while not service_task.done():
         command_task = asyncio.create_task(commands.get())
         done, _ = await asyncio.wait(
@@ -148,37 +163,112 @@ async def _run(settings: Settings) -> int:
         if not command:
             continue
         if command == RESTART_SIGNAL:
-            service_task.cancel()
-            await asyncio.gather(service_task, return_exceptions=True)
+            await _stop_core(service_task)
             LOGGER.info("机器人已停止，启动脚本将以新版本重新启动。")
-            return RESTART_EXIT_CODE
+            return "restart", None
         if command in STOP_COMMANDS:
             LOGGER.info("收到 stop 命令，正在关闭……")
-            service_task.cancel()
-            await asyncio.gather(service_task, return_exceptions=True)
+            await _stop_core(service_task)
             LOGGER.info("机器人已停止。")
-            return 0
+            return "stop", None
+        if command == "reload":
+            try:
+                new_layout = Layout.detect(layout.root, None if layout.split else layout.legacy_config)
+                new_settings, new_raw = load_settings(new_layout)
+            except (FileNotFoundError, ValueError) as error:
+                LOGGER.error("配置有误，未重载（继续使用当前配置）：%s", error)
+                continue
+            LOGGER.info("正在重载配置和模块……")
+            await _stop_core(service_task)
+            return "reload", (new_layout, new_settings, new_raw)
+        if command.startswith("migrate"):
+            args = command.split()[1:]
+            if args[:1] != ["dataandconfig"]:
+                LOGGER.info("用法：migrate dataandconfig [confirm]")
+                continue
+            from .migrate import describe_plan
+
+            if args[1:] != ["confirm"]:
+                for line in describe_plan(layout):
+                    LOGGER.info("%s", line)
+                continue
+            if layout.split:
+                LOGGER.info("已经是 DataAndConfig 布局，无需迁移。")
+                continue
+            LOGGER.info("正在停止机器人以迁移配置和数据……")
+            await _stop_core(service_task)
+            return "migrate", None
         if command == "status":
-            _print_status(service)
+            for line in core.status_lines():
+                LOGGER.info("%s", line)
+        elif command == "module":
+            for line in core.module_summary_lines():
+                LOGGER.info("%s", line)
         elif command in {"vpnlist", "vpnlist scan"}:
-            _vpnlist(service, rescan=command.endswith("scan"))
+            _vpnlist(core, rescan=command.endswith("scan"))
         elif command in {"update", "update check"}:
-            _spawn(service, _update_check(service, updater))
+            core.spawn(_update_check(core, updater))
         elif command == "update confirm":
-            _spawn(service, _update_confirm(updater, commands))
+            core.spawn(_update_confirm(updater, commands))
         elif command == "help":
-            LOGGER.info("%s", HELP)
-        else:
+            LOGGER.info("可用命令：")
+            for line in SHELL_HELP:
+                LOGGER.info("  %s", line)
+            module_lines = core.console_help()
+            if module_lines:
+                LOGGER.info("模块命令：")
+                for line in module_lines:
+                    LOGGER.info("%s", line)
+        elif not await core.run_console_command(command):
             LOGGER.info("未知命令 %r；输入 help 查看可用命令。", command)
     service_task.result()  # re-raise a crash so the exit code is non-zero
-    return 0
+    return "stop", None
+
+
+async def _run(layout: Layout, settings: Settings, raw: dict[str, Any]) -> int:
+    loop = asyncio.get_running_loop()
+    commands: asyncio.Queue[str] = asyncio.Queue()
+    if sys.stdin is not None:
+        threading.Thread(
+            target=_console_reader, args=(loop, commands), name="console", daemon=True
+        ).start()
+    LOGGER.info("输入 stop 停止机器人，status 查看状态，reload 重载，help 查看全部命令。")
+    LOGGER.info("%s", layout.describe())
+    while True:
+        outcome, data = await _session(layout, settings, raw, commands)
+        if outcome == "stop":
+            return 0
+        if outcome == "restart":
+            return RESTART_EXIT_CODE
+        if outcome == "reload":
+            layout, settings, raw = data
+            LOGGER.info("%s", layout.describe())
+            continue
+        if outcome == "migrate":
+            from .migrate import MigrationError, migrate
+
+            try:
+                result = await asyncio.to_thread(migrate, layout)
+            except MigrationError as error:
+                LOGGER.error("迁移失败，已恢复原状并以旧布局继续运行：%s", error)
+                continue
+            for line in result:
+                LOGGER.info("%s", line)
+            try:
+                layout = Layout.detect(layout.root)
+                settings, raw = load_settings(layout)
+            except (FileNotFoundError, ValueError) as error:
+                LOGGER.error("迁移后的配置无法读取：%s；请检查 DataAndConfig/ 后重启。", error)
+                return 2
+            LOGGER.info("迁移完成，正在以新布局重新启动……")
+            continue
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app", description="MatrixChatBridge 机器人后台")
     parser.add_argument(
         "--config", type=Path, default=None,
-        help=f"配置文件路径（默认 {default_config_path()}）",
+        help="旧版单文件配置路径（默认：DataAndConfig/config_console.yml，其次 config.yml）",
     )
     args = parser.parse_args()
     logging.basicConfig(
@@ -186,14 +276,17 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+    layout = Layout.detect(explicit_config=args.config)
+    if create_first_config(layout):
+        sys.exit(1)
     try:
-        settings = Settings.load(args.config)
+        settings, raw = load_settings(layout)
     except (FileNotFoundError, ValueError) as error:
         logging.getLogger("matrix_bridge").error("配置错误: %s", error)
         sys.exit(2)
     LOGGER.info("MatrixChatBridge 后台 %s 启动", __version__)
     try:
-        code = asyncio.run(_run(settings))
+        code = asyncio.run(_run(layout, settings, raw))
     except KeyboardInterrupt:
         LOGGER.info("已中断。")
         return

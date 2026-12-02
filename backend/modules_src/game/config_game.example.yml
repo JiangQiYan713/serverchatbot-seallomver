@@ -1,0 +1,24 @@
+# module_game 配置（DataAndConfig/config_game.yml）
+# 修改后在后台控制台输入 reload 生效。
+
+# 游戏结果在游戏内显示的发送者名称
+assistant_name: "游戏助手"
+# 同一个人两次操作的最小间隔（秒），0 表示不限制
+cooldown_seconds: 3
+# 游戏内也能输入 #game（需要同时安装 module_MCserver）
+ingame: true
+
+roll:
+  enabled: true
+  # 骰子面数
+  sides: 6
+
+coin:
+  enabled: true
+
+guess:
+  enabled: true
+  # 猜数字范围 1–max
+  max: 100
+  # 一局的有效时间（分钟）
+  round_minutes: 15

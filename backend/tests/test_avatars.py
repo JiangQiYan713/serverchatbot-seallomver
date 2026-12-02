@@ -7,7 +7,8 @@ from pathlib import Path
 from nio import UploadResponse
 from PIL import Image
 
-from app.avatars import (
+import tests.support  # noqa: F401
+from module_mcserver.avatars import (
     AvatarManager,
     BEIJING,
     default_steve_head_png,

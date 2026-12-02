@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app.database import Database
+from app.database import BindingConflict, Database
 
 
 class DatabaseTest(unittest.TestCase):
@@ -40,14 +40,66 @@ class DatabaseTest(unittest.TestCase):
             database.save_binding(
                 "@alice:example.org", "vanilla", "Steve", "uuid-steve", "online_uuid"
             )
-            database.save_binding(
-                "@bob:example.org", "survival", "Steve", "uuid-steve", "online_uuid"
+            # One Minecraft account belongs to one Matrix account…
+            with self.assertRaises(BindingConflict) as conflict:
+                database.save_binding(
+                    "@bob:example.org", "survival", "Steve", "uuid-steve", "online_uuid"
+                )
+            self.assertEqual("@alice:example.org", conflict.exception.existing.matrix_id)
+            # …unless an admin moves it.
+            previous = database.save_binding(
+                "@bob:example.org", "survival", "Steve", "uuid-steve", "online_uuid",
+                replace_existing=True,
             )
+            self.assertEqual("@alice:example.org", previous.matrix_id)
             self.assertIsNone(database.get_binding_by_matrix("@alice:example.org"))
             self.assertEqual(
                 "@bob:example.org",
                 database.get_binding_by_player("STEVE", "vanilla").matrix_id,
             )
+            database.close()
+
+    def test_one_matrix_account_binds_several_players_and_unbinds_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Database(Path(directory) / "bridge.db")
+            database.save_binding("@alice:example.org", "vanilla", "Steve", None, "scoped")
+            database.save_binding("@alice:example.org", "vanilla", "Alex", None, "scoped")
+            # Re-binding the same pair is not a conflict.
+            database.save_binding("@alice:example.org", "vanilla", "steve", None, "scoped")
+            names = sorted(b.player_id for b in database.get_bindings_by_matrix("@alice:example.org"))
+            self.assertEqual(["Alex", "steve"], names)
+            removed = database.delete_binding("vanilla", "ALEX")
+            self.assertEqual("Alex", removed.player_id)
+            self.assertIsNone(database.delete_binding("vanilla", "Alex"))
+            self.assertEqual(1, len(database.get_bindings_by_matrix("@alice:example.org")))
+            database.close()
+
+    def test_one_binding_per_matrix_table_is_upgraded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bridge.db"
+            connection = sqlite3.connect(path)
+            connection.executescript(
+                """
+                CREATE TABLE bindings (
+                    matrix_id TEXT NOT NULL,
+                    server_id TEXT NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    player_id TEXT NOT NULL COLLATE NOCASE,
+                    player_uuid TEXT,
+                    bound_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (matrix_id, scope_id),
+                    UNIQUE (scope_id, player_id)
+                );
+                INSERT INTO bindings VALUES(
+                    '@alice:example.org', 'vanilla', 'vanilla', 'Steve', NULL, 'now', 'now'
+                );
+                """
+            )
+            connection.close()
+            database = Database(path)
+            database.save_binding("@alice:example.org", "vanilla", "Alex", None, "scoped")
+            self.assertEqual(2, len(database.get_bindings_by_matrix("@alice:example.org")))
             database.close()
 
     def test_legacy_bindings_are_migrated_as_global(self) -> None:

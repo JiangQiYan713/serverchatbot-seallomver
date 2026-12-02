@@ -12,13 +12,27 @@ from pathlib import Path
 from .database import Database
 
 
-def database_path() -> Path:
-    """Same database the bot uses: config.yml first, legacy env otherwise."""
-    from .config import Settings, default_config_path
+def database_paths() -> tuple[Path, Path]:
+    """(console database, Minecraft database) — the files the bot uses.
 
-    if default_config_path().is_file():
-        return Settings.load().database_path
-    return Path(os.getenv("DATABASE_PATH", "/data/bridge.db"))
+    DataAndConfig layout: data_console/bridge.db holds admins,
+    data_MCserver/mcid_bind.db holds servers and bindings. The 0.x layout
+    keeps both in one file.
+    """
+    from .config import Settings
+    from .layout import Layout
+
+    layout = Layout.detect()
+    if layout.split:
+        return (
+            layout.console_data / "bridge.db",
+            layout.module_data("MCserver") / "mcid_bind.db",
+        )
+    if layout.legacy_config.is_file():
+        path = Settings.load(layout.legacy_config).database_path
+    else:
+        path = Path(os.getenv("DATABASE_PATH", "/data/bridge.db"))
+    return path, path
 
 
 SERVER_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -73,7 +87,9 @@ def main() -> None:
     subparsers.add_parser("list-admins", help="list authorized Matrix admins")
 
     args = parser.parse_args()
-    database = Database(database_path())
+    console_path, minecraft_path = database_paths()
+    admin_commands = {"add-admin", "remove-admin", "list-admins"}
+    database = Database(console_path if args.command in admin_commands else minecraft_path)
     try:
         if args.command == "add-server":
             if not SERVER_ID_PATTERN.fullmatch(args.id):

@@ -11,7 +11,7 @@ from app.config import Settings
 from app.formatting import matrix_event_html, plugin_html, sanitize_html
 from app.mentions import game_chat_content
 from app.schedule import QuietWindows
-from app.service import MatrixBridgeService
+from tests.support import build_service
 from nio import RoomSendResponse
 
 
@@ -138,7 +138,7 @@ class ServiceAlpha2Test(unittest.IsolatedAsyncioTestCase):
             update_check_enabled=False,
             rooms={"server_status": "!ok-status:example.org"},
         )
-        self.service = MatrixBridgeService(settings)
+        self.service = build_service(settings, Path(self.directory.name))
         self.client = FakeJoinClient()
         self.service.matrix_client = self.client
         self.service.database.save_server("vanilla", "原版服", "hash", "main")

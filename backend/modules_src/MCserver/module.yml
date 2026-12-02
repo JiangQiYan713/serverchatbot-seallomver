@@ -1,0 +1,9 @@
+# module_MCserver：Minecraft 服务器桥接（1.0 之前内置在后台里的全部 MC 功能）
+name: MCserver
+version: 1.0.0-alpha.1
+api: 1
+package: module_mcserver
+description: Minecraft 服务器 ⇄ Matrix（插件连接、绑定、#list/#online/#ping、头像、跨服转发）
+config_example: config_MCserver.example.yml
+# 旧版（未迁移）布局下，本模块直接读取根目录的 config.yml
+legacy_config: shell

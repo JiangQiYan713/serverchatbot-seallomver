@@ -2,25 +2,39 @@ name: MatrixChatBridge
 version: '${version}'
 main: dev.serverchatbot.matrixbridge.MatrixBridgePlugin
 api-version: '1.21'
-description: Bridges Leaf/Paper server events and Matrix room messages.
+description: Bridges Paper / Spigot / Purpur / Leaf server events and Matrix room messages.
 authors: [serverchatbot]
-softdepend: [PlaceholderAPI]
+softdepend: [PlaceholderAPI, SkinsRestorer]
 
 commands:
   matrixbridge:
-    description: Shows or manages the Matrix bridge connection.
-    usage: /matrixbridge <status|reconnect|reload|token generate>
-    permission: matrixbridge.admin
+    description: MatrixChatBridge help, status and administration.
+    usage: /matrixbridge <help|status|reconnect|reload|token generate|admin>
   matrixbind:
     description: Binds your Minecraft player name to a Matrix account using a verification code.
     aliases: [bind]
     usage: /matrixbind <code>
     permission: matrixbridge.bind
+  matrixunbind:
+    description: Shows or removes the Matrix account bound to your Minecraft player name.
+    aliases: [unbind]
+    usage: /matrixunbind [confirm]
+    permission: matrixbridge.unbind
+  matrixreg:
+    description: Requests a Matrix account invite.
+    usage: /matrixreg
+    permission: matrixbridge.register
 
 permissions:
   matrixbridge.admin:
-    description: Allows management of MatrixChatBridge.
+    description: Allows management of MatrixChatBridge (status, reload, token, admin bind).
     default: op
   matrixbridge.bind:
     description: Allows a player to submit a Matrix binding code.
+    default: true
+  matrixbridge.unbind:
+    description: Allows a player to remove their own Matrix binding.
+    default: true
+  matrixbridge.register:
+    description: Allows a player to request a Matrix account invite.
     default: true

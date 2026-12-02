@@ -1,14 +1,15 @@
 import unittest
 from unittest.mock import patch
 
-from app.games import GameManager
-from app.online_board import BoardPlayer, BoardServer, format_duration, render_online_board, _ranked_players
+import tests.support  # noqa: F401
+from module_game.games import GameManager
+from module_mcserver.online_board import BoardPlayer, BoardServer, format_duration, render_online_board, _ranked_players
 
 
 class GamesTest(unittest.TestCase):
     def test_guess_round_is_shared_by_actors_in_one_group(self):
         games = GameManager()
-        with patch("app.games.secrets.randbelow", return_value=41):
+        with patch("module_game.games.secrets.randbelow", return_value=41):
             opening, announced = games.play("main", "matrix:one", "Alice", "#game guess start")
         self.assertTrue(announced)
         self.assertIn("Alice", opening)
@@ -19,7 +20,7 @@ class GamesTest(unittest.TestCase):
 
     def test_games_are_group_scoped_and_throttled(self):
         games = GameManager()
-        with patch("app.games.secrets.randbelow", return_value=0):
+        with patch("module_game.games.secrets.randbelow", return_value=0):
             games.play("main", "one", "Alice", "#game guess start")
         result, broadcast = games.play("other", "two", "Steve", "#game guess 1")
         self.assertFalse(broadcast)

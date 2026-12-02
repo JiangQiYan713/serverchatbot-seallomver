@@ -1,9 +1,31 @@
-# Matrix server-chat backend 0.5.0-beta.1
+# MatrixChatBridge 机器人后端 1.0.0-alpha.1
 
-> 0.5.0 起推荐使用 `config.yml` + `start.bat`（Windows）/ `start.sh`（Linux）直接运行，
-> 步骤见[项目 README](../README.md#第-2-步部署机器人后端)。本文以下内容为 Docker 部署方式：
-> 没有 `config.yml` 时后端读取 `.env` 环境变量，与 0.4.x 相同。
-> Docker 方式中 `SERVER_HEALTH_GRACE_SECONDS` 默认值已改为 60。
+> 直接运行（推荐）：`start.bat`（Windows）/ `start.sh`（Linux），步骤见[项目 README](../README.md#第-2-步部署机器人后端)。
+> 1.0 起后端是“外壳 + 模块”：`app/` 是外壳，`module/` 里的 zip 是功能模块（源码在 `modules_src/`，
+> 用 `python tools/build_modules.py` 打包）。配置与数据在 `DataAndConfig/`；旧版 `config.yml` + `data/`
+> 仍可使用，控制台 `migrate dataandconfig confirm` 可一键拆分。
+>
+> 本文以下内容为 **Docker 部署方式**：没有配置文件时后端读取 `.env` 环境变量，与 0.4.x 相同，
+> 镜像构建时会把 `modules_src/` 打包成模块放入 `/app/module/`。Docker 中不支持 `update confirm` 自动更新，请重建镜像。
+
+## 目录结构（直接运行）
+
+```text
+backend/
+├─ start.bat / start.sh          启动脚本（首次运行创建 .venv 和 DataAndConfig/config_console.yml）
+├─ app/                          外壳（Matrix 登录、主房间、管理员、监听端口、线路检测、更新、模块加载）
+├─ module/                       功能模块 zip：module_MCserver.zip、module_game.zip、module_demo.zip
+├─ DataAndConfig/
+│  ├─ config_console.yml         外壳配置
+│  ├─ config_MCserver.yml        Minecraft 模块配置（首次加载时从模块内的示例生成）
+│  ├─ config_game.yml / config_demo.yml
+│  ├─ data_console/bridge.db     Matrix 会话、管理员
+│  └─ data_MCserver/             mcid_bind.db（服务器登记、绑定、头像记录、重连保护）、avatar/
+└─ .update/                      自动更新与迁移的备份
+```
+
+管理工具 `python -m app.admin` 自动选择正确的数据库：`add-server` 等写入 `data_MCserver/mcid_bind.db`，
+`add-admin` 等写入 `data_console/bridge.db`。
 
 Python/SQLite/Docker 后端，实现 MatrixChatBridge 协议 v2。
 

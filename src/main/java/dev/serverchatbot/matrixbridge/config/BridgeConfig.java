@@ -36,7 +36,10 @@ public record BridgeConfig(
         PlaceholderSettings placeholders,
         FormattingSettings formatting,
         Map<String, String> rooms,
-        LayoutSettings layout
+        LayoutSettings layout,
+        WatchdogSettings watchdog,
+        BindingSettings binding,
+        RegistrationSettings registration
 ) {
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     // Internal room ID (!opaque:server) or alias (#name:server); the bot resolves aliases.
@@ -101,8 +104,74 @@ public record BridgeConfig(
                 placeholderSettings(config),
                 formattingSettings(config),
                 rooms(config),
-                layoutSettings(config)
+                layoutSettings(config),
+                new WatchdogSettings(
+                        config.getBoolean("bridge.watchdog.enabled", true),
+                        Duration.ofSeconds(atLeast(config.getInt("bridge.watchdog.idle-timeout-seconds", 60), 15,
+                                "bridge.watchdog.idle-timeout-seconds")),
+                        Duration.ofSeconds(atLeast(config.getInt("bridge.watchdog.ping-interval-seconds", 20), 5,
+                                "bridge.watchdog.ping-interval-seconds")),
+                        positive(config.getInt("bridge.watchdog.fast-retry-attempts", 3),
+                                "bridge.watchdog.fast-retry-attempts"),
+                        Duration.ofMinutes(positive(config.getInt("bridge.watchdog.slow-retry-minutes", 10),
+                                "bridge.watchdog.slow-retry-minutes")),
+                        config.getBoolean("bridge.watchdog.notify-ops", true)
+                ),
+                new BindingSettings(
+                        config.getString("binding.placeholder-unbound", "未绑定"),
+                        config.getString("binding.placeholder-loading", "")
+                ),
+                registrationSettings(config)
         );
+    }
+
+    private static RegistrationSettings registrationSettings(FileConfiguration config) {
+        String condition = config.getString("registration.condition", "");
+        try {
+            dev.serverchatbot.matrixbridge.register.Condition.parse(condition == null ? "" : condition);
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException("registration.condition 有误: " + error.getMessage());
+        }
+        return new RegistrationSettings(
+                config.getBoolean("registration.enabled", false),
+                condition == null ? "" : condition.trim(),
+                positive(config.getInt("registration.cooldown-days", 7), "registration.cooldown-days"),
+                config.getString("registration.deny-message", "你暂时不满足申请条件。"),
+                config.getString("registration.pending-message",
+                        "已记录你的申请。自动发放邀请码的功能尚未开放，请联系服务器 owner 获取 Matrix 邀请码。")
+        );
+    }
+
+    private static int atLeast(int value, int minimum, String path) {
+        if (value < minimum) {
+            throw new IllegalArgumentException(path + " must be at least " + minimum);
+        }
+        return value;
+    }
+
+    /** Silent reconnect after idle-timeout; slow retries after repeated failures. */
+    public record WatchdogSettings(
+            boolean enabled,
+            Duration idleTimeout,
+            Duration pingInterval,
+            int fastRetryAttempts,
+            Duration slowRetry,
+            boolean notifyOps
+    ) {
+    }
+
+    /** Text for %matrixbridge_bind_id…% when unbound / not yet known. */
+    public record BindingSettings(String unboundText, String loadingText) {
+    }
+
+    /** /matrixreg: who may ask for a Matrix invite, and how often. */
+    public record RegistrationSettings(
+            boolean enabled,
+            String condition,
+            int cooldownDays,
+            String denyMessage,
+            String pendingMessage
+    ) {
     }
 
     /** Event kinds with a message-format template. */
