@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **1.2.0-alpha.1**（预发布）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **1.2.0-alpha.1**（预发布）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -136,7 +136,7 @@
 
    看到“已加载模块 MCserver …”和“监听 127.0.0.1:8766，WebSocket 路径：/minecraft”即成功。
    同时会生成 `DataAndConfig/config_MCserver.yml`（房间分流、绑定、断线告警、头像等）。
-   也可以从[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)手动下载 `module_*.zip` 放进 `module/` 再输入 `reload`。
+   也可以从[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)手动下载 `module_*.zip` 放进 `module/` 再输入 `reload`。
 5. 程序会保持在前台运行。在控制台输入 `stop` 正常关闭，`status` 查看状态，`help` 查看全部命令。
 
 **MCSManager**：新建实例时启动命令填 `start.bat`，工作目录填后端解压目录，关闭命令填 `stop`。
@@ -236,7 +236,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ## 后端模块
 
-后端启动时扫描 `module/` 目录，加载其中的模块 zip（或带 `module.yml` 的文件夹）。外壳安装包**不带任何模块**；每个模块在 GitHub 上单独发布（标签 `module-<模块名>-v<版本>`），没有变化的模块不会重复发布。所有模块的发布都在[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)，每个发布写明了**通过测试的最早外壳版本**。
+后端启动时扫描 `module/` 目录，加载其中的模块 zip（或带 `module.yml` 的文件夹）。外壳安装包**不带任何模块**；每个模块在 GitHub 上单独发布（标签 `module-<模块名>-v<版本>`），没有变化的模块不会重复发布。所有模块的发布都在[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)，每个发布写明了**通过测试的最早外壳版本**。
 
 | 模块 | 作用 | 配置 |
 |---|---|---|
@@ -597,6 +597,8 @@ cd backend && python -m unittest discover -s tests   # 后端测试（模块直�
 python tools/build_modules.py           # 把 modules_src/<名字>/ 打包成 module/module_<名字>.zip（时间戳固定，内容不变则 zip 不变）
 python tools/module_release_plan.py     # 与 GitHub 上各模块最新发布的 SHA-256 对比，列出需要发布的模块
 ```
+
+发布约定：外壳与插件用标签 `v<版本>`；模块用标签 `module-<模块名>-v<版本>`，附件 `module_<模块名>.zip`，发布说明里写一行 `通过测试的最早外壳版本：<版本>`（`module check` 读取它），并包含单词 `bridgemodule`（模块发布页 `releases?q=bridgemodule` 靠它筛选）。外壳发布说明里链接模块发布页时把这个词写成 `bridge%6Dodule`，避免外壳发布自己也被搜出来。
 
 插件的通用代码按 Spigot API 编译，Paper 专用代码在 `src/paper/` 中，运行时检测到 Paper（及其分支）才加载。
 

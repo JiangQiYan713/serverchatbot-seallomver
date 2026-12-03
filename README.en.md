@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version: shell and plugin **1.2.0-alpha.1** (pre-release); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+> Current version: shell and plugin **1.2.0-alpha.1** (pre-release); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
 >
 > Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`. Since 1.2 the shell zip **contains no modules**: install and update them with the console commands `module install` / `module update`.
 
@@ -89,7 +89,7 @@ Old plugins work with the new backend and vice versa; unbinding, admin binding a
 | `game` | `#game` (also in game when MCserver is installed) | `config_game.yml` |
 | `demo` | Example module that does nothing by default; `config_demo.yml` is the developer guide | `config_demo.yml` |
 
-Every module is released on its own (tag `module-<Name>-v<version>`, asset `module_<Name>.zip`; unchanged modules are not released again). All of them are on the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true) page, each stating the **earliest shell version it was tested with**. Console: `module check` (updates and installable modules), `module update <name>|all`, `module install <name>`; both reload the modules when done. Downloads are verified against GitHub's SHA-256; replaced zips go to `module/.backup/`; a module needing a newer shell (`min_shell`) is refused. The shell checks for module updates daily (`module_updates.auto_check` / `interval` in `config_console.yml`) and only reports them. **`update confirm` (shell update) never touches `module/`.**
+Every module is released on its own (tag `module-<Name>-v<version>`, asset `module_<Name>.zip`; unchanged modules are not released again). All of them are on the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true) page, each stating the **earliest shell version it was tested with**. Console: `module check` (updates and installable modules), `module update <name>|all`, `module install <name>`; both reload the modules when done. Downloads are verified against GitHub's SHA-256; replaced zips go to `module/.backup/`; a module needing a newer shell (`min_shell`) is refused. The shell checks for module updates daily (`module_updates.auto_check` / `interval` in `config_console.yml`) and only reports them. **`update confirm` (shell update) never touches `module/`.**
 
 Configs (shell and modules) carry a `config_version`; when a newer version ships a higher one, the backend backs the file up to `DataAndConfig/config-backups/` and copies the missing keys, with their comments, from the example into the matching place of your file. Your values and comments stay.
 

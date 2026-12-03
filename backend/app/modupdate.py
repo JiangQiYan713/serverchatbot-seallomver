@@ -8,6 +8,12 @@ with, as a line ``通过测试的最早外壳版本：<version>`` (the module.ym
 the zip repeats it as ``min_shell``); an update that needs a newer shell is
 refused until the shell itself is updated.
 
+Every module release body also contains the word ``bridgemodule``
+(``RELEASE_MARKER``): GitHub's release search is full-text, so
+``releases?q=bridgemodule`` lists exactly the module releases. Shell release
+notes link to that page with the word URL-encoded (``bridge%6Dodule``) so
+they do not match it themselves.
+
 Installing writes ``module/module_<Name>.zip``; the zip it replaces is moved
 to ``module/.backup/``. Folders in ``module/`` (a developer's unpacked copy)
 are never overwritten.
@@ -40,6 +46,7 @@ MIN_SHELL_LINE = re.compile(
 )
 MAX_MODULE_DOWNLOAD = 64 * 1024 * 1024
 CATALOG_TTL_SECONDS = 600
+RELEASE_MARKER = "bridgemodule"
 BACKUP_DIR = ".backup"
 
 
@@ -161,7 +168,7 @@ class ModuleUpdater:
 
     @property
     def releases_url(self) -> str:
-        return f"https://github.com/{self.repository}/releases?q=module-&expanded=true"
+        return f"https://github.com/{self.repository}/releases?q={RELEASE_MARKER}&expanded=true"
 
     async def catalog(self, force: bool = False) -> dict[str, ModuleRelease]:
         """Newest release of every module, keyed by casefolded name."""
