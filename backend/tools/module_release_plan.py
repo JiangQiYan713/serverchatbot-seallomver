@@ -2,7 +2,8 @@
 
     python tools/module_release_plan.py [owner/repo]
 
-Builds every module into a temporary folder and compares each zip's SHA-256
+Builds every module from ``git archive HEAD`` (so line endings follow
+.gitattributes exactly as in a release export) and compares each zip's SHA-256
 with the ``module_<Name>.zip`` asset of the newest ``module-<Name>-v*``
 release (GitHub stores a sha256 digest for every asset). Prints one line per
 module: unchanged (skip), new release needed, or changed without a version
@@ -45,8 +46,19 @@ def main() -> int:
             latest[name] = (version, str(asset.get("digest") or ""))
     problems = 0
     with tempfile.TemporaryDirectory() as directory:
-        for path in build(Path(directory)):
-            meta = manifest(SOURCE / path.stem.removeprefix("module_"))
+        export = Path(directory) / "export"
+        export.mkdir()
+        archive = subprocess.run(
+            ["git", "archive", "HEAD", "backend/modules_src"],
+            cwd=SOURCE.parent.parent, check=True, capture_output=True,
+        ).stdout
+        import io
+        import tarfile
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(export, filter="data")
+        source = export / "backend" / "modules_src"
+        for path in build(Path(directory) / "zips", source=source):
+            meta = manifest(source / path.stem.removeprefix("module_"))
             name, version = str(meta["name"]), str(meta["version"])
             digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
             previous = latest.get(name)

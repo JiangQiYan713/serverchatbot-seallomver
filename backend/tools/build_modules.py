@@ -26,11 +26,11 @@ def manifest(folder: Path) -> dict:
     return yaml.safe_load((folder / "module.yml").read_text(encoding="utf-8")) or {}
 
 
-def build(output: Path, names: list[str] | None = None) -> list[Path]:
+def build(output: Path, names: list[str] | None = None, source: Path = SOURCE) -> list[Path]:
     output.mkdir(parents=True, exist_ok=True)
     wanted = {name.casefold() for name in names or []}
     built = []
-    for folder in sorted(SOURCE.iterdir()):
+    for folder in sorted(source.iterdir()):
         if not (folder / "module.yml").is_file():
             continue
         if wanted and folder.name.casefold() not in wanted:
