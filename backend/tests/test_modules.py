@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -384,6 +385,50 @@ class MigrationTest(unittest.TestCase):
         self.assertTrue((dac / "config_game.yml").is_file())  # created from the example
         mc.database.close()
         core.database.close()
+
+    @unittest.skipUnless(Path("/proc/self/fd").is_dir(), "needs /proc")
+    def test_migration_leaves_no_database_handle_open(self) -> None:
+        # Windows cannot move an open file (WinError 32), so every sqlite
+        # handle on data/bridge.db must be closed before data/ is moved.
+        import os
+        import app.migrate as migrate_module
+
+        seen: list[list[str]] = []
+        real_rename = migrate_module._rename
+
+        def rename(source: Path, destination: Path) -> None:
+            fds = Path("/proc/self/fd")
+            seen.append([
+                os.readlink(fds / fd) for fd in os.listdir(fds)
+                if (fds / fd).exists() and "bridge.db" in os.readlink(fds / fd)
+            ])
+            real_rename(source, destination)
+
+        with mock.patch.object(migrate_module, "_rename", rename):
+            migrate(Layout.detect(self.root))
+        self.assertTrue(seen)
+        self.assertEqual([[]] * len(seen), seen)
+
+    def test_locked_data_rolls_back_without_touching_files(self) -> None:
+        import app.migrate as migrate_module
+        from app.migrate import MigrationError
+
+        before = sorted(p.relative_to(self.root / "data") for p in (self.root / "data").rglob("*"))
+        real_rename = Path.rename
+
+        def rename(path: Path, target: Path) -> Path:
+            if path.name == "data":
+                raise PermissionError(32, "另一个程序正在使用此文件")
+            return real_rename(path, target)
+
+        with mock.patch.object(Path, "rename", rename), mock.patch.object(migrate_module.time, "sleep"):
+            with self.assertRaises(MigrationError):
+                migrate(Layout.detect(self.root))
+        after = sorted(p.relative_to(self.root / "data") for p in (self.root / "data").rglob("*"))
+        self.assertEqual(before, after)
+        self.assertTrue((self.root / "config.yml").is_file())
+        self.assertFalse((self.root / "DataAndConfig").exists())
+        self.assertFalse((self.root / "DataAndConfig.migrating").exists())
 
     def test_failed_migration_leaves_old_layout(self) -> None:
         (self.root / "DataAndConfig").mkdir()

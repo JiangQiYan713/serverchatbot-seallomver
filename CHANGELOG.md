@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Backend
+- Fix `migrate dataandconfig confirm` failing on Windows with
+  `WinError 32 ... data\bridge.db`: the database copy left a handle on the
+  old `bridge.db` open, and Windows cannot move an open file. All handles are
+  now closed before the move; files are moved with a plain rename (retried
+  briefly) so a locked file can no longer leave `data/` half deleted.
+
 ## 1.0.0-alpha.1 - 2026-12-02
 
 Pre-release. The backend becomes a shell plus modules; the plugin runs on

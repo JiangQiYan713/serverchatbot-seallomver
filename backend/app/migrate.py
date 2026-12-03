@@ -8,8 +8,11 @@ failure leaves the old layout exactly as it was.
 """
 from __future__ import annotations
 
+import gc
 import shutil
 import sqlite3
+import time
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -124,13 +127,26 @@ def _dump(path: Path, data: dict[str, Any], example: str, stamp: str) -> None:
 
 def _copy_database(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source) as origin, sqlite3.connect(target) as copy:
+    # "with sqlite3.connect(...)" only commits; it does not close. An open
+    # handle on the source keeps Windows from moving data/ afterwards.
+    with closing(sqlite3.connect(source)) as origin, closing(sqlite3.connect(target)) as copy:
         origin.backup(copy)
-    copy = sqlite3.connect(target)
-    try:
         copy.execute("PRAGMA journal_mode=DELETE")
-    finally:
-        copy.close()
+
+
+def _rename(source: Path, destination: Path) -> None:
+    """A plain rename, never shutil.move's copy-then-delete fallback, so a
+    locked file leaves the original untouched. Windows may hold a file for a
+    moment (antivirus, indexer), so retry briefly."""
+    for attempt in range(10):
+        try:
+            source.rename(destination)
+            return
+        except PermissionError:
+            if attempt == 9:
+                raise
+            gc.collect()
+            time.sleep(0.5)
 
 
 def _prune(path: Path, tables: tuple[str, ...], statements: tuple[str, ...]) -> None:
@@ -241,6 +257,7 @@ def migrate(layout: Layout) -> list[str]:
         shutil.rmtree(staging, ignore_errors=True)
         raise MigrationError(f"{type(error).__name__}: {error}") from error
 
+    gc.collect()  # drop any unreferenced sqlite handles before moving files
     moved: list[tuple[Path, Path]] = []
     try:
         backup.mkdir(parents=True, exist_ok=True)
@@ -250,15 +267,15 @@ def migrate(layout: Layout) -> list[str]:
         to_move.extend(path for path in sorted(root.glob("config_*.yml")) if path.name != CONSOLE_CONFIG)
         for path in to_move:
             destination = backup / path.name
-            shutil.move(str(path), str(destination))
+            _rename(path, destination)
             moved.append((path, destination))
         if target.exists():
             target.rmdir()
-        staging.rename(target)
+        _rename(staging, target)
     except Exception as error:
         for original, destination in reversed(moved):
             try:
-                shutil.move(str(destination), str(original))
+                _rename(destination, original)
             except Exception:
                 pass
         shutil.rmtree(staging, ignore_errors=True)

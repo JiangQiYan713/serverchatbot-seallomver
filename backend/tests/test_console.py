@@ -67,6 +67,10 @@ class ConsoleLoopTest(unittest.IsolatedAsyncioTestCase):
                                 "migrate dataandconfig confirm"):
                     queue.put_nowait(command)
                     await asyncio.sleep(0.1)
+                for _ in range(100):  # migration runs in a thread
+                    if len(FakeCore.instances) == 3:
+                        break
+                    await asyncio.sleep(0.05)
                 self.assertTrue((root / "DataAndConfig" / "config_console.yml").is_file())
                 self.assertTrue(FakeCore.instances[-1].layout.split)
                 # reload and migrate each started a fresh core
