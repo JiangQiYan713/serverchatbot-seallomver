@@ -24,7 +24,7 @@ LEGACY_DATA = "data"
 
 def backend_root() -> Path:
     # backend/app/layout.py -> backend/
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]  # app/<package>/<file>.py -> backend/
 
 
 @dataclass(frozen=True, slots=True)

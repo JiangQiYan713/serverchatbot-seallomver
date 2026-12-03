@@ -396,7 +396,7 @@ def default_config_path() -> Path:
     if explicit:
         return Path(explicit)
     # backend/app/config.py -> backend/config.yml
-    return Path(__file__).resolve().parent.parent / "config.yml"
+    return Path(__file__).resolve().parents[2] / "config.yml"  # backend/config.yml
 
 
 def _resolve(base: Path, value: str) -> Path:

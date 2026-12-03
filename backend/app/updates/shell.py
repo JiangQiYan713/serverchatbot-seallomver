@@ -47,7 +47,7 @@ class UpdateError(Exception):
 
 
 def backend_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]  # app/<package>/<file>.py -> backend/
 
 
 def plugin_jar_url(release: ReleaseInfo) -> str:

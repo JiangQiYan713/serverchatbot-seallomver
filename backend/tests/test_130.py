@@ -355,3 +355,22 @@ class CompressedAssetTest(FeatureBase):
                                     headers={"Accept-Encoding": "identity"}, auto_decompress=False) as response:
             self.assertEqual((None, b"console.log(1)"), (response.headers.get("Content-Encoding"), await response.read()))
         self.assertEqual(404, (await self.call("GET", "/assets/../website.db"))[0])
+
+
+class BackendRootTest(unittest.TestCase):
+    """Files moved into packages must still find backend/ (the install folder)."""
+
+    def test_default_paths_point_at_the_backend_folder(self) -> None:
+        from app.config.settings import default_config_path
+        from app.core.layout import backend_root as layout_root
+        from app.updates.shell import backend_root as update_root
+
+        backend = Path(__file__).resolve().parent.parent
+        self.assertTrue((backend / "requirements.txt").is_file())
+        self.assertEqual(backend, layout_root())
+        self.assertEqual(backend, update_root())
+        self.assertEqual(backend / "config.yml", default_config_path())
+        import os
+        os.environ.pop("MATRIX_BRIDGE_CONFIG", None)
+        from app.core.layout import Layout
+        self.assertEqual(backend, Layout.detect().root)
