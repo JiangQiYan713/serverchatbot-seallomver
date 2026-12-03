@@ -1,4 +1,10 @@
-"""Checks GitHub Releases for newer plugin/backend versions."""
+"""Checks GitHub Releases for newer plugin/backend versions.
+
+One repository holds two kinds of releases:
+
+* the backend shell (and the MC plugin): tags ``v<version>``;
+* each module on its own: tags ``module-<Name>-v<version>`` (see modupdate.py).
+"""
 from __future__ import annotations
 
 import logging
@@ -70,6 +76,47 @@ class _HttpStatusError(Exception):
     pass
 
 
+# GitHub answers 403 / 429 when this IP used up its API quota; another route
+# (another exit IP) usually still works.
+RATE_LIMIT_STATUSES = {403, 429}
+GITHUB_HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "MatrixChatBridge-update-check",
+}
+
+
+async def fetch_github_json(url: str, sessions: "RouteSessions | None") -> object:
+    """GET a GitHub API URL; rate-limited answers try the next route."""
+    from .network import RetryOtherRoute
+
+    async def fetch(session: aiohttp.ClientSession) -> object:
+        async with session.get(
+            url, headers=GITHUB_HEADERS, timeout=aiohttp.ClientTimeout(total=15)
+        ) as response:
+            if response.status in RATE_LIMIT_STATUSES:
+                reset = response.headers.get("X-RateLimit-Reset", "")
+                note = f"（限额重置时间 {time.strftime('%H:%M', time.localtime(int(reset)))}）" if reset.isdigit() else ""
+                raise RetryOtherRoute(f"GitHub 返回 HTTP {response.status}，可能是该线路 IP 的访问次数已用完{note}")
+            if response.status != 200:
+                raise _HttpStatusError(f"GitHub 返回 HTTP {response.status}")
+            return await response.json()
+
+    if sessions is not None:
+        return await sessions.request(fetch)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+        return await fetch(session)
+
+
+def release_info(item: dict, tag: str | None = None) -> "ReleaseInfo":
+    return ReleaseInfo(
+        tag or str(item.get("tag_name", "")),
+        str(item.get("html_url", "")),
+        bool(item.get("prerelease")),
+        _assets(item.get("assets")),
+        str(item.get("body") or ""),
+    )
+
+
 class UpdateChecker:
     def __init__(
         self,
@@ -91,23 +138,7 @@ class UpdateChecker:
         return self._cached
 
     async def _fetch_releases(self, url: str) -> object:
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "MatrixChatBridge-update-check",
-        }
-
-        async def fetch(session: aiohttp.ClientSession) -> object:
-            async with session.get(
-                url, headers=headers, timeout=aiohttp.ClientTimeout(total=15)
-            ) as response:
-                if response.status != 200:
-                    raise _HttpStatusError(f"GitHub 返回 HTTP {response.status}")
-                return await response.json()
-
-        if self.sessions is not None:
-            return await self.sessions.request(fetch)
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
-            return await fetch(session)
+        return await fetch_github_json(url, self.sessions)
 
     async def latest(self, force: bool = False) -> ReleaseInfo | None:
         if (
@@ -116,7 +147,8 @@ class UpdateChecker:
             and time.monotonic() - self._checked_at < self.interval_seconds
         ):
             return self._cached
-        url = f"https://api.github.com/repos/{self.repository}/releases?per_page=20"
+        # Module releases share the list, so look further back than before.
+        url = f"https://api.github.com/repos/{self.repository}/releases?per_page=100"
         try:
             releases = await self._fetch_releases(url)
         except Exception as error:  # network trouble must never break notices
@@ -129,16 +161,10 @@ class UpdateChecker:
             if item.get("prerelease") and not self.include_prereleases:
                 continue
             tag = str(item.get("tag_name", ""))
-            if parse_version(tag) is None:
+            if parse_version(tag) is None:  # module-<Name>-v… tags never match
                 continue
             if best is None or is_newer(tag, best.tag):
-                best = ReleaseInfo(
-                    tag,
-                    str(item.get("html_url", "")),
-                    bool(item.get("prerelease")),
-                    _assets(item.get("assets")),
-                    str(item.get("body") or ""),
-                )
+                best = release_info(item, tag)
         self._cached = best
         self._checked_at = time.monotonic()
         return best

@@ -2,16 +2,18 @@
 # 本模块的数据：DataAndConfig/data_MCwebsite/
 #   web/          网页文件（首次启动时生成；可以直接修改，模块更新时不会覆盖你改过的文件）
 #   certs/        HTTPS 证书和私钥
-#   website.db    登录会话、各账号的组件设置和自定义 CSS、登录记录
+#   assets/       物品材质缓存（首次查看背包时从 Mojang 下载原版材质，以及服务器资源包）
+#   website.db    登录会话、各账号的组件设置和自定义 CSS、皮肤库、登录记录
 #
-# 依赖：module_MCserver，以及 1.1.0 或更新的 MC 插件。
+# 依赖：module_MCserver，以及 1.2.0 或更新的 MC 插件。
 # 插件会报告服务器装了哪些插件：
 #   必选：AuthMe（或经 AuthMeBungee 接入的登录服上的 AuthMe）、PlaceholderAPI
 #         缺少时网页只能以游客身份进入。
-#   可选：dynmap（地图组件）、SkinsRestorer（皮肤）、Residence / XConomy（账号信息里的领地、余额）、
-#         OpenInv（检测到后显示在 OP 组件中，背包查看功能以后补充）
+#   可选：SkinsRestorer（皮肤组件：3D 预览、皮肤库、上传并启用皮肤；离线服的皮肤只能靠它读取）、
+#         OpenInv（查看离线玩家的背包；离线玩家的 PlaceholderAPI 变量也通过它读取存档后解析）、
+#         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 1
+config_version: 2
 
 site:
   # 网页标题
@@ -69,6 +71,26 @@ customization:
   # 允许已登录玩家上传自定义 CSS 美化自己看到的网页（只对他自己生效）
   allow_custom_css: true
   max_css_kb: 64
+
+skins:
+  # 皮肤组件需要服务器安装 SkinsRestorer（15.9 或更新）。
+  # 玩家第一次打开皮肤组件时，会把 SkinsRestorer 当前给他的皮肤保存为第一个副本。
+  # 上传的 64×64 PNG 皮肤保存为副本；“启用”某个副本时，插件通过 SkinsRestorer 调用 MineSkin
+  # 为它生成 Mojang 签名，然后设为该玩家的皮肤（在线时立即刷新，离线时下次进服生效）。
+  # 每个账号最多保存的副本数
+  max_copies: 10
+
+inventory:
+  # “我的背包”（玩家）和“玩家背包”（OP / owner）组件。在线玩家直接读取；
+  # 离线玩家需要服务器安装 OpenInv。
+  # 物品图标：原版材质 + 服务器资源包（资源包里同名的文件优先，自定义模型数据 CustomModelData 也会生效）。
+  # 是否从 Mojang 下载与服务器版本一致的原版客户端，只提取物品 / 方块的材质和模型（约 30 MB 下载，
+  # 走 config_console.yml 的线路检测；文件不随模块分发）
+  vanilla_textures: true
+  # 服务器资源包地址：留空 = 使用 server.properties 里的 resource-pack；填 none = 不使用资源包
+  resource_pack_url: ""
+  # 资源包大小上限（MB）
+  resource_pack_max_mb: 100
 
 https:
   # 证书来源：

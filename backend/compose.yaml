@@ -46,6 +46,9 @@ services:
       - "127.0.0.1:8766:8766"
     volumes:
       - ./data:/data
+      # 镜像里不带模块：在容器控制台用 module install MCserver 安装（需要该目录对 UID 10001 可写），
+      # 或直接把 GitHub 发布页下载的 module_*.zip 放进 ./module/
+      - ./module:/app/module
     secrets:
       - source: matrix_password
         target: matrix_password

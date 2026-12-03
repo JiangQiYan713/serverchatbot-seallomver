@@ -1,4 +1,4 @@
-# MatrixChatBridge 机器人后端 1.1.0-alpha.1
+# MatrixChatBridge 机器人后端 1.2.0-alpha.1
 
 > 直接运行（推荐）：`start.bat`（Windows）/ `start.sh`（Linux），步骤见[项目 README](../README.md#第-2-步部署机器人后端)。
 > 1.0 起后端是“外壳 + 模块”：`app/` 是外壳，`module/` 里的 zip 是功能模块（源码在 `modules_src/`，
@@ -6,7 +6,9 @@
 > 仍可使用，控制台 `migrate dataandconfig confirm` 可一键拆分。
 >
 > 本文以下内容为 **Docker 部署方式**：没有配置文件时后端读取 `.env` 环境变量，与 0.4.x 相同，
-> 镜像构建时会把 `modules_src/` 打包成模块放入 `/app/module/`。Docker 中不支持 `update confirm` 自动更新，请重建镜像。
+> 1.2 起镜像里**不带模块**：`compose.yaml` 把 `./module` 挂载到 `/app/module`，在容器控制台用 `module install MCserver`
+> 安装（目录需要对 UID 10001 可写），或把模块发布页下载的 `module_*.zip` 放进 `./module/`。
+> Docker 中不支持 `update confirm` 自动更新外壳，请重建镜像；模块可以用 `module update` 更新。
 
 ## 目录结构（直接运行）
 

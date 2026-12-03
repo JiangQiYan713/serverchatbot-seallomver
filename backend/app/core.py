@@ -46,6 +46,7 @@ from .modapi import (
     ThreadTarget,
 )
 from .modloader import ModuleSource, discover, forget_paths, import_package
+from .modupdate import ModuleUpdater
 from .network import RouteMonitor, RouteSessions
 from .updates import UpdateChecker, is_newer
 
@@ -126,6 +127,7 @@ class BotCore:
                 ports=settings.route_ports,
                 extra_proxies=settings.route_extra_proxies,
                 log_each_scan=settings.route_log_each_scan,
+                probe_targets=settings.route_probe_targets,
             )
             if settings.route_selection_enabled
             else None
@@ -141,6 +143,13 @@ class BotCore:
             settings.update_include_prereleases,
             settings.update_check_interval_hours,
             sessions=self.http_routes,
+        )
+        self.module_updater = ModuleUpdater(
+            settings.update_repository,
+            settings.update_include_prereleases,
+            self.http_routes,
+            layout.module_dir,
+            __version__,
         )
 
     def console_database_path(self):
@@ -190,6 +199,7 @@ class BotCore:
         if not self.modules:
             LOGGER.warning(
                 "module 目录中没有可用模块，机器人只作为外壳运行（登录、房间、管理员、线路检测）。"
+                "输入 module check 查看可安装的模块，module install <模块名> 安装（如 module install MCserver）。"
             )
 
     def _module_failed(self, source: ModuleSource, error: str) -> None:
@@ -341,6 +351,8 @@ class BotCore:
             await self._authenticate_matrix()
             if self.settings.update_check_enabled:
                 self.spawn(self._update_watch_loop())
+            if self.settings.module_update_check_enabled:
+                self.spawn(self._module_update_loop())
             sync_token = await self._prepare_sync()
             await self._join_main_room()
             self._register_callbacks()
@@ -416,6 +428,27 @@ class BotCore:
                     release.tag, __version__,
                 )
             await asyncio.sleep(self.update_checker.interval_seconds)
+
+    async def _module_update_loop(self) -> None:
+        """Checks the module releases every module_updates.interval."""
+        await asyncio.sleep(30)  # let the route scan and login settle first
+        while True:
+            try:
+                result = await self.module_updater.check()
+            except Exception as error:  # network trouble must never break anything
+                LOGGER.warning("检查模块更新失败：%s", error or type(error).__name__)
+            else:
+                fresh = [
+                    name for name in result.updatable
+                    if name not in self.module_updater.notified
+                ]
+                if fresh:
+                    self.module_updater.notified.update(fresh)
+                    LOGGER.warning(
+                        "模块有新版本：%s。输入 module check 查看，module update all 一键更新。",
+                        "、".join(fresh),
+                    )
+            await asyncio.sleep(self.settings.module_update_interval_seconds)
 
     # ------------------------------------------------------------------ matrix
 

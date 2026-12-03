@@ -3,7 +3,9 @@
 Players log in with their Minecraft name and AuthMe password (checked by the
 MC plugin through module_MCserver), or enter as guests. Widgets are split
 into player / op / owner tiers; OP comes from the server's ops.json, owner
-additionally needs the name in config ``owners``.
+additionally needs the name in config ``owners``. Skins go through
+SkinsRestorer, inventories through the plugin (OpenInv for offline players),
+item icons from the vanilla client plus the server's resource pack.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from aiohttp import web
 
 from app.modapi import BridgeModule, ModuleContext, ModuleError
 
+from .assets import ItemAssets
 from .certs import CertificateError, CertManager
 from .options import WebsiteOptions
 from .store import WebStore
@@ -90,7 +93,12 @@ class WebsiteModule(BridgeModule):
             raise ModuleError(f"HTTPS 证书不可用：{error}") from error
         self.store = WebStore(data_dir / "website.db")
         self.app = WebApp(
-            self.options, self.store, data_dir / "web", data_dir / "skins",
+            self.options, self.store, data_dir / "web",
+            ItemAssets(
+                data_dir / "assets", self.context.http,
+                vanilla=self.options.vanilla_textures,
+                pack_max_bytes=self.options.resource_pack_max_bytes,
+            ),
             self._minecraft, self.context.http, self.certs.info, self.context.version,
         )
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)

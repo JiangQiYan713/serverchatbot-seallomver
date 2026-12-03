@@ -172,3 +172,17 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.overview` | — | `players`（`name`、`op`、`world`、`pingMs`）、`onlineCount`、`maxPlayers`、`minecraftVersion`、`tps`、`mspt` |
 
 后端对未绑定玩家的 `player_chat`（`unbound_players.send_chat: false`）照常回复 `ack`，但不转发到 Matrix、不跨服中继、不执行游戏内 `#` 命令。
+
+## 1.2.0 新增
+
+没有新的消息类型；`module_request` 新增动作和字段（插件 1.2.0）：
+
+| `action` | `data` | 返回 |
+|---|---|---|
+| `web.player` | 同前 | 新增 `offlineAccount`（UUID 按名字生成，版本 3）和 `placeholderSource`：`online`、`openinv`（离线玩家由 OpenInv 的 `loadPlayer` 从存档加载，不触发上线事件）或 `offline`（只有 `OfflinePlayer`）。不再返回 `skinTexture` |
+| `web.overview` | — | 新增 `onlineMode`，以及 server.properties 设置了资源包时的 `resourcePack`（`url`、`sha1`） |
+| `web.inventory` | `player` | `available`，不可用时有 `reason`；否则 `online`、`source`（`online` / `openinv`）、`selectedSlot`、`inventory` 和 `enderChest`：物品列表 `{slot, id, count, name?, lore?, enchantments? [{id, level}], glint?, damage?, maxDamage?, customModelData?, itemModel?, color?}`。玩家背包格位：0–8 快捷栏，9–35 背包，36–39 靴子 → 头盔，40 副手 |
+| `web.skin.current` | `player` | SkinsRestorer 当前给该玩家的皮肤：`found`、`url`（textures.minecraft.net）、`variant`（`classic` / `slim`）。在异步线程执行 |
+| `web.skin.apply` | `player`、`png`（base64，≤ 48 KB）、`variant` | 通过 SkinsRestorer 让 MineSkin 为 PNG 签名，保存为自定义皮肤并设为该玩家的皮肤（在线时立即刷新）：`skin`、`url`、`variant`、`appliedNow` |
+
+后端按 `unbound_players.send_join_quit`、`send_death`、`send_advancement`（默认 false）过滤未绑定玩家的 `player_join` / `player_quit`、`player_death`、`player_advancement`，与被丢弃的聊天一样照常回复 `ack`。

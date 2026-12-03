@@ -1,4 +1,5 @@
-"""The HTTPS site: login, widgets, settings sync, custom CSS, skins."""
+"""The HTTPS site: login, widgets, settings sync, custom CSS, skin library,
+inventories and item icons."""
 from __future__ import annotations
 
 import asyncio
@@ -17,8 +18,9 @@ from aiohttp import web
 
 from app.network import RouteSessions, read_limited
 
+from .assets import ItemAssets
 from .options import REQUIRED_PLUGINS, WebsiteOptions
-from .store import Session, WebStore
+from .store import VARIANTS, Session, WebStore, rank
 from .widgets import BY_ID, allowed, available, merge_saved, normalise_settings
 
 LOGGER = logging.getLogger("matrix_bridge.module.MCwebsite")
@@ -29,7 +31,10 @@ PLAYER_NAME = re.compile(r"[A-Za-z0-9_.]{1,32}")
 TRUSTED_SKIN = re.compile(r"https?://textures\.minecraft\.net/texture/[0-9a-fA-F]{32,128}")
 ROLE_REFRESH_SECONDS = 300
 OVERVIEW_TTL_SECONDS = 5
-SKIN_TTL_SECONDS = 3600
+MAX_SKIN_BYTES = 48 * 1024
+SKIN_APPLY_TIMEOUT = 90.0
+ITEM_ID = re.compile(r"[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}")
+ROMAN = ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X")
 GUEST_SESSIONS_PER_HOUR = 30
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -54,7 +59,7 @@ class WebApp:
         options: WebsiteOptions,
         store: WebStore,
         web_root: Path,
-        skin_dir: Path,
+        assets: ItemAssets,
         minecraft: Callable[[], Any | None],
         http: RouteSessions,
         cert_info: Callable[[], dict[str, Any]],
@@ -63,7 +68,8 @@ class WebApp:
         self.options = options
         self.store = store
         self.web_root = web_root
-        self.skin_dir = skin_dir
+        self.assets = assets
+        self._tasks: set[asyncio.Task[Any]] = set()
         self.minecraft = minecraft
         self.http = http
         self.cert_info = cert_info
@@ -76,7 +82,8 @@ class WebApp:
 
     def build(self) -> web.Application:
         app = web.Application(
-            middlewares=[self._security_middleware], client_max_size=self.options.max_css_bytes + 16_384
+            middlewares=[self._security_middleware],
+            client_max_size=max(self.options.max_css_bytes, MAX_SKIN_BYTES) + 16_384,
         )
         app.router.add_get("/", self.index)
         app.router.add_post("/api/login", self.login)
@@ -89,6 +96,14 @@ class WebApp:
         app.router.add_put("/api/css", self.put_css)
         app.router.add_delete("/api/css", self.delete_css)
         app.router.add_get("/api/skin.png", self.skin)
+        app.router.add_get("/api/skins", self.list_skins)
+        app.router.add_post("/api/skins", self.upload_skin)
+        app.router.add_get(r"/api/skins/{id:\d+}.png", self.skin_file)
+        app.router.add_patch(r"/api/skins/{id:\d+}", self.edit_skin)
+        app.router.add_delete(r"/api/skins/{id:\d+}", self.remove_skin)
+        app.router.add_post(r"/api/skins/{id:\d+}/activate", self.activate_skin)
+        app.router.add_get("/api/inventory", self.inventory)
+        app.router.add_get("/api/icon", self.icon)
         app.router.add_static("/assets/", self.web_root / "assets", follow_symlinks=False)
         return app
 
@@ -190,12 +205,14 @@ class WebApp:
             return False, f"{server['displayName']} 缺少必选插件 {'、'.join(missing)}，暂时只能以游客身份进入。"
         return True, ""
 
-    async def _request(self, server_id: str, action: str, data: dict[str, Any]) -> dict[str, Any]:
+    async def _request(
+        self, server_id: str, action: str, data: dict[str, Any], timeout: float = 10
+    ) -> dict[str, Any]:
         api = self.minecraft()
         if api is None:
             raise ApiError(503, "后台没有加载 module_MCserver")
         try:
-            return await api.request(server_id, action, data, timeout=10)
+            return await api.request(server_id, action, data, timeout=timeout)
         except api.RequestError as error:
             raise ApiError(503, str(error)) from error
 
@@ -383,6 +400,22 @@ class WebApp:
         )
         api = self.minecraft()
         matrix_id = api.binding_for_player(server["serverId"], session.name) if api else None
+        values = info.get("placeholders") or {}
+        source = info.get("placeholderSource", "online" if info.get("online") else "offline")
+        cached_at = None
+        if source == "online" and values:
+            self.store.cache_player(session.name, {"placeholders": values})
+        else:
+            # Offline, many expansions cannot answer (even for a player
+            # loaded by OpenInv, some only look at online players): a value
+            # that is empty or still the raw %variable% is replaced by what
+            # the expansion said the last time the player was online.
+            cached = self.store.cached_player(session.name)
+            remembered = (cached[0].get("placeholders") or {}) if cached else {}
+            for key, template in placeholders.items():
+                if values.get(key) in {None, "", template} and remembered.get(key) not in {None, "", template}:
+                    values = {**values, key: remembered[key]}
+                    cached_at = int(cached[1] * 1000) if cached else None
         return {
             "server": server["displayName"],
             "name": info.get("name", session.name),
@@ -394,11 +427,22 @@ class WebApp:
             "firstPlayed": info.get("firstPlayed"),
             "lastPlayed": info.get("lastPlayed"),
             "matrixId": matrix_id,
-            "placeholders": info.get("placeholders") or {},
+            "placeholders": values,
+            "placeholderSource": source,
+            "placeholdersCachedAt": cached_at,
+            "offlineAccount": bool(info.get("offlineAccount")),
         }
 
     async def _widget_skin(self, session: Session) -> dict[str, Any]:
-        return {"name": session.name, "url": "/api/skin.png"}
+        return {"name": session.name, **(await self._skin_library(session))}
+
+    async def _widget_inventory(self, session: Session) -> dict[str, Any]:
+        return {"name": session.name, "openInv": bool(self._integrations().get("OpenInv"))}
+
+    async def _widget_inventories(self, session: Session) -> dict[str, Any]:
+        overview = await self._overview_data()
+        online = [p["name"] for p in (overview[1].get("players") or [])] if overview else []
+        return {"online": online, "openInv": bool(self._integrations().get("OpenInv"))}
 
     async def _widget_map(self, session: Session) -> dict[str, Any]:
         return {"url": self.options.dynmap_url}
@@ -468,71 +512,159 @@ class WebApp:
         self.store.save_css(session.name, "")
         return web.json_response({"ok": True})
 
-    # ----------------------------------------------------------------- skin
+    # ----------------------------------------------------------------- skins
+    # All skin data goes through SkinsRestorer: on an offline-mode server it
+    # is the only thing that knows which skin a player really uses.
+
+    def _skin_server(self) -> dict[str, Any]:
+        server = self.auth_server()
+        if server is None or "module_request" not in server["features"]:
+            raise ApiError(503, "MC 服务器当前没有连接")
+        if not server["integrations"].get("SkinsRestorer"):
+            raise ApiError(404, "服务器没有安装 SkinsRestorer，皮肤功能不可用")
+        return server
+
+    def _skin_session(self, request: web.Request) -> Session:
+        session = self._require(request, player=True)
+        if not self._integrations().get("SkinsRestorer"):
+            raise ApiError(404, "服务器没有安装 SkinsRestorer，皮肤功能不可用")
+        return session
+
+    async def _skin_library(self, session: Session) -> dict[str, Any]:
+        """The copies; the first visit stores the skin SkinsRestorer currently
+        gives the player as copy number one."""
+        notice = ""
+        if not self.store.skin_library_initialized(session.name):
+            server = self._skin_server()
+            current = await self._request(
+                server["serverId"], "web.skin.current", {"player": session.name}, timeout=30
+            )
+            if current.get("found"):
+                url = str(current.get("url", ""))
+                png = await self._download_png(url) if TRUSTED_SKIN.fullmatch(url) else None
+                if png is None:
+                    raise ApiError(502, "暂时无法下载你当前的皮肤，请稍后再试")
+                variant = "slim" if current.get("variant") == "slim" else "classic"
+                self.store.add_skin(session.name, "当前皮肤", variant, png, active=True, texture_url=url)
+            else:
+                notice = "SkinsRestorer 没有为你设置皮肤（游戏里显示默认皮肤），可以上传一个。"
+            self.store.mark_skin_library(session.name)
+        copies = self.store.skins(session.name)
+        return {
+            "copies": [
+                {"id": c["id"], "label": c["label"], "variant": c["variant"], "active": c["active"],
+                 "created": int(c["created"] * 1000), "inGame": bool(c["texture_url"])}
+                for c in copies
+            ],
+            "max": self.options.max_skin_copies,
+            "notice": notice,
+        }
+
+    async def list_skins(self, request: web.Request) -> web.StreamResponse:
+        session = self._skin_session(request)
+        return web.json_response(await self._skin_library(session))
+
+    @staticmethod
+    def _clean_png(data: bytes) -> bytes:
+        """Re-encodes an uploaded skin (drops any extra PNG chunks)."""
+        from PIL import Image
+
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                if image.format != "PNG":
+                    raise ApiError(400, "皮肤必须是 PNG 图片")
+                if image.size not in {(64, 64), (64, 32)}:
+                    raise ApiError(400, "皮肤尺寸必须是 64×64（或旧版 64×32）")
+                clean = image.convert("RGBA")
+        except ApiError:
+            raise
+        except Exception as error:
+            raise ApiError(400, "无法读取这张图片") from error
+        buffer = io.BytesIO()
+        clean.save(buffer, "PNG", optimize=True)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _label(value: Any, default: str) -> str:
+        text = " ".join(str(value or "").split())[:32]
+        return text or default
+
+    async def upload_skin(self, request: web.Request) -> web.StreamResponse:
+        session = self._skin_session(request)
+        await self._skin_library(session)  # make sure copy one exists first
+        if len(self.store.skins(session.name)) >= self.options.max_skin_copies:
+            raise ApiError(409, f"最多保存 {self.options.max_skin_copies} 个皮肤副本，请先删除一些")
+        body = await request.read()
+        if not body or len(body) > MAX_SKIN_BYTES:
+            raise ApiError(413, f"皮肤文件不能超过 {MAX_SKIN_BYTES // 1024} KB")
+        png = self._clean_png(body)
+        variant = request.query.get("variant", "classic")
+        if variant not in VARIANTS:
+            raise ApiError(400, "模型只能是 classic 或 slim")
+        label = self._label(request.query.get("label"), f"皮肤 {datetime.now():%m-%d %H:%M}")
+        skin_id = self.store.add_skin(session.name, label, variant, png)
+        return web.json_response({"ok": True, "id": skin_id})
+
+    def _skin_id(self, request: web.Request) -> int:
+        return int(request.match_info["id"])
+
+    async def skin_file(self, request: web.Request) -> web.StreamResponse:
+        session = self._skin_session(request)
+        found = self.store.skin_png(session.name, self._skin_id(request))
+        if found is None:
+            raise ApiError(404, "没有这个皮肤副本")
+        return web.Response(body=found[0], content_type="image/png",
+                            headers={"Cache-Control": "private, max-age=86400"})
+
+    async def edit_skin(self, request: web.Request) -> web.StreamResponse:
+        session = self._skin_session(request)
+        data = await self._json(request)
+        variant = data.get("variant")
+        if variant is not None and variant not in VARIANTS:
+            raise ApiError(400, "模型只能是 classic 或 slim")
+        label = self._label(data["label"], "未命名") if "label" in data else None
+        if not self.store.update_skin(session.name, self._skin_id(request), label=label, variant=variant):
+            raise ApiError(404, "没有这个皮肤副本")
+        return web.json_response({"ok": True})
+
+    async def remove_skin(self, request: web.Request) -> web.StreamResponse:
+        session = self._skin_session(request)
+        skin_id = self._skin_id(request)
+        current = next((c for c in self.store.skins(session.name) if c["id"] == skin_id), None)
+        if current is None:
+            raise ApiError(404, "没有这个皮肤副本")
+        if current["active"]:
+            raise ApiError(409, "不能删除正在使用的皮肤，请先启用另一个")
+        self.store.delete_skin(session.name, skin_id)
+        return web.json_response({"ok": True})
+
+    async def activate_skin(self, request: web.Request) -> web.StreamResponse:
+        """Makes a copy the player's skin in game (SkinsRestorer + MineSkin)."""
+        session = self._skin_session(request)
+        skin_id = self._skin_id(request)
+        found = self.store.skin_png(session.name, skin_id)
+        if found is None:
+            raise ApiError(404, "没有这个皮肤副本")
+        png, variant = found
+        server = self._skin_server()
+        result = await self._request(
+            server["serverId"], "web.skin.apply",
+            {"player": session.name, "png": base64.b64encode(png).decode("ascii"), "variant": variant},
+            timeout=SKIN_APPLY_TIMEOUT,
+        )
+        url = str(result.get("url", ""))
+        self.store.activate_skin(session.name, skin_id, url if TRUSTED_SKIN.fullmatch(url) else "")
+        LOGGER.info("%s 通过网页更换了皮肤（副本 %d）", session.name, skin_id)
+        return web.json_response({"ok": True, "appliedNow": bool(result.get("appliedNow"))})
 
     async def skin(self, request: web.Request) -> web.StreamResponse:
-        session = self._require(request, player=True)
-        cache = self.skin_dir / f"{session.name.casefold()}.png"
-        try:
-            fresh = time.time() - cache.stat().st_mtime < SKIN_TTL_SECONDS
-        except OSError:
-            fresh = False
-        if not fresh:
-            data = await self._fetch_skin(session.name)
-            if data is not None:
-                self.skin_dir.mkdir(parents=True, exist_ok=True)
-                cache.write_bytes(data)
-        if not cache.is_file():
-            raise ApiError(404, "找不到皮肤")
-        return web.Response(
-            body=cache.read_bytes(), content_type="image/png",
-            headers={"Cache-Control": "private, max-age=600"},
-        )
-
-    async def _fetch_skin(self, name: str) -> bytes | None:
-        url = None
-        server = self.auth_server()
-        if server is not None and "module_request" in server["features"]:
-            try:
-                info = await self._request(server["serverId"], "web.player", {"player": name})
-                texture = info.get("skinTexture")
-                if isinstance(texture, str) and TRUSTED_SKIN.fullmatch(texture):
-                    url = texture
-            except ApiError:
-                pass
-        try:
-            if url is None:
-                url = await self._mojang_skin_url(name)
-            if url is None:
-                return None
-            return await self._download_png(url)
-        except Exception as error:  # network trouble: keep any cached copy
-            LOGGER.info("获取 %s 的皮肤失败：%s", name, error)
-            return None
-
-    async def _mojang_skin_url(self, name: str) -> str | None:
-        async def fetch(session: Any) -> str | None:
-            async with session.get(f"https://api.mojang.com/users/profiles/minecraft/{name}") as response:
-                if response.status != 200:
-                    return None
-                profile = json.loads(await read_limited(response, 65_536) or b"{}")
-            player_id = str(profile.get("id", ""))
-            if not re.fullmatch(r"[0-9a-fA-F]{32}", player_id):
-                return None
-            async with session.get(
-                f"https://sessionserver.mojang.com/session/minecraft/profile/{player_id}"
-            ) as response:
-                if response.status != 200:
-                    return None
-                data = json.loads(await read_limited(response, 65_536) or b"{}")
-            for prop in data.get("properties") or []:
-                if prop.get("name") == "textures":
-                    decoded = json.loads(base64.b64decode(prop.get("value", "")))
-                    skin = ((decoded.get("textures") or {}).get("SKIN") or {}).get("url", "")
-                    return skin if TRUSTED_SKIN.fullmatch(skin) else None
-            return None
-
-        return await self.http.request(fetch)
+        session = self._skin_session(request)
+        await self._skin_library(session)
+        active = self.store.active_skin(session.name)
+        if active is None:
+            raise ApiError(404, "没有正在使用的皮肤")
+        return web.Response(body=active[1], content_type="image/png",
+                            headers={"Cache-Control": "private, no-cache"})
 
     async def _download_png(self, url: str) -> bytes | None:
         async def fetch(session: Any) -> bytes | None:
@@ -541,18 +673,92 @@ class WebApp:
                     return None
                 return await read_limited(response, 65_536)
 
-        data = await self.http.request(fetch)
+        try:
+            data = await self.http.request(fetch)
+        except Exception as error:
+            LOGGER.info("下载皮肤 %s 失败：%s", url, error)
+            return None
         if data is None:
             return None
-        from PIL import Image
-
         try:
-            with Image.open(io.BytesIO(data)) as image:
-                if image.format != "PNG" or image.size not in {(64, 64), (64, 32)}:
-                    return None
-        except Exception:
+            return self._clean_png(data)
+        except ApiError:
             return None
-        return data
+
+    # ------------------------------------------------------------ inventory
+
+    def _start_assets(self, overview: dict[str, Any]) -> None:
+        pack = overview.get("resourcePack") or {}
+        url, sha1 = str(pack.get("url", "") or ""), str(pack.get("sha1", "") or "")
+        override = self.options.resource_pack_url
+        if override.casefold() == "none":
+            url, sha1 = "", ""
+        elif override:
+            url, sha1 = override, ""
+        version = str(overview.get("minecraftVersion", "") or "")
+        task = asyncio.create_task(self.assets.prepare(version, url, sha1))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _decorate(self, items: Any) -> list[dict[str, Any]]:
+        result = []
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or not ITEM_ID.fullmatch(str(item.get("id", ""))):
+                continue
+            entry = dict(item)
+            entry["label"] = item.get("name") or self.assets.item_name(item["id"])
+            enchantments = []
+            for enchantment in item.get("enchantments") or []:
+                if not isinstance(enchantment, dict):
+                    continue
+                ns, _, path = str(enchantment.get("id", "")).partition(":")
+                level = int(enchantment.get("level", 1) or 1)
+                name = self.assets.name(f"enchantment.{ns}.{path}") or path
+                enchantments.append(f"{name} {ROMAN[level] if 0 < level < len(ROMAN) else level}")
+            entry["enchantmentNames"] = enchantments
+            result.append(entry)
+        return result
+
+    async def inventory(self, request: web.Request) -> web.StreamResponse:
+        session = await self._refresh_role(self._require(request, player=True))
+        target = request.query.get("player", "").strip() or session.name
+        if not PLAYER_NAME.fullmatch(target):
+            raise ApiError(400, "玩家名无效")
+        if target.casefold() != session.name.casefold() and rank(session.role) < rank("op"):
+            raise ApiError(403, "只有 OP 可以查看别人的背包")
+        server = self.auth_server()
+        if server is None or "module_request" not in server["features"]:
+            raise ApiError(503, "MC 服务器当前没有连接")
+        overview = await self._overview_data()
+        if overview is not None:
+            self._start_assets(overview[1])
+        data = await self._request(server["serverId"], "web.inventory", {"player": target})
+        if target.casefold() != session.name.casefold():
+            LOGGER.info("%s 在网页查看了 %s 的背包", session.name, target)
+        result = {k: v for k, v in data.items() if k not in {"inventory", "enderChest"}}
+        result["inventory"] = self._decorate(data.get("inventory"))
+        result["enderChest"] = self._decorate(data.get("enderChest"))
+        result["assets"] = self.assets.info()
+        return web.json_response(result)
+
+    async def icon(self, request: web.Request) -> web.StreamResponse:
+        self._require(request, player=True)
+        item_id = request.query.get("id", "")
+        model = request.query.get("model") or None
+        if not ITEM_ID.fullmatch(item_id) or (model is not None and not ITEM_ID.fullmatch(model)):
+            raise ApiError(400, "物品无效")
+        try:
+            cmd = float(request.query["cmd"]) if "cmd" in request.query else None
+            color = int(request.query["color"]) if "color" in request.query else None
+        except ValueError as error:
+            raise ApiError(400, "物品无效") from error
+        if not self.assets.ready():
+            raise ApiError(503, "物品材质还在准备中")
+        data = await asyncio.to_thread(self.assets.icon, item_id, cmd, model, color)
+        if data is None:
+            raise ApiError(404, "没有这个物品的材质")
+        return web.Response(body=data, content_type="image/png",
+                            headers={"Cache-Control": "private, max-age=3600"})
 
 
 def _html(text: str) -> str:

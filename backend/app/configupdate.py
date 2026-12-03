@@ -3,11 +3,12 @@
 The old file is backed up to DataAndConfig/config-backups/ first. Missing
 keys are taken from the example; the user's values are never changed.
 
-When every missing key belongs to a top-level section that is missing as a
-whole, those sections are appended to the user's file verbatim from the
-example (comments included) and the rest of the file is left as it was.
-Otherwise the merged config is written out again; comments then live only in
-the example file and the backup.
+Each missing key is copied from the example verbatim (with the comment lines
+above it) into the matching place of the user's file — a missing top-level
+section at the end of the file, a missing nested key at the end of its
+parent section — and the rest of the file is left as it was. Only when that
+is not possible (unusual formatting) is the merged config written out again;
+comments then live only in the example file and the backup.
 """
 from __future__ import annotations
 
@@ -83,6 +84,79 @@ def section_block(text: str, key: str) -> str | None:
     return "\n".join(lines[first:end])
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _content(line: str) -> bool:
+    stripped = line.strip()
+    return bool(stripped) and not stripped.startswith("#")
+
+
+def _find(lines: list[str], path: list[str]) -> tuple[int, int, int] | None:
+    """(key line, end of block, indent of the key) of a dotted path in a
+    block-style YAML text; the root is (-1, len, -1)."""
+    start, end, indent = -1, len(lines), -1
+    for key in path:
+        child_indent = next(
+            (_indent(lines[i]) for i in range(start + 1, end) if _content(lines[i])), None
+        )
+        if child_indent is None or child_indent <= indent:
+            return None
+        pattern = re.compile(rf"^ {{{child_indent}}}{re.escape(key)}\s*:")
+        found = next((i for i in range(start + 1, end) if pattern.match(lines[i])), None)
+        if found is None:
+            return None
+        block_end = found + 1
+        while block_end < end and (
+            not _content(lines[block_end]) or _indent(lines[block_end]) > child_indent
+        ):
+            block_end += 1
+        start, end, indent = found, block_end, child_indent
+    return start, end, indent
+
+
+def _trim_end(lines: list[str], start: int, end: int) -> int:
+    """Trailing blank lines and comments belong to whatever follows."""
+    while end > start + 1 and not _content(lines[end - 1]):
+        end -= 1
+    return end
+
+
+def _example_block(lines: list[str], path: list[str]) -> list[str] | None:
+    found = _find(lines, path)
+    if found is None:
+        return None
+    start, end, indent = found
+    end = _trim_end(lines, start, end)
+    first = start
+    while first > 0 and lines[first - 1].strip().startswith("#") and _indent(lines[first - 1]) == indent:
+        first -= 1
+    return lines[first:end]
+
+
+def insert_missing(user_text: str, example_text: str, paths: list[str]) -> str | None:
+    """The user's text with every missing path copied in from the example,
+    or None when the files are formatted in a way this cannot follow."""
+    lines = user_text.rstrip("\n").splitlines()
+    example_lines = example_text.splitlines()
+    for path in paths:
+        parts = path.split(".")
+        block = _example_block(example_lines, parts)
+        if block is None:
+            return None
+        if len(parts) == 1:
+            lines += ["", *block]
+            continue
+        parent = _find(lines, parts[:-1])
+        if parent is None:
+            return None
+        start, end, _ = parent
+        at = _trim_end(lines, start, end)
+        lines[at:at] = block
+    return "\n".join(lines) + "\n"
+
+
 def update_module_config(path: Path, example: Path, backup_root: Path) -> list[str]:
     """Returns the added key paths ([] when nothing changed)."""
     example_text = example.read_text(encoding="utf-8")
@@ -100,17 +174,25 @@ def update_module_config(path: Path, example: Path, backup_root: Path) -> list[s
     backup = backup_dir / f"{path.stem}-v{current}-{stamp}{path.suffix}"
     shutil.copyfile(path, backup)
 
-    whole_sections = all("." not in p for p in added)
-    blocks = [section_block(example_text, p) for p in added] if whole_sections else []
-    if whole_sections and all(block is not None for block in blocks):
-        text = user_text.rstrip("\n") + "\n"
+    text = insert_missing(user_text, example_text, added)
+    if text is not None:
         if _VERSION_LINE.search(text):
             text = _VERSION_LINE.sub(f"{VERSION_KEY}: {target}", text, count=1)
         else:
             text = f"{VERSION_KEY}: {target}\n" + text
-        for block in blocks:
-            text += "\n" + block + "\n"
-    else:
+        # Keep the in-place edit only if it reads back as exactly the
+        # merged config (the user's values plus the example's new keys).
+        try:
+            import yaml
+
+            check = yaml.safe_load(text)
+        except Exception:
+            check = None
+        expected = fill_missing(user, defaults)
+        expected[VERSION_KEY] = target
+        if not isinstance(check, dict) or check != expected:
+            text = None
+    if text is None:
         import yaml
 
         merged = fill_missing(user, defaults)

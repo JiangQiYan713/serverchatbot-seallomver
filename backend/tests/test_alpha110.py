@@ -30,6 +30,7 @@ def settings(root: Path, **overrides) -> Settings:
         admin_power_level=50,
         avatar_enabled=False,
         update_check_enabled=False,
+        module_update_check_enabled=False,
     )
     values.update(overrides)
     return Settings(**values)
@@ -183,7 +184,7 @@ class ModuleConfigUpdateTest(unittest.TestCase):
         update_module_config(self.config, example, self.config.parent)
         data = yaml.safe_load(self.config.read_text(encoding="utf-8"))
         self.assertEqual(300, data["matrix"]["max_message_length"])
-        self.assertEqual({"send_chat": False, "receive_messages": False}, data["unbound_players"])
+        self.assertEqual({"send_chat": False, "receive_messages": False, "send_join_quit": False, "send_death": False, "send_advancement": False}, data["unbound_players"])
 
 
 if __name__ == "__main__":

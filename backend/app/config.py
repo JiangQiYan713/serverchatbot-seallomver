@@ -70,6 +70,10 @@ class Settings:
     # servers, and Matrix / relay messages shown to them in game.
     unbound_send_chat: bool = False
     unbound_receive_messages: bool = False
+    # Join / quit, death and advancement announcements of unbound players.
+    unbound_send_join_quit: bool = False
+    unbound_send_death: bool = False
+    unbound_send_advancement: bool = False
     server_health_grace_seconds: int = 60
     server_health_min_notice_interval_seconds: int = 60
     # "HH:MM-HH:MM" windows during which connection-loss alerts are held back.
@@ -95,6 +99,11 @@ class Settings:
     route_ports: tuple[int, ...] = ()
     route_extra_proxies: tuple[str, ...] = ()
     route_log_each_scan: bool = True
+    # Extra targets measured on every route (name → URL); see network.py.
+    route_probe_targets: dict[str, str] = field(default_factory=dict)
+    # Module updates from the module-<name>-v<version> GitHub releases.
+    module_update_check_enabled: bool = True
+    module_update_interval_seconds: int = 86_400
 
     def room_for(self, kind: str) -> str:
         return self.rooms.get(kind) or self.room_id
@@ -130,9 +139,10 @@ class Settings:
         unbound = cfg.section("unbound_players")
         notify = cfg.section("notifications")
         update = cfg.section("update_check")
+        module_updates = cfg.section("module_updates")
         formatting = cfg.section("formatting")
         route = cfg.section("network").section("route_selection")
-        from .network import DEFAULT_PORTS, parse_ports, validate_proxy_urls
+        from .network import DEFAULT_PORTS, parse_ports, validate_probe_targets, validate_proxy_urls
 
         def as_list(value: Any, name: str) -> list[Any]:
             if value is None:
@@ -146,6 +156,7 @@ class Settings:
             [str(item) for item in as_list(route.get("port_ranges", []), "port_ranges")],
         )
         route_proxies = validate_proxy_urls(as_list(route.get("extra_proxies", []), "extra_proxies"))
+        probe_targets = validate_probe_targets(route.data.get("probe_targets"))
 
         password = str(matrix.get("password", "") or "")
         password_file = str(matrix.get("password_file", "") or "")
@@ -203,6 +214,9 @@ class Settings:
             server_health_enabled=health.boolean("enabled", True),
             unbound_send_chat=unbound.boolean("send_chat", False),
             unbound_receive_messages=unbound.boolean("receive_messages", False),
+            unbound_send_join_quit=unbound.boolean("send_join_quit", False),
+            unbound_send_death=unbound.boolean("send_death", False),
+            unbound_send_advancement=unbound.boolean("send_advancement", False),
             server_health_grace_seconds=health.positive("grace_seconds", 60),
             server_health_min_notice_interval_seconds=health.positive(
                 "min_notice_interval_seconds", 60
@@ -228,6 +242,11 @@ class Settings:
             route_ports=route_ports,
             route_extra_proxies=route_proxies,
             route_log_each_scan=route.boolean("log_each_scan", True),
+            route_probe_targets=probe_targets,
+            module_update_check_enabled=module_updates.boolean("auto_check", True),
+            module_update_interval_seconds=parse_duration(
+                module_updates.get("interval", "1d"), "module_updates.interval"
+            ),
         )
         settings.validate()
         return settings
@@ -378,6 +397,23 @@ def default_config_path() -> Path:
 def _resolve(base: Path, value: str) -> Path:
     path = Path(value)
     return path if path.is_absolute() else base / path
+
+
+_DURATION = re.compile(r"\s*(\d+)\s*([smhd]?)\s*", re.IGNORECASE)
+_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(value: Any, name: str) -> int:
+    """``30m`` / ``6h`` / ``1d`` / plain seconds → seconds (at least 60)."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} 应形如 30m、6h、1d")
+    match = _DURATION.fullmatch(str(value))
+    if match is None:
+        raise ValueError(f"{name} 应形如 30m、6h、1d")
+    seconds = int(match.group(1)) * _UNITS[match.group(2).lower()]
+    if seconds < 60:
+        raise ValueError(f"{name} 不能短于 1 分钟")
+    return seconds
 
 
 class _Section:

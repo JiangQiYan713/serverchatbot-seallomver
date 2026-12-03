@@ -463,17 +463,16 @@ class ModuleUpdateTest(unittest.TestCase):
             "module/module_game.zip": b"game",
         }
 
-    def test_first_update_installs_modules_later_removed_stay_removed(self) -> None:
+    def test_shell_update_never_touches_installed_modules(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "app").mkdir()
-            install(root, self.files(), "0.5.0")
-            self.assertTrue((root / "module" / "module_game.zip").is_file())
-            (root / "module" / "module_game.zip").unlink()
-            result = install(root, {**self.files(), "module/module_MCserver.zip": b"mc2"}, "1.0.0")
-            self.assertEqual(b"mc2", (root / "module" / "module_MCserver.zip").read_bytes())
+            (root / "module").mkdir()
+            (root / "module" / "module_MCserver.zip").write_bytes(b"user's copy")
+            result = install(root, self.files(), "1.1.0")
+            self.assertEqual(b"user's copy", (root / "module" / "module_MCserver.zip").read_bytes())
             self.assertFalse((root / "module" / "module_game.zip").exists())
-            self.assertEqual(["module/module_game.zip"], result.skipped_modules)
+            self.assertFalse(any(path.startswith("module/") for path in result.changed))
 
 
 if __name__ == "__main__":

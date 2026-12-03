@@ -11,7 +11,9 @@ from typing import Any
 from . import __version__
 from .config import Settings, load_yaml
 from .core import BotCore
+from .configupdate import update_module_config
 from .layout import CONSOLE_EXAMPLE, Layout
+from .modupdate import ModuleUpdateError
 from .selfupdate import LAUNCHER_ENV, RESTART_EXIT_CODE, SelfUpdater, UpdateError
 
 LOGGER = logging.getLogger("matrix_bridge.console")
@@ -22,6 +24,9 @@ SHELL_HELP = [
     "status  状态（后台、模块、已连接服务器与插件版本）",
     "reload  重新读取配置并重新加载全部模块（不重启进程、不重装依赖）",
     "module  查看已加载模块和未能加载的原因",
+    "module check  检查 GitHub 上各模块的新版本和可安装的模块",
+    "module update <模块名>|all  更新一个或全部可更新的模块（完成后自动 reload）",
+    "module install <模块名>  安装新模块（完成后自动 reload）",
     "vpnlist / vpnlist scan  查看线路 / 立即重新检测",
     "update check / update confirm  检查更新 / 下载更新并重启",
     "migrate dataandconfig [confirm]  把旧版 config.yml + data/ 拆分到 DataAndConfig/",
@@ -45,6 +50,12 @@ def _console_reader(loop: asyncio.AbstractEventLoop, queue: "asyncio.Queue[str]"
 def load_settings(layout: Layout) -> tuple[Settings, dict[str, Any]]:
     """Shell settings and the raw console config they came from."""
     if layout.split:
+        example = layout.root / CONSOLE_EXAMPLE
+        if example.is_file():
+            try:
+                update_module_config(layout.console_config, example, layout.data_and_config)
+            except Exception as error:
+                LOGGER.error("config_console.yml 自动升级失败，继续使用原配置：%s", error)
         raw = load_yaml(layout.console_config)
         return Settings.from_mapping(raw, layout.console_config.parent), raw
     if layout.legacy_config.is_file():
@@ -138,6 +149,92 @@ async def _update_confirm(updater: SelfUpdater, commands: "asyncio.Queue[str]") 
     commands.put_nowait(RESTART_SIGNAL)
 
 
+async def _module_check(core: BotCore) -> None:
+    LOGGER.info("正在检查 GitHub 上的模块发布……")
+    try:
+        result = await core.module_updater.check()
+    except Exception as error:
+        LOGGER.error("检查模块更新失败：%s", error or type(error).__name__)
+        return
+    LOGGER.info("模块（全部模块发布：%s）：", core.module_updater.releases_url)
+    for line in result.lines:
+        LOGGER.info("%s", line)
+    if result.updatable:
+        LOGGER.info("可更新：%s。输入 module update all 全部更新，或 module update <模块名>。",
+                    "、".join(result.updatable))
+
+
+async def _module_install(
+    core: BotCore, names: list[str], allow_new: bool, commands: "asyncio.Queue[str]"
+) -> None:
+    updater = core.module_updater
+    if names == ["all"]:
+        try:
+            names = (await updater.check()).updatable
+        except Exception as error:
+            LOGGER.error("检查模块更新失败：%s", error or type(error).__name__)
+            return
+        if not names:
+            LOGGER.info("没有可更新的模块。")
+            return
+    changed = []
+    for name in names:
+        try:
+            module, old, new = await updater.install(name, allow_new=allow_new)
+        except ModuleUpdateError as error:
+            LOGGER.error("模块 %s：%s", name, error)
+            continue
+        except Exception:
+            LOGGER.exception("模块 %s 安装失败", name)
+            continue
+        changed.append(f"{module} {old + ' → ' if old else ''}{new}")
+    if changed:
+        LOGGER.info("已安装：%s；正在 reload 以启用……", "、".join(changed))
+        commands.put_nowait("reload")
+
+
+def modules_to_restore(layout: Layout, installed: list[str]) -> list[str]:
+    """Modules an upgraded install used before but no longer has in module/.
+
+    Up to 1.1 the shell zip carried the modules; from 1.2 it carries none.
+    A 0.x install (legacy config.yml) or a 1.x install whose module/ went
+    missing would otherwise lose the Minecraft bridge on update."""
+    if installed:
+        return []
+    # 0.x: one config.yml (or Docker environment variables) held everything.
+    legacy = not layout.split and (layout.legacy_config.is_file() or bool(os.getenv("MATRIX_URL")))
+    return [
+        name for name in ("MCserver", "game")
+        if legacy or layout.module_config(name).is_file()
+    ]
+
+
+_restored_once = False
+
+
+async def _restore_modules(core: BotCore, layout: Layout, commands: "asyncio.Queue[str]") -> None:
+    global _restored_once
+    from .modupdate import installed_modules
+
+    if _restored_once:
+        return
+    wanted = modules_to_restore(layout, [m.name for m in installed_modules(layout.module_dir)])
+    if not wanted:
+        return
+    _restored_once = True
+    # Let the first route scan finish so GitHub is reached over a working route.
+    for _ in range(90):
+        monitor = core.route_monitor
+        if monitor is None or monitor.last_scan is not None:
+            break
+        await asyncio.sleep(1)
+    LOGGER.warning(
+        "module/ 里没有模块，但这里以前使用过 %s（1.2 起外壳安装包不再自带模块）：正在从 GitHub 自动安装……",
+        "、".join(wanted),
+    )
+    await _module_install(core, wanted, True, commands)
+
+
 async def _stop_core(task: "asyncio.Task[None]") -> None:
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
@@ -151,6 +248,7 @@ async def _session(
     core = BotCore(settings, layout, console_raw=raw)
     service_task = asyncio.create_task(core.run(), name="bridge-core")
     updater = SelfUpdater(core.update_checker, core.http_routes, __version__)
+    core.spawn(_restore_modules(core, layout, commands))
     while not service_task.done():
         command_task = asyncio.create_task(commands.get())
         done, _ = await asyncio.wait(
@@ -204,6 +302,14 @@ async def _session(
         elif command == "module":
             for line in core.module_summary_lines():
                 LOGGER.info("%s", line)
+        elif command == "module check":
+            core.spawn(_module_check(core))
+        elif command.startswith(("module update", "module install")):
+            words = command.split()
+            if len(words) < 3:
+                LOGGER.info("用法：module update <模块名>|all，module install <模块名>")
+                continue
+            core.spawn(_module_install(core, words[2:], words[1] == "install", commands))
         elif command in {"vpnlist", "vpnlist scan"}:
             _vpnlist(core, rescan=command.endswith("scan"))
         elif command in {"update", "update check"}:

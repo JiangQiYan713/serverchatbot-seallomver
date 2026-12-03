@@ -3,6 +3,9 @@
 # 各功能模块（module/ 目录里的 zip）有自己的 DataAndConfig/config_<模块名>.yml。
 # 修改后在后台控制台输入 reload 即可生效（改监听端口也一样）。
 
+# 配置版本。新版后台会把旧配置备份到 DataAndConfig/config-backups/ 后补齐缺少的字段（保留你的值和注释）。
+config_version: 2
+
 matrix:
   # Matrix 服务器（homeserver）地址，必须是 https://
   homeserver: "https://matrix.example.org"
@@ -30,9 +33,11 @@ websocket:
   port: 8766
 
 network:
-  # Matrix 服务器有时连不上时，自动在“直连”和本机代理 / VPN 端口之间选择最快的线路。
+  # 网络不稳定时，自动在“直连”和本机代理 / VPN 端口之间选择线路（VPN-scan）。
   # 每隔 interval_seconds 扫描本机端口，识别 HTTP / SOCKS5 代理（Clash、v2rayN 等），
-  # 分别测量到 Matrix 服务器的 HTTP 往返延迟，切换到延迟最低且可用的线路。
+  # 分别测量每条线路到 Matrix 服务器、GitHub、Cloudflare 的 HTTP 往返延迟：
+  # 优先选三个都能连通的线路，其次选平均延迟最低的（Matrix 不通的线路不会被选）。
+  # 检查更新、下载模块、申请证书等也走这条线路；某条线路被 GitHub 限流（HTTP 403/429）时自动换下一条。
   # 控制台输入 vpnlist 查看所有线路，vpnlist scan 立即重新检测。
   route_selection:
     enabled: true
@@ -53,6 +58,10 @@ network:
     extra_proxies: []
     # 每次检测都在控制台输出一行结果
     log_each_scan: true
+    # 除 Matrix 服务器外还要测量的目标（名称: 网址）；把网址留空可去掉某一项
+    probe_targets:
+      GitHub: "https://github.com/robots.txt"
+      Cloudflare: "https://www.cloudflare.com/cdn-cgi/trace"
 
 update_check:
   # 定期检查 GitHub：后端有新版本、或已连接服务器的插件过旧时在控制台提示。
@@ -62,3 +71,10 @@ update_check:
   include_prereleases: true
   interval_hours: 6
 
+module_updates:
+  # 每个模块在 GitHub 上单独发布（标签 module-<模块名>-v<版本>）。
+  # 控制台：module check 检查，module update <模块名>|all 更新，module install <模块名> 安装。
+  # 是否定期检查模块新版本（只在控制台提示，不会自动安装）
+  auto_check: true
+  # 检查周期：如 30m、6h、1d
+  interval: "1d"

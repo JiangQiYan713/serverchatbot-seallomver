@@ -3,7 +3,7 @@
 # 本模块的数据：DataAndConfig/data_MCserver/（mcid_bind.db 绑定与服务器登记，avatar/ 头像缓存）
 
 # 配置版本。新版模块会把旧配置备份到 DataAndConfig/config-backups/ 后补齐缺少的字段。
-config_version: 2
+config_version: 3
 
 matrix:
   # Matrix → 游戏单条消息最大长度
@@ -20,10 +20,17 @@ matrix:
 
 # 未绑定 Matrix 账号的 MC 玩家的桥接范围（后台按绑定数据决定，插件照此执行）
 unbound_players:
+  # 没有绑定 Matrix 账号的玩家。后台直接读取绑定数据来决定哪些内容参与桥接，默认都不转发。
   # 未绑定玩家的游戏聊天（含 #game 等游戏内命令）是否转发到 Matrix 房间和其他服务器
   send_chat: false
   # 未绑定玩家能否在游戏里看到 Matrix 房间、跨服转发来的消息（需要 1.1.0 及以上插件）
   receive_messages: false
+  # 未绑定玩家的上线 / 下线推送是否发到 Matrix
+  send_join_quit: false
+  # 未绑定玩家的死亡消息是否发到 Matrix
+  send_death: false
+  # 未绑定玩家的进度（成就）消息是否发到 Matrix
+  send_advancement: false
 
 binding:
   # scoped：按服务器绑定（离线服）；online_uuid：正版 UUID 全服通用

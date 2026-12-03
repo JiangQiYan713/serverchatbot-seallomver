@@ -67,6 +67,16 @@ PLAYER_EVENT_TYPES = {
 COMMAND_PREFIXES = frozenset({"!", "#"})
 PING_QUERY_TIMEOUT_SECONDS = 3.0
 MAX_BINDING_QUERY = 64
+# Message type → (Settings field, config key) deciding whether an unbound
+# player's event reaches Matrix and the other servers.
+UNBOUND_SWITCHES = {
+    "player_chat": ("unbound_send_chat", "send_chat"),
+    "player_join": ("unbound_send_join_quit", "send_join_quit"),
+    "player_quit": ("unbound_send_join_quit", "send_join_quit"),
+    "player_death": ("unbound_send_death", "send_death"),
+    "player_advancement": ("unbound_send_advancement", "send_advancement"),
+}
+
 EVENT_ROOM_KINDS = {
     "player_chat": "chat",
     "player_join": "join_quit",
@@ -1121,12 +1131,16 @@ class MinecraftModule(BridgeModule):
     ) -> None:
         player_name = extract_player_name(payload)
         plain_text = extract_plain_text(payload)
+        switch = UNBOUND_SWITCHES.get(message_type)
         if (
-            message_type == "player_chat"
-            and not self.settings.unbound_send_chat
+            switch is not None
+            and not getattr(self.settings, switch[0], False)
             and self.database.get_binding_by_player(player_name, server.server_id) is None
         ):
-            LOGGER.debug("未绑定玩家 %s 的聊天未转发（unbound_players.send_chat=false）", player_name)
+            LOGGER.debug(
+                "未绑定玩家 %s 的 %s 未转发（unbound_players.%s=false）",
+                player_name, message_type, switch[1],
+            )
             return
         if message_type == "player_chat":
             handler = self.ingame_commands.get(ingame_command(plain_text.strip()) or "")

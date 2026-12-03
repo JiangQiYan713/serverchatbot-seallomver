@@ -23,10 +23,15 @@ class FakeMinecraft:
     RequestError = FakeRequestError
 
     def __init__(self) -> None:
-        self.integrations = {"AuthMe": "5.6.0", "PlaceholderAPI": "2.11.6", "dynmap": None, "XConomy": "2.26"}
+        self.integrations = {"AuthMe": "5.6.0", "PlaceholderAPI": "2.11.6", "dynmap": None, "XConomy": "2.26",
+                             "SkinsRestorer": "15.12.6", "OpenInv": "5.3.0"}
         self.passwords = {"steve": "pw-steve", "opal": "pw-opal", "boss": "pw-boss"}
         self.ops = {"opal", "boss"}
+        self.online = set()
+        self.openinv_empty = False
         self.requests: list[tuple[str, dict]] = []
+        self.current_skin = {"found": True, "url": "https://textures.minecraft.net/texture/" + "ab" * 32,
+                             "variant": "slim"}
 
     def servers(self):
         return [{
@@ -51,8 +56,31 @@ class FakeMinecraft:
                 "online": False, "op": key in self.ops, "firstPlayed": 1, "lastPlayed": 2,
             }
             if "placeholders" in data:
-                result["placeholders"] = {k: v + "=x" for k, v in data["placeholders"].items()}
+                if key in self.online:
+                    result["placeholders"] = {k: v + "=x" for k, v in data["placeholders"].items()}
+                    result["placeholderSource"] = "online"
+                elif self.openinv_empty:  # loaded by OpenInv, expansion only knows online players
+                    result["placeholders"] = {k: "" for k in data["placeholders"]}
+                    result["placeholderSource"] = "openinv"
+                else:  # offline, no OpenInv: expansions cannot answer
+                    result["placeholders"] = dict(data["placeholders"])
+                    result["placeholderSource"] = "offline"
+                result["online"] = key in self.online
             return result
+        if action == "web.skin.current":
+            return dict(self.current_skin)
+        if action == "web.skin.apply":
+            return {"skin": "mcweb0011", "url": "https://textures.minecraft.net/texture/" + "cd" * 32,
+                    "variant": data["variant"], "appliedNow": key in self.online}
+        if action == "web.inventory":
+            return {"name": name, "available": True, "online": True, "source": "online", "selectedSlot": 0,
+                    "inventory": [
+                        {"slot": 0, "id": "minecraft:diamond_sword", "count": 1,
+                         "enchantments": [{"id": "minecraft:sharpness", "level": 5}], "glint": True},
+                        {"slot": 1, "id": "minecraft:stone", "count": 64, "name": "我的石头"},
+                        {"slot": 2, "id": "not an id"},
+                    ],
+                    "enderChest": []}
         if action == "web.overview":
             return {"players": [{"name": "Steve", "op": False, "world": "world", "pingMs": 20}],
                     "onlineCount": 1, "maxPlayers": 20, "minecraftVersion": "1.21.1", "tps": 20.0}
@@ -77,6 +105,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.web.options = replace(
             self.web.options, host="127.0.0.1", port=self.port, owners=frozenset({"boss"}),
             dynmap_url="https://map.example.org",
+            vanilla_textures=False,  # no Mojang downloads in tests
         )
         self.web.certs.options = self.web.options.https
         await self.web.start()
@@ -150,7 +179,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
-        self.assertEqual(["server", "account", "skin"], ids)  # no dynmap installed
+        self.assertEqual(["server", "account", "skin", "inventory"], ids)  # no dynmap installed
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)
@@ -225,7 +254,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
                         {"id": "site", "enabled": True}],  # not visible to a player: dropped
         })
         self.assertEqual(200, status)
-        self.assertEqual(["skin", "account", "server"], [w["id"] for w in saved["settings"]["widgets"]])
+        self.assertEqual(["skin", "account", "server", "inventory"], [w["id"] for w in saved["settings"]["widgets"]])
         css = ":root { --accent: #e67e22; }"
         self.assertEqual(200, (await self.call("PUT", "/api/css", css, raw=True))[0])
         self.assertEqual(400, (await self.call("PUT", "/api/css", "</style><script>", raw=True))[0])
@@ -250,33 +279,146 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("AuthMe", me["loginNotice"])
         self.assertEqual(503, (await self.login("steve", "pw-steve"))[0])
 
-    async def test_skin_comes_from_plugin_texture(self) -> None:
+    @staticmethod
+    def png(colour=(200, 10, 10, 255), size=(64, 64), extra: bytes = b"") -> bytes:
         from PIL import Image
 
         buffer = io.BytesIO()
-        Image.new("RGBA", (64, 64), (200, 10, 10, 255)).save(buffer, "PNG")
-        png = buffer.getvalue()
-        original = self.minecraft.request
+        Image.new("RGBA", size, colour).save(buffer, "PNG")
+        return buffer.getvalue() + extra
 
-        async def request(server_id, action, data, timeout=10):
-            result = await original(server_id, action, data, timeout)
-            if action == "web.player":
-                result["skinTexture"] = "https://textures.minecraft.net/texture/" + "ab" * 32
-            return result
+    async def upload(self, png, label="", variant="classic"):
+        async with self.session.post(
+            self.base + f"/api/skins?label={label}&variant={variant}", data=png,
+            headers={"X-Requested-With": "mcweb", "Content-Type": "image/png"},
+        ) as response:
+            return response.status, await response.json()
 
-        self.minecraft.request = request
+    async def test_skin_library_starts_with_the_skinsrestorer_skin(self) -> None:
+        current = self.png((1, 2, 3, 255))
         fetched = []
 
         async def download(url):
             fetched.append(url)
-            return png
+            return current
 
         self.web.app._download_png = download
         await self.login("steve", "pw-steve")
-        async with self.session.get(self.base + "/api/skin.png") as response:
-            self.assertEqual(200, response.status)
-            self.assertEqual(png, await response.read())
+        status, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual(200, status)
+        self.assertEqual([("当前皮肤", "slim", True, True)],
+                         [(c["label"], c["variant"], c["active"], c["inGame"]) for c in library["copies"]])
         self.assertTrue(fetched[0].startswith("https://textures.minecraft.net/"))
+        async with self.session.get(self.base + "/api/skin.png") as response:
+            self.assertEqual((200, current), (response.status, await response.read()))
+        # Initialised once: a later SkinsRestorer change does not add copies.
+        self.minecraft.current_skin = {"found": False}
+        self.assertEqual(1, len((await self.call("GET", "/api/skins"))[1]["copies"]))
+
+        self.assertEqual(400, (await self.upload(b"not a png"))[0])
+        self.assertEqual(400, (await self.upload(self.png(size=(32, 32))))[0])
+        self.assertEqual(413, (await self.upload(b"x" * (64 * 1024)))[0])
+        status, created = await self.upload(self.png(extra=b"junk after IEND"), "新皮肤", "slim")
+        self.assertEqual(200, status)
+        new_id = created["id"]
+        _, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual(["当前皮肤", "新皮肤"], [c["label"] for c in library["copies"]])
+        async with self.session.get(self.base + f"/api/skins/{new_id}.png") as response:
+            stored = await response.read()
+        self.assertNotIn(b"junk", stored)  # re-encoded
+
+        status, result, _ = await self.call("POST", f"/api/skins/{new_id}/activate")
+        self.assertEqual(200, status)
+        action, data = self.minecraft.requests[-1]
+        self.assertEqual(("web.skin.apply", "steve", "slim"), (action, data["player"].casefold(), data["variant"]))
+        import base64
+        self.assertEqual(stored, base64.b64decode(data["png"]))
+        _, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual([False, True], [c["active"] for c in library["copies"]])
+        old_id = library["copies"][0]["id"]
+        self.assertEqual(409, (await self.call("DELETE", f"/api/skins/{new_id}"))[0])
+        self.assertEqual(200, (await self.call("PATCH", f"/api/skins/{old_id}", {"label": "  旧的  ", "variant": "classic"}))[0])
+        self.assertEqual(400, (await self.call("PATCH", f"/api/skins/{old_id}", {"variant": "huge"}))[0])
+        self.assertEqual(200, (await self.call("DELETE", f"/api/skins/{old_id}"))[0])
+        _, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual(["新皮肤"], [c["label"] for c in library["copies"]])
+
+        # Another player cannot reach these copies.
+        other = self.client()
+        await self.login("opal", "pw-opal", session=other)
+        self.assertEqual(404, (await self.call("GET", f"/api/skins/{new_id}.png", session=other))[0])
+        await other.close()
+
+    async def test_skin_copies_are_limited_and_need_skinsrestorer(self) -> None:
+        self.minecraft.current_skin = {"found": False}
+        self.web.app.options = replace(self.web.app.options, max_skin_copies=2)
+        await self.login("steve", "pw-steve")
+        _, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual([], library["copies"])
+        self.assertIn("默认皮肤", library["notice"])
+        self.assertEqual(200, (await self.upload(self.png()))[0])
+        self.assertEqual(200, (await self.upload(self.png()))[0])
+        self.assertEqual(409, (await self.upload(self.png()))[0])
+        self.minecraft.integrations = {**self.minecraft.integrations, "SkinsRestorer": None}
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertNotIn("skin", [w["id"] for w in me["widgets"]])
+        self.assertEqual(404, (await self.call("GET", "/api/skins"))[0])
+        self.assertEqual(404, (await self.call("GET", "/api/widget/skin"))[0])
+
+    async def test_inventory_permissions_and_names(self) -> None:
+        await self.login("steve", "pw-steve")
+        status, data, _ = await self.call("GET", "/api/inventory")
+        self.assertEqual(200, status)
+        self.assertEqual("Steve", self.minecraft.requests[-1][1]["player"])
+        # Invalid item ids from the plugin are dropped; names fall back to the id.
+        self.assertEqual(["diamond_sword", "我的石头"], [i["label"] for i in data["inventory"]])
+        self.assertEqual(["sharpness V"], data["inventory"][0]["enchantmentNames"])
+        self.assertEqual(403, (await self.call("GET", "/api/inventory?player=Opal"))[0])
+        self.assertEqual(400, (await self.call("GET", "/api/inventory?player=a%20b"))[0])
+        await asyncio.sleep(0.1)  # background asset preparation (nothing to download here)
+        self.assertEqual(404, (await self.call("GET", "/api/icon?id=minecraft:stone"))[0])
+        self.assertEqual(400, (await self.call("GET", "/api/icon?id=../x"))[0])
+
+        op = self.client()
+        await self.login("opal", "pw-opal", session=op)
+        status, data, _ = await self.call("GET", "/api/inventory?player=Steve", session=op)
+        self.assertEqual((200, "Steve"), (status, self.minecraft.requests[-1][1]["player"]))
+        status, widget, _ = await self.call("GET", "/api/widget/inventories", session=op)
+        self.assertEqual((200, ["Steve"]), (status, widget["online"]))
+        await op.close()
+        status, _, _ = await self.call("GET", "/api/widget/inventories")
+        self.assertEqual(404, status)
+
+    async def test_offline_placeholders_fall_back_to_the_last_online_values(self) -> None:
+        await self.login("steve", "pw-steve")
+        self.minecraft.online.add("steve")
+        _, account, _ = await self.call("GET", "/api/widget/account")
+        self.assertEqual("%player_level%=x", account["placeholders"]["等级"])
+        self.assertIsNone(account["placeholdersCachedAt"])
+        self.minecraft.online.clear()
+        _, account, _ = await self.call("GET", "/api/widget/account")
+        self.assertEqual("%player_level%=x", account["placeholders"]["等级"])
+        self.assertIsNotNone(account["placeholdersCachedAt"])
+        self.assertEqual("offline", account["placeholderSource"])
+        self.minecraft.openinv_empty = True
+        _, account, _ = await self.call("GET", "/api/widget/account")
+        self.assertEqual(("openinv", "%player_level%=x"), (account["placeholderSource"], account["placeholders"]["等级"]))
+        self.assertIsNotNone(account["placeholdersCachedAt"])
+
+    async def test_viewer_settings_are_cleaned_and_synced(self) -> None:
+        await self.login("steve", "pw-steve")
+        status, saved, _ = await self.call("PUT", "/api/settings", {
+            "widgets": [], "viewer": {"background": "#ABCDEF", "brightness": 999, "lightAzimuth": -5,
+                                      "outerLayer": False, "model": "slim", "evil": "<x>"},
+        })
+        self.assertEqual(200, status)
+        viewer = saved["settings"]["viewer"]
+        self.assertEqual(("#abcdef", 200, 0, False, "slim"),
+                         (viewer["background"], viewer["brightness"], viewer["lightAzimuth"],
+                          viewer["outerLayer"], viewer["model"]))
+        self.assertNotIn("evil", viewer)
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertEqual("#abcdef", me["settings"]["viewer"]["background"])
 
 
 class BundledFilesTest(unittest.TestCase):

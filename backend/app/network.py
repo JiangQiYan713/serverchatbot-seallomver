@@ -1,11 +1,13 @@
-"""Picks the fastest route to the Matrix homeserver.
+"""Picks the best route for the Matrix homeserver, GitHub and Cloudflare.
 
 Every ``interval`` seconds the monitor
 1. scans local ports for HTTP / SOCKS5 proxies (Clash, v2rayN, …),
-2. measures the HTTP round-trip time to the homeserver directly and through
-   each proxy (ICMP ping cannot travel through a proxy, so this measures what
-   the bot actually experiences),
-3. switches the Matrix client to the fastest working route.
+2. measures the HTTP round-trip time, directly and through each proxy, to the
+   homeserver and to the extra probe targets (GitHub for updates, Cloudflare
+   for certificates). ICMP ping cannot travel through a proxy, so this
+   measures what the bot actually experiences;
+3. switches to the route that reaches the most targets (the homeserver is
+   required), and among those the one with the lowest average latency.
 """
 from __future__ import annotations
 
@@ -37,6 +39,12 @@ DIRECT = "直连"
 _RANGE = re.compile(r"\s*(\d{1,5})\s*-\s*(\d{1,5})\s*")
 _PROXY_URL = re.compile(r"(http|socks5|socks4)://[^\s/]+:\d{1,5}")
 MAX_SCAN_PORTS = 4096
+
+# Extra targets every route is measured against (name → small URL).
+DEFAULT_PROBE_TARGETS = {
+    "GitHub": "https://github.com/robots.txt",
+    "Cloudflare": "https://www.cloudflare.com/cdn-cgi/trace",
+}
 
 DEFAULT_PORTS = (
     1080,   # generic SOCKS
@@ -72,6 +80,23 @@ def parse_ports(ports: Iterable[Any], ranges: Iterable[str]) -> tuple[int, ...]:
     return tuple(sorted(result))
 
 
+def validate_probe_targets(raw: Any) -> dict[str, str]:
+    if raw is None:
+        return dict(DEFAULT_PROBE_TARGETS)
+    if not isinstance(raw, dict):
+        raise ValueError("network.route_selection.probe_targets 必须是 名称: 网址 的配置段")
+    targets: dict[str, str] = {}
+    for name, url in raw.items():
+        text = str(url or "").strip()
+        if not text:
+            continue  # an empty value switches that target off
+        parts = urlsplit(text)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError(f"network.route_selection.probe_targets.{name} 不是 http(s) 网址")
+        targets[str(name)[:20]] = text
+    return targets
+
+
 def validate_proxy_urls(values: Iterable[Any]) -> tuple[str, ...]:
     urls = []
     for value in values:
@@ -87,8 +112,10 @@ def validate_proxy_urls(values: Iterable[Any]) -> tuple[str, ...]:
 @dataclass(frozen=True, slots=True)
 class RouteResult:
     proxy: str | None          # None means a direct connection
-    latency_ms: float | None   # None when the probe failed
+    latency_ms: float | None   # Matrix homeserver; None when the probe failed
     error: str = ""
+    # (name, latency or None) for every extra probe target
+    extras: tuple[tuple[str, float | None], ...] = ()
 
     @property
     def name(self) -> str:
@@ -96,7 +123,34 @@ class RouteResult:
 
     @property
     def ok(self) -> bool:
+        """The route reaches the Matrix homeserver (required to be chosen)."""
         return self.latency_ms is not None
+
+    @property
+    def reachable(self) -> int:
+        """How many targets answer, the homeserver included."""
+        if not self.ok:
+            return 0
+        return 1 + sum(1 for _, latency in self.extras if latency is not None)
+
+    @property
+    def total(self) -> int:
+        return 1 + len(self.extras)
+
+    @property
+    def score_ms(self) -> float:
+        """Average latency over the targets this route reaches."""
+        values = [self.latency_ms or 0.0, *(v for _, v in self.extras if v is not None)]
+        return sum(values) / len(values)
+
+    def sort_key(self) -> tuple[Any, ...]:
+        return (not self.ok, -self.reachable, self.score_ms if self.ok else 0, self.name)
+
+    def describe_targets(self) -> str:
+        parts = []
+        for name, latency in self.extras:
+            parts.append(f"{name} {latency:.0f}ms" if latency is not None else f"{name} ✗")
+        return "，".join(parts)
 
 
 async def detect_proxy(host: str, port: int, target: tuple[str, int], timeout: float) -> str | None:
@@ -204,7 +258,9 @@ class RouteMonitor:
         ports: tuple[int, ...],
         extra_proxies: tuple[str, ...],
         log_each_scan: bool,
+        probe_targets: dict[str, str] | None = None,
     ):
+        self.probe_targets = dict(probe_targets or {})
         self.probe_url = homeserver.rstrip("/") + "/_matrix/client/versions"
         parts = urlsplit(homeserver)
         self.target = (parts.hostname or "", parts.port or (443 if parts.scheme == "https" else 80))
@@ -240,10 +296,10 @@ class RouteMonitor:
             for proxy in [*filter(None, found), *self.extra_proxies]:
                 if proxy not in candidates:
                     candidates.append(proxy)
-            results = await asyncio.gather(
-                *(measure(self.probe_url, proxy, self.timeout) for proxy in candidates)
-            )
-            results.sort(key=lambda r: (not r.ok, r.latency_ms or 0, r.name))
+            results = list(await asyncio.gather(
+                *(self._measure_route(proxy) for proxy in candidates)
+            ))
+            results.sort(key=RouteResult.sort_key)
             self.results = results
             self.last_scan = datetime.now()
             await self._choose(results)
@@ -251,21 +307,35 @@ class RouteMonitor:
                 LOGGER.info("%s", self.summary())
             return results
 
+    async def _measure_route(self, proxy: str | None) -> RouteResult:
+        main, *extras = await asyncio.gather(
+            measure(self.probe_url, proxy, self.timeout),
+            *(measure(url, proxy, self.timeout) for url in self.probe_targets.values()),
+        )
+        return RouteResult(
+            proxy, main.latency_ms, main.error,
+            tuple(zip(self.probe_targets, (r.latency_ms for r in extras))),
+        )
+
     async def _choose(self, results: list[RouteResult]) -> None:
-        working = [r for r in results if r.ok]
+        working = sorted((r for r in results if r.ok), key=RouteResult.sort_key)
         if not working:
             LOGGER.warning("所有线路都无法连接 Matrix 服务器，保持当前线路 %s", self.current or DIRECT)
             return
         best = working[0]
         current = next((r for r in working if r.proxy == self.current), None)
-        # Switch only if the current route failed or the gain is meaningful,
-        # so similar routes do not flap every scan.
-        if current is not None and (current.latency_ms or 0) - (best.latency_ms or 0) < self.margin:
+        # Routes that reach more targets always win; among equals, switch
+        # only for a meaningful gain so similar routes do not flap.
+        if (
+            current is not None
+            and current.reachable >= best.reachable
+            and current.score_ms - best.score_ms < self.margin
+        ):
             return
         if best.proxy != self.current:
             LOGGER.info(
-                "切换 Matrix 线路：%s → %s（%.0f ms）",
-                self.current or DIRECT, best.name, best.latency_ms or 0,
+                "切换线路：%s → %s（可达 %d/%d，平均 %.0f ms）",
+                self.current or DIRECT, best.name, best.reachable, best.total, best.score_ms,
             )
             await self.apply(best.proxy)
 
@@ -291,11 +361,16 @@ class RouteMonitor:
         await session.close()
 
     def candidates(self) -> list[str | None]:
-        """Routes to try for other HTTP traffic (GitHub, Mojang): the
-        current one first, then every other working route, then direct."""
+        """Routes to try for other HTTP traffic (GitHub, Cloudflare, Mojang):
+        the current one first, then every other route that reached anything
+        (best first), then direct."""
         routes: list[str | None] = [self.current]
-        for result in self.results:
-            if result.ok and result.proxy not in routes:
+        ranked = sorted(
+            (r for r in self.results if r.ok or any(v is not None for _, v in r.extras)),
+            key=lambda r: -(r.ok + sum(1 for _, v in r.extras if v is not None)),
+        )
+        for result in ranked:
+            if result.proxy not in routes:
                 routes.append(result.proxy)
         if None not in routes:
             routes.append(None)
@@ -306,6 +381,8 @@ class RouteMonitor:
         for result in self.results:
             mark = " ★" if result.proxy == self.current and result.ok else ""
             value = f"{result.latency_ms:.0f}ms" if result.ok else result.error
+            if result.extras:
+                value += f" [{result.reachable}/{result.total}]"
             parts.append(f"{result.name} {value}{mark}")
         usable = sum(1 for r in self.results if r.ok)
         return (
@@ -318,11 +395,21 @@ class RouteMonitor:
             return ["尚未完成线路检测。"]
         lines = [
             f"上次检测：{self.last_scan:%Y-%m-%d %H:%M:%S}，每 {self.interval} 秒检测一次",
-            f"目标：{self.probe_url}",
+            "目标：" + "、".join([f"Matrix {self.probe_url}", *(
+                f"{name} {url}" for name, url in self.probe_targets.items()
+            )]),
+            "优先选择能连通全部目标的线路，其次平均延迟最低（Matrix 必须可达）",
             f"扫描端口：{self.scan_host} 上 {len(self.ports)} 个端口",
         ]
         for index, result in enumerate(self.results, 1):
-            state = f"{result.latency_ms:>7.0f} ms" if result.ok else f"不可用（{result.error}）"
+            state = (
+                f"Matrix {result.latency_ms:>5.0f} ms" if result.ok
+                else f"Matrix 不可用（{result.error}）"
+            )
+            if result.extras:
+                state += f"；{result.describe_targets()}"
+                if result.ok:
+                    state += f"；可达 {result.reachable}/{result.total}，平均 {result.score_ms:.0f} ms"
             mark = "  ← 当前" if result.proxy == self.current and result.ok else ""
             lines.append(f"  {index}. {result.name:<28} {state}{mark}")
         if not self.results:
@@ -365,12 +452,18 @@ async def read_limited(response: aiohttp.ClientResponse, limit: int) -> bytes | 
     return bytes(data)
 
 
+class RetryOtherRoute(Exception):
+    """Raised by a ``RouteSessions.request`` action for an answer that means
+    "this route's IP is refused" (GitHub's 403 / 429 rate limit), so the
+    next route is tried instead of giving up."""
+
+
 class RouteSessions:
     """HTTP sessions for non-Matrix traffic that follow the selected route.
 
     ``request`` tries the current route first and falls back to the other
-    working routes only on network failures; an HTTP answer (404 and so on)
-    is returned to the caller as-is.
+    routes on network failures and on ``RetryOtherRoute``; any other HTTP
+    answer (404 and so on) is returned to the caller as-is.
     """
 
     def __init__(
@@ -404,7 +497,7 @@ class RouteSessions:
         for proxy in self.candidates():
             try:
                 return await action(self.session(proxy))
-            except NETWORK_ERRORS as error:
+            except (*NETWORK_ERRORS, RetryOtherRoute) as error:
                 last_error = error
                 LOGGER.debug("经 %s 请求失败: %r", proxy or DIRECT, error)
         assert last_error is not None

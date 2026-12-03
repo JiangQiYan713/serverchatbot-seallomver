@@ -1,5 +1,75 @@
 # Changelog
 
+## 1.2.0-alpha.1 - 2026-12-03
+
+Pre-release. Shell and plugin 1.2.0-alpha.1; modules MCserver 1.2.0-alpha.1,
+MCwebsite 1.2.0-alpha.1, game 1.1.0-alpha.1 and demo 1.1.0-alpha.1 (unchanged,
+first released on their own).
+
+Releases
+- The shell and every module are released separately in this repository:
+  shell and plugin under `v<version>`, modules under `module-<Name>-v<version>`
+  with one asset `module_<Name>.zip`. Unchanged modules are not released
+  again (`tools/module_release_plan.py` compares zip SHA-256 with the last
+  release). Each module release states the earliest shell version it was
+  tested with; `module.yml` repeats it as `min_shell`, and the loader refuses
+  modules that need a newer shell.
+- The shell zip contains no modules, and `update confirm` never touches
+  `module/` any more.
+
+Shell
+- Console `module check`, `module update <name>|all`, `module install <name>`
+  (SHA-256 checked, old zip kept in `module/.backup/`, reload afterwards).
+  `module_updates.auto_check` / `interval` (default `1d`) report new module
+  versions in the console.
+- An upgraded install whose `module/` is empty but which used Minecraft or
+  games before (0.x `config.yml`, or an existing `config_MCserver.yml` /
+  `config_game.yml`) installs those modules from GitHub on first start.
+- Route selection measures every route against the Matrix homeserver,
+  GitHub and Cloudflare (`network.route_selection.probe_targets`): routes
+  reaching all targets win, then the lowest average latency; the homeserver
+  must be reachable. `vpnlist` shows each target.
+- GitHub answers 403 / 429 (rate limit of the exit IP) now make update
+  checks and downloads try the next route instead of failing.
+- `config_console.yml` gets `config_version` 2 and is upgraded like module
+  configs. Config upgrades now insert missing nested keys with their
+  comments into the matching section instead of rewriting the file.
+
+module_MCserver 1.2.0-alpha.1 (needs shell 1.2.0-alpha.1)
+- `unbound_players.send_join_quit`, `send_death`, `send_advancement`
+  (default false): join/quit, death and advancement messages of players
+  without a Matrix binding are not sent to Matrix. `config_MCserver.yml`
+  is now version 3.
+
+module_MCwebsite 1.2.0-alpha.1 (needs shell 1.2.0-alpha.1, plugin 1.2.0)
+- Skin widget (needs SkinsRestorer 15.9+): 3D viewer (skinview3d, bundled
+  with its licences) with a loading progress bar and a settings panel
+  (background colour / brightness, light direction / angle / intensity,
+  outer layer, arm model, rotation), synced per account. Skin library: the
+  current SkinsRestorer skin becomes copy one, uploads (64×64 / 64×32 PNG,
+  re-encoded) become further copies, rename / change arm model / delete,
+  and "enable" applies a copy in game through SkinsRestorer + MineSkin.
+  No more skin lookups at Mojang by name.
+- Inventory widgets: "我的背包" (player) and "玩家背包" (OP: any player).
+  Icons are rendered from the vanilla client of the server's version
+  (downloaded from Mojang on first use; only item/block textures, models
+  and en_us / zh_cn names kept) overlaid by the server resource pack,
+  following 1.21.4+ item definitions and pre-1.21.4 CustomModelData
+  overrides; heads, chests and the shield get special icons.
+- Offline players: PlaceholderAPI values are resolved on the player loaded
+  by OpenInv; values still empty fall back to the last online value (dated).
+- Config version 2: `skins.max_copies`, `inventory.vanilla_textures`,
+  `resource_pack_url`, `resource_pack_max_mb`.
+
+Plugin 1.2.0-alpha.1
+- New module requests: `web.inventory` (online players, offline ones through
+  OpenInv's `loadPlayer` – no join event), `web.skin.current` and
+  `web.skin.apply` (SkinsRestorer API; MineSkin signs uploaded PNGs).
+- `web.player` reports `offlineAccount` (name-based UUID) and resolves
+  placeholders of offline players through OpenInv when installed
+  (`placeholderSource`); `web.overview` reports `onlineMode` and the server
+  resource pack.
+
 ## 1.1.0-alpha.1 - 2026-12-03
 
 Pre-release.

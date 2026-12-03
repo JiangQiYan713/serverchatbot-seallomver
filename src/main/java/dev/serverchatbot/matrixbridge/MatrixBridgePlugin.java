@@ -506,6 +506,20 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         return PLAIN.serialize(RichText.fromLegacy(resolver.resolveOffline(player, template)));
     }
 
+    /** Like {@link #resolveOfflinePlaceholders} for a Player object (online or loaded by OpenInv). */
+    public String resolvePlayerPlaceholders(Player player, String template) {
+        PlaceholderResolver resolver = placeholderResolver;
+        if (!resolver.available()) {
+            return template;
+        }
+        return PLAIN.serialize(RichText.fromLegacy(resolver.resolve(player, template)));
+    }
+
+    /** §-formatted text → plain text. */
+    public String plainLegacy(String legacy) {
+        return legacy == null ? "" : PLAIN.serialize(RichText.fromLegacy(legacy));
+    }
+
     public String generateAndInstallToken() {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);

@@ -10,6 +10,7 @@ Each module is either ``module/<anything>.zip`` or a folder
     description: 跨服小游戏
     after: [MCserver]         # optional: load after these modules
     config_example: config_game.example.yml   # optional
+    min_shell: 1.2.0-alpha.1  # optional: earliest shell version it was tested with
 
 Zips are unpacked into ``module/.unpacked/`` on every load, so replacing a
 zip and typing ``reload`` is enough to update a module.
@@ -171,6 +172,15 @@ def _source(origin: Path, root: Path) -> ModuleSource:
         raise ModuleError(
             f"需要模块接口版本 {api}，当前后台只支持到 {API_VERSION}；请先更新后台"
         )
+    min_shell = str(manifest.get("min_shell", "") or "").strip()
+    if min_shell:
+        from . import __version__
+        from .updates import is_newer
+
+        if is_newer(min_shell, __version__):
+            raise ModuleError(
+                f"需要后台外壳 {min_shell} 及以上（当前 {__version__}）；请先 update confirm 更新外壳"
+            )
     after = manifest.get("after", []) or []
     if isinstance(after, str):
         after = [after]

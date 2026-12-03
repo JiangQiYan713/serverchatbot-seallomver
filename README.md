@@ -4,9 +4,9 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **1.1.0-alpha.1**（预发布）。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **1.2.0-alpha.1**（预发布）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
 >
-> 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
+> 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
 ---
 
@@ -34,7 +34,7 @@
 │ 插件（前端 .jar）    │ ◄────────── │ 管理员、端口、线路、更新  │ ◄─────────── │          │
 └─────────────────────┘             │ ├ module_MCserver.zip   │              └──────────┘
                                     │ ├ module_game.zip       │
-                                    │ └ module_demo.zip       │
+                                    │ └ module_MCwebsite.zip  │
                                     └─────────────────────────┘
         ▲                                       │
         └──────── 同组其他服务器的聊天 ◄──────────┘
@@ -44,7 +44,7 @@
 |---|---|---|
 | **插件（前端）** | 装在 MC 服务器 `plugins/` 里的 jar | 填写后端地址和 token |
 | **机器人后端（外壳）** | 一个 Python 程序，用机器人账号登录 Matrix | 填写 Matrix 地址、机器人账号、房间 |
-| **后端模块** | `module/` 里的 zip，提供具体功能 | 一般无需改动；各自的配置在 `DataAndConfig/config_<模块>.yml` |
+| **后端模块** | `module/` 里的 zip，提供具体功能，单独发布 | 控制台 `module install MCserver` 安装；各自的配置在 `DataAndConfig/config_<模块>.yml` |
 | **Matrix 机器人账号** | 你在 Matrix 上注册的普通账号 | 注册并邀请进房间 |
 
 插件**不保存任何 Matrix 账号信息**，只通过 WebSocket 连接后端；Matrix 登录完全由后端负责。一个后端可以同时服务多台 MC 服务器。
@@ -76,13 +76,15 @@
 - `#game` 小游戏：掷骰子、抛硬币、猜数字（游戏内也能玩）
 - 玩家掉线重连刷屏保护
 - **玩家头像**（`#avatar on` 开启）：优先使用服务器 SkinsRestorer 皮肤，其次正版皮肤，最后 Steve
+- **未绑定玩家的桥接范围**：没有绑定 Matrix 的玩家默认不参与桥接（聊天、上下线、死亡、进度、接收房间消息各有开关）
+- **玩家网页**（`module_MCwebsite`）：AuthMe 密码登录，3D 皮肤库（上传 / 多副本 / 一键启用到游戏，经 SkinsRestorer），背包与末影箱（原版材质 + 服务器资源包，离线玩家经 OpenInv），OP 查看任意玩家背包
 
 **运维**
 - Windows 10/11 一键 `start.bat`，前台运行，兼容 MCSManager，控制台输入 `stop` 关闭，`reload` 不重启进程重载配置与模块
-- 后端**模块化**：`module/` 目录放入功能模块 zip 即可启用；命令冲突在加载时检查；附带开发示例 `module_demo`
+- 后端**模块化**：模块单独发布，`module install` / `module update` 一键安装、更新（默认每天自动检查）；命令冲突在加载时检查；有开发示例 `module_demo`
 - **插件配置自动升级**：换新 jar 后自动备份旧 `config.yml` 并合并到新模板，原有设置全部保留
 - 也支持 Linux 直接运行（`start.sh`）或 Docker
-- Matrix 服务器不稳定时，自动在直连与本机代理 / VPN 端口之间选择延迟最低的线路
+- 网络不稳定时自动在直连与本机代理 / VPN 端口之间选择线路：同时测 Matrix、GitHub、Cloudflare，优先三者都通的线路，其次延迟最低；GitHub 限流（403）时自动换线路
 - **一键自动更新**：控制台 `update check` / `update confirm`，下载、校验、安装并自动重启
 - 监控已连接服务器的插件版本，过旧时在后台控制台提示
 - 每台服务器独立 256 位 token，后端只保存哈希
@@ -124,8 +126,17 @@
      room_id: "#mc:example.org"     # 或 "!xxxxxxxx:example.org"
    ```
 
-4. 再次运行 `start.bat`，看到“已加载模块 MCserver …”和“监听 127.0.0.1:8766，WebSocket 路径：/minecraft”即成功。
-   同时会生成 `DataAndConfig/config_MCserver.yml`（房间分流、绑定、断线告警、头像等）和 `config_game.yml`。
+4. 再次运行 `start.bat`。安装包里没有模块，后台先只作为外壳运行；在控制台输入
+
+   ```text
+   module check              # 查看 GitHub 上有哪些模块
+   module install MCserver   # 安装 Minecraft 桥接模块（完成后自动 reload）
+   module install game       # 可选：小游戏
+   ```
+
+   看到“已加载模块 MCserver …”和“监听 127.0.0.1:8766，WebSocket 路径：/minecraft”即成功。
+   同时会生成 `DataAndConfig/config_MCserver.yml`（房间分流、绑定、断线告警、头像等）。
+   也可以从[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)手动下载 `module_*.zip` 放进 `module/` 再输入 `reload`。
 5. 程序会保持在前台运行。在控制台输入 `stop` 正常关闭，`status` 查看状态，`help` 查看全部命令。
 
 **MCSManager**：新建实例时启动命令填 `start.bat`，工作目录填后端解压目录，关闭命令填 `stop`。
@@ -156,7 +167,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ### 第 3 步：安装插件
 
-1. 从 Releases 下载 `matrix-chat-bridge-*.jar`，放入 MC 服务器的 `plugins/`（Paper / Purpur / Leaf / Spigot 用同一个 jar）。
+1. 从 Releases 下载 `matrix-chat-bridge-*.jar`（在后台外壳的发布里），放入 MC 服务器的 `plugins/`（Paper / Purpur / Leaf / Spigot 用同一个 jar）。
 2. 启动一次服务器，生成 `plugins/MatrixChatBridge/config.yml`。
 3. 按需修改 `bridge` 段（见[配置说明](#插件-configyml)），通常只需改 `server-id` 和 `server-name`。
 
@@ -198,7 +209,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 ## 从 0.x 升级到 1.0
 
 1. **后端**：在 0.5.x 控制台输入 `update check`、`update confirm` 即可（需要允许预发布：`update_check.include_prereleases: true`）；也可以手动解压新包覆盖。
-   升级后会多出 `module/` 目录（`module_MCserver.zip`、`module_game.zip`、`module_demo.zip`），原来的 `config.yml` 和 `data/` **照常使用**，功能不变。
+   原来的 `config.yml` 和 `data/` **照常使用**。1.2 起外壳安装包不带模块：升级后第一次启动时，后台发现以前用过 Minecraft 桥接和小游戏而 `module/` 是空的，会自动从 GitHub 安装 `MCserver` 和 `game` 模块（失败时控制台会提示，可手动 `module install MCserver`）。
 2. **拆分配置和数据（建议）**：在后端控制台输入
 
    ```text
@@ -225,41 +236,68 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ## 后端模块
 
-后端启动时扫描 `module/` 目录，加载其中的模块 zip（或带 `module.yml` 的文件夹）：
+后端启动时扫描 `module/` 目录，加载其中的模块 zip（或带 `module.yml` 的文件夹）。外壳安装包**不带任何模块**；每个模块在 GitHub 上单独发布（标签 `module-<模块名>-v<版本>`），没有变化的模块不会重复发布。所有模块的发布都在[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true)，每个发布写明了**通过测试的最早外壳版本**。
 
 | 模块 | 作用 | 配置 |
 |---|---|---|
-| `module_MCserver.zip` | Minecraft 服务器桥接：插件连接（`/minecraft`）、绑定、`#list` `#online` `#ping` `#server` `#avatar` `#reconnect`、跨服转发、头像、断线告警、插件版本检查 | `config_MCserver.yml` |
-| `module_game.zip` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
-| `module_demo.zip` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
-| `module_MCwebsite.zip`（单独下载） | 玩家网页（HTTPS）：游戏名 + AuthMe 密码或游客登录，账号信息、皮肤、OP / owner 组件、组件设置同步、自定义 CSS。会开放一个端口，所以**不随后台安装包默认安装**，需要时放进 `module/` | `config_MCwebsite.yml` |
+| `MCserver` | Minecraft 服务器桥接：插件连接（`/minecraft`）、绑定、`#list` `#online` `#ping` `#server` `#avatar` `#reconnect`、跨服转发、头像、断线告警、插件版本检查 | `config_MCserver.yml` |
+| `MCwebsite` | 玩家网页（HTTPS）：AuthMe 密码或游客登录，账号信息、3D 皮肤库、背包、OP / owner 组件、设置同步、自定义 CSS。会开放一个端口，需要先配置 | `config_MCwebsite.yml` |
+| `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
+| `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 
-- `module/` 为空（或只有 demo）时，后端只作为外壳运行：登录机器人、加入房间、管理员、线路检测、自动更新。
-- 删除某个 zip 再 `reload` 即可停用该模块；自动更新只更新已安装的模块，不会把删掉的装回来。
-- 加载时检查冲突：模块的 Matrix 命令与外壳命令（`#help` `#admin` `#module`）或其他模块重复、控制台命令与外壳命令重复、WebSocket 路径重复时，**整个模块拒绝加载**，原因显示在控制台和 `#module` 中。
+控制台命令：
+
+| 输入 | 作用 |
+|---|---|
+| `module` | 已加载 / 未能加载的模块及原因 |
+| `module check` | 对比 GitHub 上的模块发布：可更新的、已是最新的、还没安装的 |
+| `module update <模块名>` / `module update all` | 更新一个 / 全部可更新的模块，完成后自动 `reload` |
+| `module install <模块名>` | 安装新模块，完成后自动 `reload` |
+
+- 默认每天检查一次模块新版本，只在控制台提示，不会自动安装（`config_console.yml` 的 `module_updates`：`auto_check`、`interval`，如 `6h`、`1d`）。
+- 下载按 GitHub 提供的 SHA-256 校验，并核对 zip 里的模块名和版本；被替换的旧 zip 移到 `module/.backup/`。需要更新外壳的模块版本会被拒绝并提示先 `update confirm`。以文件夹形式放在 `module/` 里的模块（开发用）不会被自动覆盖。
+- **外壳更新（`update confirm`）不会改动 `module/`**：已安装的模块保持原样，删掉的模块也不会被装回来。
+- `module/` 为空时，后端只作为外壳运行：登录机器人、加入房间、管理员、线路检测、自动更新。删除某个 zip 再 `reload` 即可停用该模块。
+- 加载时检查冲突：模块的 Matrix 命令与外壳命令（`#help` `#admin` `#module`）或其他模块重复、控制台命令与外壳命令重复、WebSocket 路径重复时，**整个模块拒绝加载**，原因显示在控制台和 `#module` 中。模块 `module.yml` 的 `min_shell` 高于当前外壳版本时也会拒绝加载。
 - Matrix 命令分两类：外壳命令（`#help`、`#admin`、`#module`）与模块命令（其余全部），`#help` 按模块分组显示。
-- 模块配置自动升级：模块自带的示例配置有 `config_version`。新版模块的版本号更高时，后台先把 `DataAndConfig/config_<模块>.yml` 备份到 `DataAndConfig/config-backups/`，再补齐缺少的字段（你已有的值不变）。缺少的是整段时，直接把示例里带注释的整段追加到文件末尾；缺少某段里的个别字段时，会整体重写文件，注释只保留在示例文件和备份里。
+- 配置自动升级：外壳和模块的示例配置都有 `config_version`。新版本号更高时，后台先把 `DataAndConfig/` 里对应的配置备份到 `DataAndConfig/config-backups/`，再把缺少的字段连同注释从示例里补到原文件对应的位置（整段缺少就追加整段，段里缺个别字段就插到该段末尾），你已有的值和注释都不变。
 
 ### 玩家网页（module_MCwebsite）
 
-需要 `module_MCserver` 和 1.1.0 以上的插件。插件会把服务器上的插件报告给后台：
+需要 `module_MCserver` 和 1.2.0 以上的插件。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
 
 - **必选**：AuthMe（BungeeCord 群组服用 AuthMeBungee 时，指登录服上的 AuthMe）、PlaceholderAPI。缺少时网页只能游客进入。
-- **可选**：dynmap（地图组件，需要在配置里填 `dynmap.url`）、SkinsRestorer（皮肤）、Residence / XConomy（账号信息里显示领地数、余额）、OpenInv（目前只显示检测结果，背包查看以后补充）。
+- **可选**：
+  - SkinsRestorer（15.9 或更新）：皮肤组件。离线服的皮肤只能靠它读取，没装时不显示皮肤组件；
+  - OpenInv：查看**离线**玩家的背包，并让离线玩家的 PAPI 变量通过读取存档来解析；
+  - dynmap（地图组件，需要在配置里填 `dynmap.url`）、Residence / XConomy（账号信息里显示领地数、余额）。
 
 登录与权限：
 
 | 身份 | 怎么得到 | 能看到的组件 |
 |---|---|---|
 | 游客 | “以游客身份进入” | 服务器概况 |
-| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、地图 |
-| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、插件检测 |
+| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、地图 |
+| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、插件检测 |
 | owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
 
-- 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件（服务器端拒绝）。
+- 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件和别人的背包（服务器端拒绝）。OP 查看别人背包会记在后台日志里。
 - 已登录玩家可以在“设置”里开关组件、调整顺序、选主题，并上传自定义 CSS（只对自己生效）；这些设置保存在账号上，换设备登录会同步。游客的设置只存在浏览器里。
 - 连续输错密码会按 IP 和账号限制（默认 15 分钟内 10 次 / 5 次）。密码只用于让插件调用 AuthMe 校验，后台不保存、不写日志；但它会经过后台和 MC 服之间的 WebSocket，两者不在同一台机器时请让 `bridge.url` 走 `wss://` 或内网 / VPN。插件 `website.enabled: false` 可以拒绝全部网页请求。
 - 网页文件在 `DataAndConfig/data_MCwebsite/web/`，可以直接修改；模块更新时只替换你没改过的文件。
+
+**皮肤**（需要 SkinsRestorer）：
+
+- 3D 模型显示，加载 3D 引擎和皮肤时有进度条；右上角 ⚙ 可以设置背景颜色和亮度、光照方向 / 角度 / 强度、是否显示外轮廓（外层）、手臂模型（跟随副本 / 经典 / 纤细）、自动旋转。设置随账号同步。
+- 第一次打开时，把 SkinsRestorer 当前给你的皮肤保存为第一个副本。之后可以上传 64×64 PNG 皮肤建立多个副本（默认最多 10 个，`skins.max_copies`），改名、切换手臂模型、删除。
+- “启用”某个副本：插件通过 SkinsRestorer 调用 MineSkin 为它生成 Mojang 签名，设为你的皮肤；在线时立即刷新，离线时下次进服生效。需要 MC 服务器能访问 MineSkin。
+
+**背包**：
+
+- “我的背包”显示背包、盔甲、副手、快捷栏和末影箱，悬停查看名称、附魔、耐久、描述。在线玩家直接读取，离线玩家需要 OpenInv（不会让玩家上线，也不会触发上线事件）。
+- 物品图标 = 原版材质 + 服务器资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称），资源包取 `server.properties` 的 `resource-pack`（也可在 `inventory.resource_pack_url` 指定）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。下载都走后台的线路检测。
+
+**离线玩家的数据**：离线服的 UUID 按名字生成（版本 3），网页不会再按名字去 Mojang 查（那样会查到同名正版玩家）。离线玩家的 PAPI 变量：装了 OpenInv 时读取存档后解析；仍然解析不出的（有些扩展只认在线玩家），显示该玩家上次在线时的值并注明时间。
 
 HTTPS 证书（`https.mode`）：
 
@@ -397,7 +435,7 @@ health:
 #### 绑定与 Matrix 账号申请（插件 config.yml）
 
 - `binding.placeholder-unbound` / `placeholder-loading`：`%matrixbridge_bind_id…%` 在未绑定 / 查询中时显示的文字。
-- **未绑定玩家的桥接范围由后台决定**（`config_MCserver.yml` 的 `unbound_players`，默认都是 `false`）：`send_chat` 控制未绑定玩家的聊天（含游戏内 `#game` 等命令）是否转发到 Matrix 和其他服务器；`receive_messages` 控制他们能否在游戏里看到 Matrix 和跨服消息。后台直接按绑定数据过滤，并在握手后把设置告诉插件；插件 `binding.unbound-chat-hint` 是未绑定玩家第一次聊天时收到的提示。上线、下线、死亡、进度公告不受影响。
+- **未绑定玩家的桥接范围由后台决定**（`config_MCserver.yml` 的 `unbound_players`，默认都是 `false`）：`send_chat` 控制未绑定玩家的聊天（含游戏内 `#game` 等命令）是否转发到 Matrix 和其他服务器；`receive_messages` 控制他们能否在游戏里看到 Matrix 和跨服消息。后台直接按绑定数据过滤，并在握手后把设置告诉插件；插件 `binding.unbound-chat-hint` 是未绑定玩家第一次聊天时收到的提示。`send_join_quit`、`send_death`、`send_advancement` 分别控制未绑定玩家的上线 / 下线、死亡、进度消息是否发到 Matrix（默认也都不发）。
 - PlaceholderAPI 变量逐个解析：写错、扩展没装或扩展出错的变量**原样保留**，同一行里其他变量照常替换。
 - `registration`：`/matrixreg` 的开关、申请条件（PlaceholderAPI 表达式，如 `"%player_level% >= 50 and not %player_gamemode% == CREATIVE"`，支持 `and or not`、括号、`> >= < <= == !=`）、冷却天数（默认 7 天一次）与提示文字。申请记录保存在 `plugins/MatrixChatBridge/registrations.yml`。目前通过检查后只记录申请并提示联系 owner；对接 Matrix 注册管理端的设置先以注释形式放在配置的“开发区”。
 
@@ -433,8 +471,9 @@ network:
 ```
 
 - 自动识别本机端口上的 HTTP / SOCKS5 代理（Clash、v2rayN、v2rayA、sing-box 等）。
-- 分别测量“直连”和每个代理到 Matrix 服务器的 **HTTP 往返延迟**，选最快且可用的线路。ICMP ping 无法经过代理，所以测的是机器人实际访问 Matrix 的耗时。
-- 新线路要比当前线路快 50 毫秒以上才切换（`switch_margin_ms`），避免来回跳。当前线路不可用时立即换。
+- 分别测量“直连”和每个代理到 **Matrix 服务器、GitHub、Cloudflare** 三个目标的 HTTP 往返延迟（`probe_targets` 可修改）。ICMP ping 无法经过代理，所以测的是机器人实际访问的耗时。
+- 选线规则：Matrix 必须能连通；**优先选三个目标都能连通的线路**，其次选平均延迟最低的。同样能连通全部目标时，新线路要快 50 毫秒以上才切换（`switch_margin_ms`），避免来回跳。当前线路不可用或连通的目标变少时立即换。
+- 检查更新、下载模块、下载原版材质、申请证书等也走选出的线路；某条线路被 GitHub 限流（HTTP 403 / 429，通常是该出口 IP 的匿名访问次数用完）时自动换下一条线路重试。
 - 控制台每次检测输出一行结果；输入 `vpnlist` 查看完整列表，`vpnlist scan` 立即重新检测。
 - 如果 VPN 是 TUN / 全局模式，“直连”本身就已经走 VPN，无需代理端口。
 
@@ -452,7 +491,7 @@ update_check:
 后端每 `interval_hours` 小时检查一次 GitHub：
 - 后端有新版本时，控制台提示一次；输入 `update check` 查看，`update confirm` 自动更新。
 - 每台服务器连接时、以及发现新版本时，检查它的插件版本，过旧就在控制台提示下载地址（插件需要手动替换 jar 并重启 MC 服务器）。
-- 访问 GitHub 和下面的 Mojang 皮肤接口都走“自动选择线路”选中的线路，失败时依次尝试其他可用线路。
+- 访问 GitHub 和下面的 Mojang 皮肤接口都走“自动选择线路”选中的线路，网络失败或被 GitHub 限流（403 / 429）时依次尝试其他线路。
 
 #### 自动更新（后端）
 
@@ -460,8 +499,7 @@ update_check:
 2. 输入 `update confirm`：
    - 从 GitHub 下载后端 zip，按 GitHub 提供的 SHA-256 校验，并核对包内版本号；
    - 被替换的旧文件备份到 `.update/backup-<旧版本>-<时间>/`；
-   - **不会动** `DataAndConfig/`、`config.yml`、`data/`、`.venv/`；
-   - `module/` 里已安装的模块 zip 会一起更新（删掉的模块不会被装回来）；
+   - **不会动** `DataAndConfig/`、`config.yml`、`data/`、`.venv/` 和 `module/`（模块用 `module update` 单独更新）；
    - 完成后机器人自动重启（MCSManager 中实例保持运行），依赖有变化会自动安装。
 3. 只有通过 `start.bat` / `start.sh` 启动时才会自动重启；直接运行 `python -m app` 时需要手动重启。Docker 部署请更新镜像。
 4. 出问题时，把备份目录里的文件复制回来即可回退。
@@ -537,10 +575,11 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `status` | 版本、配置布局、模块、已连接的服务器及其插件版本 |
 | `reload` | 重新读取配置并重新加载全部模块（不重启进程、不重装依赖；配置有误时保持原状） |
 | `module` | 已加载 / 未能加载的模块及原因 |
+| `module check` / `module update <模块名>\|all` / `module install <模块名>` | 检查 / 更新 / 安装模块（完成后自动 reload） |
 | `migrate dataandconfig [confirm]` | 把旧版 `config.yml` + `data/` 拆分到 `DataAndConfig/` |
 | `vpnlist` / `vpnlist scan` | 所有线路及延迟 / 立即重新检测 |
 | `update check` | 检查新版本，并列出各服务器插件版本 |
-| `update confirm` | 下载并安装最新后端（含已安装模块），然后自动重启 |
+| `update confirm` | 下载并安装最新后台外壳，然后自动重启（不改动 `module/`） |
 | `help` | 命令列表（含模块注册的控制台命令） |
 | `website` / `website renew` | （module_MCwebsite）网页状态 / 立即续期 HTTPS 证书 |
 
@@ -555,7 +594,8 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 ```bash
 ./gradlew clean test shadowJar          # 插件 → build/libs/matrix-chat-bridge-<版本>.jar
 cd backend && python -m unittest discover -s tests   # 后端测试（模块直接从 modules_src/ 加载）
-python tools/build_modules.py           # 把 modules_src/<名字>/ 打包成 module/module_<名字>.zip
+python tools/build_modules.py           # 把 modules_src/<名字>/ 打包成 module/module_<名字>.zip（时间戳固定，内容不变则 zip 不变）
+python tools/module_release_plan.py     # 与 GitHub 上各模块最新发布的 SHA-256 对比，列出需要发布的模块
 ```
 
 插件的通用代码按 Spigot API 编译，Paper 专用代码在 `src/paper/` 中，运行时检测到 Paper（及其分支）才加载。

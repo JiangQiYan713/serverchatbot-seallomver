@@ -4,9 +4,9 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **1.1.0-alpha.1** (pre-release). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+> Current version: shell and plugin **1.2.0-alpha.1** (pre-release); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
 >
-> Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`.
+> Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`. Since 1.2 the shell zip **contains no modules**: install and update them with the console commands `module install` / `module update`.
 
 ## Components
 
@@ -17,7 +17,7 @@ Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths 
 │ plugin (.jar)       │ ◄────────── │ admins, port, routes     │ ◄─────────── │          │
 └─────────────────────┘             │ ├ module_MCserver.zip    │              └──────────┘
                                     │ ├ module_game.zip        │
-                                    │ └ module_demo.zip        │
+                                    │ └ module_MCwebsite.zip   │
                                     └─────────────────────────┘
 ```
 
@@ -43,9 +43,11 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 - **Multi-account binding**: one Matrix account may bind several Minecraft names, a name belongs to one Matrix account; `/matrixunbind confirm`, `/matrixbridge admin bind|unbind`; built-in PlaceholderAPI `%matrixbridge_bind_id%` and `%matrixbridge_bind_id_<name>%`
 - `/matrixreg`: entry point for requesting a Matrix account (PAPI condition expression, once per week, request log); issuing invites automatically comes later
 - **Plugin config auto-upgrade**: an old `config.yml` is backed up and merged into the new template, keeping every setting
-- **Backend modules**: drop module zips into `module/`; command clashes are checked on load; `module_demo` documents the API
+- **Backend modules**, released one by one: `module install` / `module update` (checked daily); command clashes are checked on load; `module_demo` documents the API
+- **Unbound players** (no Matrix binding) are left out of the bridge by default, with separate switches for chat, join/quit, deaths, advancements and receiving room messages
+- **Player website** (`module_MCwebsite`): AuthMe login, 3D skin library (upload, several copies, apply in game through SkinsRestorer), inventory and ender chest drawn with vanilla textures plus the server resource pack (offline players through OpenInv), OPs can view anyone's inventory
 - Account binding, mentions, `#list`, `#online` PNG leaderboard, `#ping`, `#game` mini-games, reconnect-spam guard
-- Automatic route selection: direct vs. local proxy/VPN ports, lowest latency wins (`vpnlist` console command)
+- Automatic route selection: direct vs. local proxy/VPN ports, each measured against Matrix, GitHub and Cloudflare; routes reaching all three win, then the lowest average latency; GitHub rate limits (403/429) fall through to the next route (`vpnlist` console command)
 - **Self-update**: `update check` / `update confirm` in the backend console download, verify (SHA-256), install and restart; `config.yml`, `data/` and `.venv/` are kept and replaced files are backed up in `.update/`
 - Plugin version monitoring: outdated plugins on connected servers are reported in the backend console
 - **Player avatars** (`#avatar on`): the skin the server actually shows (SkinsRestorer or online-mode profile) first, then the premium skin of that name, then Steve
@@ -57,7 +59,7 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 
 1. **Bot account** – register e.g. `@chatbot:example.org`, invite it to your room, and copy the room's internal ID (Element → Room settings → Advanced, starts with `!`).
 2. **Backend** – download `matrix-chat-bridge-backend-*.zip` from [Releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases) and extract it.
-   - **Windows**: install [Python 3.11+](https://www.python.org/downloads/) with “Add python.exe to PATH”, run `start.bat`. The first run creates an isolated `.venv`, installs dependencies, writes `DataAndConfig/config_console.yml` and exits. Fill in `matrix.homeserver`, `user_id`, `password`, `room_id`, then run `start.bat` again (module configs such as `config_MCserver.yml` are created on that start). Type `stop` to shut down, `status` to list connected servers. In **MCSManager** use `start.bat` as the start command and `stop` as the stop command.
+   - **Windows**: install [Python 3.11+](https://www.python.org/downloads/) with “Add python.exe to PATH”, run `start.bat`. The first run creates an isolated `.venv`, installs dependencies, writes `DataAndConfig/config_console.yml` and exits. Fill in `matrix.homeserver`, `user_id`, `password`, `room_id`, then run `start.bat` again and type `module install MCserver` (and optionally `module install game`); the module is downloaded, verified and loaded, and `config_MCserver.yml` is created. Type `stop` to shut down, `status` to list connected servers. In **MCSManager** use `start.bat` as the start command and `stop` as the stop command.
    - **Linux**: `./start.sh` (same flow).
    - **Docker**: unchanged from 0.4.x, see [backend/README.md](backend/README.md). Without a config file the backend falls back to the old environment variables.
 3. **Plugin** – put `matrix-chat-bridge-*.jar` into `plugins/`, start the server once, set `bridge.server-id` / `server-name`.
@@ -72,7 +74,7 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
 
 ## Upgrading from 0.x
 
-1. Backend: `update check` / `update confirm` in the 0.5 console (pre-releases must be enabled), or unpack the new zip over the old one. A `module/` folder appears; the old `config.yml` and `data/` keep working unchanged.
+1. Backend: `update check` / `update confirm` in the 0.5 console (pre-releases must be enabled), or unpack the new zip over the old one. On the first start the backend notices that Minecraft and games were used before and installs the `MCserver` and `game` modules from GitHub; the old `config.yml` and `data/` keep working unchanged.
 2. Recommended: type `migrate dataandconfig` (preview) and `migrate dataandconfig confirm`. The backend stops, moves `config.yml` and `data/` into `.update/migrate-<time>/` as a backup, splits them into `DataAndConfig/config_console.yml`, `config_MCserver.yml`, `data_console/bridge.db` (session, admins) and `data_MCserver/mcid_bind.db` + `avatar/` (servers, bindings, avatars), then restarts. Any failure restores the old layout.
 3. Plugin: replace the jar and restart Minecraft; the old config is backed up to `config-backups/` and merged automatically.
 
@@ -82,14 +84,20 @@ Old plugins work with the new backend and vice versa; unbinding, admin binding a
 
 | Module | Provides | Config |
 |---|---|---|
-| `module_MCserver.zip` | Minecraft bridge: plugin WebSocket `/minecraft`, binding, `#list #online #ping #server #avatar #reconnect`, relay, avatars, health notices, plugin version checks | `config_MCserver.yml` |
-| `module_game.zip` | `#game` (also in game when MCserver is installed) | `config_game.yml` |
-| `module_demo.zip` | Example module that does nothing by default; `config_demo.yml` is the developer guide | `config_demo.yml` |
-| `module_MCwebsite.zip` (separate download) | HTTPS player site: log in with Minecraft name + AuthMe password or as a guest; account info, skin, OP / owner widgets, synced widget settings, custom CSS. Opens a port, so it is **not installed by default** | `config_MCwebsite.yml` |
+| `MCserver` | Minecraft bridge: plugin WebSocket `/minecraft`, binding, `#list #online #ping #server #avatar #reconnect`, relay, avatars, health notices, plugin version checks | `config_MCserver.yml` |
+| `MCwebsite` | HTTPS player site (see below); opens a port, configure it first | `config_MCwebsite.yml` |
+| `game` | `#game` (also in game when MCserver is installed) | `config_game.yml` |
+| `demo` | Example module that does nothing by default; `config_demo.yml` is the developer guide | `config_demo.yml` |
 
-Module configs carry a `config_version`; when a newer module ships a higher one, the backend backs up `DataAndConfig/config_<module>.yml` to `DataAndConfig/config-backups/` and fills in the missing keys (whole missing sections are appended with their comments; your values never change).
+Every module is released on its own (tag `module-<Name>-v<version>`, asset `module_<Name>.zip`; unchanged modules are not released again). All of them are on the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=module-&expanded=true) page, each stating the **earliest shell version it was tested with**. Console: `module check` (updates and installable modules), `module update <name>|all`, `module install <name>`; both reload the modules when done. Downloads are verified against GitHub's SHA-256; replaced zips go to `module/.backup/`; a module needing a newer shell (`min_shell`) is refused. The shell checks for module updates daily (`module_updates.auto_check` / `interval` in `config_console.yml`) and only reports them. **`update confirm` (shell update) never touches `module/`.**
 
-**module_MCwebsite** needs module_MCserver and plugin 1.1.0+. The plugin reports installed companions: AuthMe and PlaceholderAPI are required for password login (guests only otherwise); dynmap (map widget), SkinsRestorer, Residence / XConomy (shown in account info) and OpenInv (detected only, for now) are optional. Roles: guest → player (AuthMe password) → OP (`ops.json`) → owner (listed in `owners` **and** OP); players cannot see or request OP / owner widgets. Failed logins are limited per IP and per account. HTTPS: `self_signed` (default), `files` (your certificate, optionally renewed by `https.renew.command`; sample Cloudflare DNS scripts for Posh-ACME and acme.sh are copied to `data_MCwebsite/scripts/`), or `cloudflare_origin` (Cloudflare Origin CA via API token). Cloudflare is reached through the route chosen by the backend's route scan; renew scripts get it as `HTTPS_PROXY`. Passwords cross the backend ↔ plugin WebSocket, so use `wss://` or a private network when the two are on different machines.
+Configs (shell and modules) carry a `config_version`; when a newer version ships a higher one, the backend backs the file up to `DataAndConfig/config-backups/` and copies the missing keys, with their comments, from the example into the matching place of your file. Your values and comments stay.
+
+**module_MCwebsite** needs module_MCserver and plugin 1.2.0+. AuthMe and PlaceholderAPI are required for password login (guests only otherwise). Optional: **SkinsRestorer** 15.9+ (skin widget; on offline-mode servers it is the only source of a player's skin), **OpenInv** (offline players' inventories, and offline PlaceholderAPI values by loading the player file), dynmap (map widget), Residence / XConomy (account info). Roles: guest → player (AuthMe password) → OP (`ops.json`) → owner (listed in `owners` **and** OP); players cannot see or request OP / owner widgets or other players' inventories.
+- **Skins**: 3D viewer with a progress bar; the ⚙ button sets background colour and brightness, light direction / angle / intensity, outer layer, arm model, rotation (synced per account). The first visit stores the current SkinsRestorer skin as copy one; players upload 64×64 PNGs as further copies and “enable” one: the plugin has MineSkin sign it through SkinsRestorer and makes it the player's skin (immediately when online).
+- **Inventories**: inventory, armour, off-hand, hotbar and ender chest with tooltips. Icons use the vanilla client of the server's version (downloaded from Mojang on first use, only item/block textures, models and names kept) overlaid by the server resource pack (`resource-pack` in server.properties or `inventory.resource_pack_url`), including CustomModelData / item_model.
+- Offline-mode UUIDs are name-based, so the site never looks skins up at Mojang by name. Offline PlaceholderAPI values come from OpenInv when possible, otherwise from the player's last online visit (dated).
+- Failed logins are limited per IP and per account. HTTPS: `self_signed` (default), `files` (your certificate, optionally renewed by `https.renew.command`; sample Cloudflare DNS scripts for Posh-ACME and acme.sh are copied to `data_MCwebsite/scripts/`), or `cloudflare_origin` (Cloudflare Origin CA via API token). Cloudflare is reached through the chosen route. Passwords cross the backend ↔ plugin WebSocket, so use `wss://` or a private network when the two are on different machines.
 
 With an empty `module/` the backend runs as a bare shell. A module whose Matrix commands, console commands, WebSocket paths or shared services clash with the shell (`#help #admin #module`) or another module is refused as a whole; `#module` and the console `module` command show why.
 
@@ -121,7 +129,7 @@ rooms:                       # optional per-server overrides (internal room IDs)
   server-status: ""
 ```
 
-**Unbound players** (backend `config_MCserver.yml`, both `false` by default): `unbound_players.send_chat` decides whether chat from players without a Matrix binding reaches Matrix and other servers; `unbound_players.receive_messages` whether they see Matrix / relay messages in game. The backend filters by its binding data and tells the plugin after the handshake. PlaceholderAPI placeholders are resolved one by one; an unknown or failing one is kept as written.
+**Unbound players** (backend `config_MCserver.yml`, both `false` by default): `unbound_players.send_chat` decides whether chat from players without a Matrix binding reaches Matrix and other servers; `unbound_players.receive_messages` whether they see Matrix / relay messages in game; `send_join_quit`, `send_death` and `send_advancement` do the same for their join/quit, death and advancement messages. The backend filters by its binding data and tells the plugin after the handshake. PlaceholderAPI placeholders are resolved one by one; an unknown or failing one is kept as written.
 
 **Backend** `DataAndConfig/config_console.yml` ([example](backend/config_console.example.yml)) and `config_MCserver.yml` ([example](backend/modules_src/MCserver/config_MCserver.example.yml))
 
@@ -156,14 +164,15 @@ Rooms the bot cannot join fall back to `room_id`. Rich text in both directions i
 
 Matrix (`#` = `!`): shell `#help`, `#module`, `#admin …`; MCserver `#bind`, `#list`, `#online`, `#ping`, `#game help`, `#reconnect status|clear|help`; admins: `#server …`, `#avatar …`, `#reconnect list|clear`; game `#game help`.
 
-Backend console: `stop` / `status` / `reload` (re-read config and reload modules in-process) / `module` / `migrate dataandconfig [confirm]` / `vpnlist` / `vpnlist scan` / `update check` / `update confirm` / `help`. Automatic restart after an update needs `start.bat` / `start.sh`; Docker users pull a new image. Admin CLI: `python -m app.admin -h`.
+Backend console: `stop` / `status` / `reload` (re-read config and reload modules in-process) / `module` / `module check` / `module update <name>|all` / `module install <name>` / `migrate dataandconfig [confirm]` / `vpnlist` / `vpnlist scan` / `update check` / `update confirm` (shell only) / `help`. Automatic restart after an update needs `start.bat` / `start.sh`; Docker users pull a new image. Admin CLI: `python -m app.admin -h`.
 
 ## Build
 
 ```bash
 ./gradlew clean test shadowJar
 cd backend && python -m unittest discover -s tests
-python tools/build_modules.py     # modules_src/<name>/ -> module/module_<name>.zip
+python tools/build_modules.py     # modules_src/<name>/ -> module/module_<name>.zip (fixed timestamps)
+python tools/module_release_plan.py   # which modules changed since their last release
 ```
 
 ## Documentation

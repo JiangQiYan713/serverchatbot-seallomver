@@ -64,6 +64,10 @@ class WebsiteOptions:
     allow_css: bool
     max_css_bytes: int
     https: HttpsOptions
+    max_skin_copies: int = 10
+    vanilla_textures: bool = True
+    resource_pack_url: str = ""      # "" = what the server reports, "none" = no pack
+    resource_pack_max_bytes: int = 100 * 1024 * 1024
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -74,6 +78,11 @@ class WebsiteOptions:
         info = _section(raw, "player_info")
         dynmap = _section(raw, "dynmap")
         custom = _section(raw, "customization")
+        skins = _section(raw, "skins")
+        inventory = _section(raw, "inventory")
+        pack_url = str(inventory.get("resource_pack_url", "") or "").strip()
+        if pack_url and pack_url.casefold() != "none" and urlsplit(pack_url).scheme not in {"http", "https"}:
+            raise ValueError("inventory.resource_pack_url 必须是 http(s) 网址、none 或留空")
 
         public_url = str(server.get("public_url", "") or "").strip().rstrip("/")
         origin = ""
@@ -120,4 +129,8 @@ class WebsiteOptions:
             allow_css=_bool(custom, "allow_custom_css", True, "customization"),
             max_css_bytes=_int(custom, "max_css_kb", 64, "customization") * 1024,
             https=HttpsOptions.from_config(raw.get("https"), data_dir, config_base),
+            max_skin_copies=min(_int(skins, "max_copies", 10, "skins"), 50),
+            vanilla_textures=_bool(inventory, "vanilla_textures", True, "inventory"),
+            resource_pack_url=pack_url,
+            resource_pack_max_bytes=_int(inventory, "resource_pack_max_mb", 100, "inventory") * 1024 * 1024,
         )

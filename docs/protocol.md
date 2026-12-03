@@ -204,3 +204,17 @@ Actions (all refused when the plugin has `website.enabled: false`):
 | `web.overview` | — | `players` (`name`, `op`, `world`, `pingMs`), `onlineCount`, `maxPlayers`, `minecraftVersion`, `tps`, `mspt` |
 
 With `unbound_players.send_chat: false` the backend still acknowledges an unbound player's `player_chat` but does not forward it to Matrix, relay it, or run in-game `#` commands.
+
+## 1.2.0 additions
+
+No new envelope types; new `module_request` actions and fields (plugin 1.2.0):
+
+| `action` | `data` | Result |
+|---|---|---|
+| `web.player` | as before | adds `offlineAccount` (UUID is name-based, version 3) and `placeholderSource`: `online`, `openinv` (offline player loaded from the player file through OpenInv's `loadPlayer`, no join event) or `offline` (`OfflinePlayer` only). `skinTexture` is no longer sent |
+| `web.overview` | — | adds `onlineMode` and, when server.properties has one, `resourcePack` (`url`, `sha1`) |
+| `web.inventory` | `player` | `available`, `reason` when not; otherwise `online`, `source` (`online` / `openinv`), `selectedSlot`, `inventory` and `enderChest`: lists of items `{slot, id, count, name?, lore?, enchantments? [{id, level}], glint?, damage?, maxDamage?, customModelData?, itemModel?, color?}`. Player inventory slots: 0–8 hotbar, 9–35 main, 36–39 boots → helmet, 40 off-hand |
+| `web.skin.current` | `player` | SkinsRestorer's skin for the player: `found`, `url` (textures.minecraft.net), `variant` (`classic` / `slim`). Runs off the main thread |
+| `web.skin.apply` | `player`, `png` (base64, ≤ 48 KB), `variant` | MineSkin signs the PNG through SkinsRestorer, which stores it as a custom skin and sets it for the player (re-applied at once when online): `skin`, `url`, `variant`, `appliedNow` |
+
+The backend filters `player_join` / `player_quit`, `player_death` and `player_advancement` of unbound players with `unbound_players.send_join_quit`, `send_death` and `send_advancement` (default false), acknowledging them like dropped chat.

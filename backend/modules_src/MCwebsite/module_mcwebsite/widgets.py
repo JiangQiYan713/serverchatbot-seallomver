@@ -1,6 +1,7 @@
 """Widget catalogue and per-account widget settings."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,14 +20,46 @@ class Widget:
 WIDGETS: tuple[Widget, ...] = (
     Widget("server", "服务器概况", "guest", description="在线人数、版本"),
     Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量"),
-    Widget("skin", "皮肤", "player", description="当前皮肤预览与下载"),
+    Widget("skin", "皮肤", "player", requires="SkinsRestorer",
+           description="3D 皮肤预览、皮肤库（上传 / 多个副本 / 启用）"),
+    Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱"),
     Widget("map", "地图", "player", requires="dynmap", description="dynmap 网页地图"),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS"),
+    Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）"),
     Widget("plugins", "插件检测", "op", description="各服务器已安装的联动插件"),
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书"),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
 THEMES = ("auto", "light", "dark")
+VIEWER_DEFAULTS: dict[str, Any] = {
+    "background": "#2b3038",   # colour picked in the viewer's settings
+    "brightness": 100,         # % applied to that colour, 0–200
+    "lightAzimuth": 45,        # degrees around the player, 0–359
+    "lightElevation": 35,      # degrees above the horizon, -90–90
+    "lightIntensity": 100,     # %, 0–300
+    "outerLayer": True,        # hat / jacket / sleeves / pants layer
+    "model": "auto",           # auto (the copy's own) / classic / slim
+    "rotate": True,
+}
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def normalise_viewer(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    result = dict(VIEWER_DEFAULTS)
+    if isinstance(raw.get("background"), str) and _COLOUR.fullmatch(raw["background"]):
+        result["background"] = raw["background"].lower()
+    for key, low, high in (("brightness", 0, 200), ("lightAzimuth", 0, 359),
+                           ("lightElevation", -90, 90), ("lightIntensity", 0, 300)):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            result[key] = int(min(high, max(low, value)))
+    for key in ("outerLayer", "rotate"):
+        if isinstance(raw.get(key), bool):
+            result[key] = raw[key]
+    if raw.get("model") in {"auto", "classic", "slim"}:
+        result["model"] = raw["model"]
+    return result
 
 
 def allowed(widget: Widget, role: str) -> bool:
@@ -64,7 +97,7 @@ def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
         if widget_id not in seen:
             order.append({"id": widget_id, "enabled": True})
     theme = raw.get("theme") if raw.get("theme") in THEMES else "auto"
-    return {"widgets": order, "theme": theme}
+    return {"widgets": order, "theme": theme, "viewer": normalise_viewer(raw.get("viewer"))}
 
 
 def merge_saved(previous: Any, update: Any) -> dict[str, Any]:
@@ -85,4 +118,5 @@ def merge_saved(previous: Any, update: Any) -> dict[str, Any]:
     return {
         "widgets": widgets + kept,
         "theme": update.get("theme") if update.get("theme") in THEMES else previous.get("theme", "auto"),
+        "viewer": normalise_viewer(update.get("viewer", previous.get("viewer"))),
     }

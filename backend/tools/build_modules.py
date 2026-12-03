@@ -1,14 +1,16 @@
 """Packs backend/modules_src/<name>/ into module_<name>.zip files.
 
-    python tools/build_modules.py [--bundled-only] [output_dir]   (default: backend/module)
+    python tools/build_modules.py [output_dir] [Name ...]   (default: backend/module, all modules)
 
-Release builds put the zips both inside the backend zip (module/) and next
-to it as separate release assets. Modules with ``bundled: false`` in
-module.yml (e.g. MCwebsite, which opens a public port) are only released as
-separate assets; ``--bundled-only`` skips them.
+Each module is released on its own (tag ``module-<Name>-v<version>``, asset
+``module_<Name>.zip``); the backend zip contains no modules. Zips are built
+with fixed timestamps, so an unchanged module gives a byte-identical zip:
+compare the printed SHA-256 with the digest of the last release asset to see
+whether a module needs a new release at all (tools/module_release_plan.py).
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 import zipfile
 from pathlib import Path
@@ -20,18 +22,18 @@ SOURCE = BACKEND / "modules_src"
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 
 
-def bundled(folder: Path) -> bool:
-    manifest = yaml.safe_load((folder / "module.yml").read_text(encoding="utf-8")) or {}
-    return manifest.get("bundled", True) is not False
+def manifest(folder: Path) -> dict:
+    return yaml.safe_load((folder / "module.yml").read_text(encoding="utf-8")) or {}
 
 
-def build(output: Path, bundled_only: bool = False) -> list[Path]:
+def build(output: Path, names: list[str] | None = None) -> list[Path]:
     output.mkdir(parents=True, exist_ok=True)
+    wanted = {name.casefold() for name in names or []}
     built = []
     for folder in sorted(SOURCE.iterdir()):
         if not (folder / "module.yml").is_file():
             continue
-        if bundled_only and not bundled(folder):
+        if wanted and folder.name.casefold() not in wanted:
             continue
         target = output / f"module_{folder.name}.zip"
         files = sorted(
@@ -49,7 +51,9 @@ def build(output: Path, bundled_only: bool = False) -> list[Path]:
 
 
 if __name__ == "__main__":
-    arguments = [a for a in sys.argv[1:] if a != "--bundled-only"]
+    arguments = sys.argv[1:]
     destination = Path(arguments[0]) if arguments else BACKEND / "module"
-    for path in build(destination, bundled_only="--bundled-only" in sys.argv):
-        print(path)
+    for path in build(destination, arguments[1:]):
+        meta = manifest(SOURCE / path.stem.removeprefix("module_"))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        print(f"{path}  {meta.get('name')} {meta.get('version')}  sha256:{digest}")
