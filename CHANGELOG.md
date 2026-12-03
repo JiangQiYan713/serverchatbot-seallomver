@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.3.0-alpha.1 - 2026-12-03
+
+Pre-release. Shell and plugin 1.3.0-alpha.1; modules MCserver 1.3.0-alpha.1 and
+MCwebsite 1.3.0-alpha.1 (both need shell 1.3.0-alpha.1); game and demo unchanged.
+
+Code layout
+- Every part is organised by feature: shell `app/{config,console,core,database,
+  matrix,modules,network,updates,util}`, MCserver `core/ connection/ bridge/
+  binding/ guard/ commands/ avatars/`, MCwebsite `core/ auth/ servers/ widgets/
+  settings/ skins/ inventory/icons/ players/ export/ share/ audit/ …`, the web
+  front end as ES modules (`web/assets/js/`, `widgets/`), the plugin in
+  `command/ event/ bridge/ … web/{auth,player,inventory,skin,files}/`. Large
+  classes (Database, BotCore, MinecraftModule, WebApp, WebStore) are split into
+  mixins, one per concern. `app.config`, `app.database`, `app.network`,
+  `app.updates`, `app.formatting`, `app.mentions`, `app.schedule`,
+  `app.selfupdate` and `python -m app.admin` keep working for 1.0–1.2 modules.
+- Rarely changed large files ship compressed: `skinview3d.bundle.js.gz`
+  (served gzip-encoded) and texture caches stored as segment zips
+  (textures / models / items / lang) instead of thousands of loose files.
+
+module_MCserver 1.3.0-alpha.1
+- `plugin_settings` (global + servers.<id>): bridging settings pushed to
+  plugins with `bridge.settings-source: backend` in `bridge_policy.settings`;
+  rooms set there win for such servers. config_version 4.
+
+Plugin 1.3.0-alpha.1
+- `bridge.settings-source: plugin | backend` (config-version 4); with
+  `backend` the pushed sections (events, inbound, relay, message-format,
+  placeholderapi, formatting, rooms, binding texts) are laid over config.yml.
+- New module requests: `web.password.change` (AuthMe `changePassword` after
+  AuthMe's own password rules), `web.files.list` / `web.files.read` (the
+  player's playerdata .dat, stats and advancements, chosen by UUID, 32 KB
+  chunks; online players are saved first).
+
+module_MCwebsite 1.3.0-alpha.1
+- Several servers: one authentication server (AuthMe, ops.json), data from
+  every data server (`minecraft.data_servers`); account info per server,
+  inventory server switch, icon sets per server version / resource pack,
+  `skins.server_id`.
+- Data export: contents and formats (JSON / CSV / TXT), background queue
+  (survives closing the page), one task per player, cooldown (10 min),
+  controlled load, AES-256 zip with the AuthMe password or a one-time
+  generated password, sources in `说明.txt` / `MANIFEST.json`, packages kept
+  6 h in `data_MCwebsite/exports/`. New dependency: pyzipper.
+- File sharing: OP / owner upload (description required, optional internal
+  version, unique hierarchical tags stored as `web/share/<tag path>/`),
+  search, tag tree, uploader / extension filters, sorting, list / grid view,
+  Range downloads.
+- AuthMe password changes: players with the old password, OP / owner for
+  anyone (OP / owner accounts need an owner); other web sessions end.
+- Sensitive-operation log: players see their own entries, OP / owner all,
+  only owners delete (the deletion is logged too).
+- config_version 3: `minecraft.data_servers`, `skins.server_id`, `password`,
+  `export`, `share`.
+
 ## 1.2.0-alpha.1 - 2026-12-03
 
 Pre-release. Shell and plugin 1.2.0-alpha.1; modules MCserver 1.2.0-alpha.1,

@@ -397,15 +397,21 @@ class IconRendererTest(unittest.TestCase):
         root = Path(self.directory.name)
         self.vanilla, self.pack = root / "vanilla", root / "pack"
 
+        from module_mcwebsite.inventory.icons.layers import write_member
+
+        writers: dict[Path, dict] = {}
+
+        def put(base: Path, name: str, data: bytes) -> None:
+            base.mkdir(parents=True, exist_ok=True)
+            write_member(writers.setdefault(base, {}), base, name, data)
+
         def texture(base: Path, ns: str, path: str, colour) -> None:
-            target = base / "assets" / ns / "textures" / f"{path}.png"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            Image.new("RGBA", (16, 16), colour).save(target)
+            buffer = io.BytesIO()
+            Image.new("RGBA", (16, 16), colour).save(buffer, "PNG")
+            put(base, f"assets/{ns}/textures/{path}.png", buffer.getvalue())
 
         def model(base: Path, ns: str, path: str, data) -> None:
-            target = base / "assets" / ns / "models" / f"{path}.json"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(data))
+            put(base, f"assets/{ns}/models/{path}.json", json.dumps(data).encode())
 
         texture(self.vanilla, "minecraft", "item/stick", (255, 0, 0, 255))
         texture(self.vanilla, "minecraft", "block/stone", (128, 128, 128, 255))
@@ -423,12 +429,13 @@ class IconRendererTest(unittest.TestCase):
         texture(self.pack, "myplugin", "item/wand", (0, 0, 255, 255))
         model(self.pack, "myplugin", "item/wand", {"parent": "minecraft:item/generated", "textures": {"layer0": "myplugin:item/wand"}})
         # 1.21.4+ item definition with range_dispatch on custom_model_data
-        definition = self.pack / "assets" / "minecraft" / "items" / "paper.json"
-        definition.parent.mkdir(parents=True)
-        definition.write_text(json.dumps({"model": {
+        put(self.pack, "assets/minecraft/items/paper.json", json.dumps({"model": {
             "type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data",
             "entries": [{"threshold": 3, "model": {"type": "minecraft:model", "model": "myplugin:item/wand"}}],
-            "fallback": {"type": "minecraft:model", "model": "minecraft:item/stick"}}}))
+            "fallback": {"type": "minecraft:model", "model": "minecraft:item/stick"}}}).encode())
+        for segment_writers in writers.values():
+            for writer in segment_writers.values():
+                writer.close()
         from module_mcwebsite.inventory.icons.layers import AssetLayers
         from module_mcwebsite.inventory.icons.render import IconRenderer
 
@@ -474,6 +481,8 @@ class IconRendererTest(unittest.TestCase):
                 count = extract_assets(archive, Path(directory), only_minecraft=False)
             self.assertEqual(1, count)
             self.assertFalse((Path(directory) / "evil.png").exists())
+            with zipfile.ZipFile(Path(directory) / "textures.zip") as segment:
+                self.assertEqual(["assets/minecraft/textures/item/ok.png"], segment.namelist())
 
 
 class VersionTest(unittest.TestCase):

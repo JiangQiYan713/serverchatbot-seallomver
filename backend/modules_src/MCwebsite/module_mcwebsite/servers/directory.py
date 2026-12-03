@@ -52,17 +52,60 @@ class ServerDirectory:
         except api.RequestError as error:
             raise ApiError(503, str(error)) from error
 
-    def _integrations(self) -> dict[str, Any]:
-        server = self.auth_server()
-        return server["integrations"] if server else {}
+    def data_servers(self, integration: str = "") -> list[dict[str, Any]]:
+        """Connected servers whose plugin answers website requests: all of
+        them, or those in minecraft.data_servers. With ``integration``,
+        only servers where that plugin is installed."""
+        allowed = set(self.options.data_servers)
+        result = []
+        for server in self._servers():
+            if "module_request" not in server["features"]:
+                continue
+            if allowed and server["serverId"] not in allowed and server["serverId"] != self.options.server_id:
+                continue
+            if integration and not server["integrations"].get(integration):
+                continue
+            result.append(server)
+        auth = self.auth_server()
+        # The authentication server first, then the others by name.
+        result.sort(key=lambda s: (auth is None or s["serverId"] != auth["serverId"], s["displayName"]))
+        return result
 
-    async def _overview_data(self) -> tuple[str, dict[str, Any]] | None:
-        server = self.auth_server()
+    def server_for(self, server_id: str | None, integration: str = "",
+                   preferred: str = "") -> dict[str, Any]:
+        """The server a request is about: ``?server=`` when given (it must be
+        a data server, with ``integration`` installed), else ``preferred``,
+        else the authentication server, else the first data server."""
+        candidates = self.data_servers(integration)
+        if server_id:
+            found = next((s for s in candidates if s["serverId"] == server_id), None)
+            if found is None:
+                raise ApiError(404, "没有这台服务器" + (f"，或它没有安装 {integration}" if integration else ""))
+            return found
+        if not candidates:
+            raise ApiError(503, "没有已连接的服务器" + (f"装有 {integration}" if integration else ""))
+        for wanted in (preferred, self.options.server_id, (self.auth_server() or {}).get("serverId")):
+            found = next((s for s in candidates if wanted and s["serverId"] == wanted), None)
+            if found is not None:
+                return found
+        return candidates[0]
+
+    def _integrations(self) -> dict[str, Any]:
+        """Companion plugins installed on any data server (name → version)."""
+        result: dict[str, Any] = {}
+        for server in [self.auth_server(), *self.data_servers()]:
+            for name, version in ((server or {}).get("integrations") or {}).items():
+                if version and not result.get(name):
+                    result[name] = version
+        return result
+
+    async def _overview_data(self, server: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]] | None:
+        server = server or self.auth_server()
         if server is None or "module_request" not in server["features"]:
             return None
-        cached = self._overview
-        if cached and cached[1] == server["serverId"] and time.time() - cached[0] < OVERVIEW_TTL_SECONDS:
-            return server["displayName"], cached[2]
+        cached = self._overview.get(server["serverId"])
+        if cached and time.time() - cached[0] < OVERVIEW_TTL_SECONDS:
+            return server["displayName"], cached[1]
         data = await self._request(server["serverId"], "web.overview", {})
-        self._overview = (time.time(), server["serverId"], data)
+        self._overview[server["serverId"]] = (time.time(), data)
         return server["displayName"], data

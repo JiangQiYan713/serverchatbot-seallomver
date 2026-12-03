@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **1.2.0-alpha.1**（预发布）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **1.3.0-alpha.1**（预发布）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -77,7 +77,8 @@
 - 玩家掉线重连刷屏保护
 - **玩家头像**（`#avatar on` 开启）：优先使用服务器 SkinsRestorer 皮肤，其次正版皮肤，最后 Steve
 - **未绑定玩家的桥接范围**：没有绑定 Matrix 的玩家默认不参与桥接（聊天、上下线、死亡、进度、接收房间消息各有开关）
-- **玩家网页**（`module_MCwebsite`）：AuthMe 密码登录，3D 皮肤库（上传 / 多副本 / 一键启用到游戏，经 SkinsRestorer），背包与末影箱（原版材质 + 服务器资源包，离线玩家经 OpenInv），OP 查看任意玩家背包
+- **玩家网页**（`module_MCwebsite`）：AuthMe 密码登录（群组服用登录服认证，数据来自每台子服），3D 皮肤库（上传 / 多副本 / 一键启用到游戏，经 SkinsRestorer），背包与末影箱（原版材质 + 服务器资源包，离线玩家经 OpenInv），**数据导出**（加密 zip，后台排队），**文件分享**（标签树、搜索、筛选），在网页修改 AuthMe 密码，**敏感操作记录**
+- **群组服统一配置**：各服插件可以改为服从后台 `config_MCserver.yml` 的 `plugin_settings`（全局 + 按服务器），也可以继续只用自己的 config.yml
 
 **运维**
 - Windows 10/11 一键 `start.bat`，前台运行，兼容 MCSManager，控制台输入 `stop` 关闭，`reload` 不重启进程重载配置与模块
@@ -264,7 +265,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ### 玩家网页（module_MCwebsite）
 
-需要 `module_MCserver` 和 1.2.0 以上的插件。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
+需要 `module_MCserver` 和 1.3.0 以上的插件，**认证服和每台子服都要装插件**。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
 
 - **必选**：AuthMe（BungeeCord 群组服用 AuthMeBungee 时，指登录服上的 AuthMe）、PlaceholderAPI。缺少时网页只能游客进入。
 - **可选**：
@@ -277,8 +278,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 | 身份 | 怎么得到 | 能看到的组件 |
 |---|---|---|
 | 游客 | “以游客身份进入” | 服务器概况 |
-| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、地图 |
-| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、插件检测 |
+| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、地图；顶栏“文件分享” |
+| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、管理员（改密码、全部敏感操作记录）、插件检测；上传和管理分享文件 |
 | owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
 
 - 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件和别人的背包（服务器端拒绝）。OP 查看别人背包会记在后台日志里。
@@ -298,6 +299,27 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - 物品图标 = 原版材质 + 服务器资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称），资源包取 `server.properties` 的 `resource-pack`（也可在 `inventory.resource_pack_url` 指定）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。下载都走后台的线路检测。
 
 **离线玩家的数据**：离线服的 UUID 按名字生成（版本 3），网页不会再按名字去 Mojang 查（那样会查到同名正版玩家）。离线玩家的 PAPI 变量：装了 OpenInv 时读取存档后解析；仍然解析不出的（有些扩展只认在线玩家），显示该玩家上次在线时的值并注明时间。
+
+**多服务器（BungeeCord 等群组服）**：登录和 OP 判断只用一台**认证服务器**（`minecraft.server_id`，一般是装 AuthMe 的登录服）；账号信息里的变量、背包、数据导出从**数据服务器**读取（`minecraft.data_servers`，留空 = 所有已连接的服务器），网页上按服务器分栏或用下拉框切换。各子服可以装不同的联动插件（如只在生存服装 XConomy），某个插件只要有一台服务器装了，对应组件就会显示。皮肤用 `skins.server_id`（留空：认证服，没装 SkinsRestorer 就用第一台装了的）。
+
+**账号安全与敏感操作记录**：
+
+- 玩家在“账号安全”里用旧密码修改自己的 AuthMe 密码；OP / owner 在“管理员”组件里直接修改自己或别人的密码（修改 OP 或 owner 的密码需要 owner）。新密码要符合 AuthMe 自己的规则（长度、常见密码、字符），由认证服的插件调用 AuthMe 修改。改完后该账号在其他设备上的网页登录会失效。
+- 敏感操作：修改密码（成功和失败都记）、OP 查看他人背包、创建 / 下载 / 删除数据包、上传 / 修改 / 删除分享文件和标签、删除记录本身。玩家只能看到与自己相关的记录（自己做的或针对自己的）；OP / owner 在“管理员”组件看全部；**只有 owner 能删除**，删除本身也会留下一条记录。
+
+**数据导出**：
+
+- 玩家选择要导出的内容（各服的账号信息与 Matrix 绑定、PAPI 变量、背包与末影箱、存档文件 `playerdata/<uuid>.dat` / 统计 / 进度，皮肤库，网页设置与记录）和格式（JSON 始终包含，可选 CSV 表格、TXT 说明），后台排队生成；页面上有任务列表和进度条，关掉网页任务也会继续。
+- 每人同时只能有 1 个任务；每次完成后冷却 `export.cooldown_minutes`（默认 10 分钟）。全站同时进行的任务数 `export.max_parallel`（默认 1），向游戏服请求之间间隔 `step_delay_ms`，大文件按 32 KB 分段读取，负载可控。
+- 压缩包用 **AES-256** 加密，密码二选一：玩家的 AuthMe 密码（当场校验，只在内存里保存到打包完成），或网站生成、只显示一次的 16 位密码。请用 7-Zip / WinRAR / Bandizip 打开（Windows 资源管理器自带的解压不支持 AES）。
+- 包里的 `说明.txt` 和 `MANIFEST.json` 写明每个文件的来源（哪台服务器、插件的哪个请求或网站的哪张表、采集时间、SHA-256）。
+- 数据包放在 `DataAndConfig/data_MCwebsite/exports/`，可以随时重新下载，默认 `export.keep_hours: 6` 小时后自动删除。
+
+**文件分享**（顶栏“文件分享”按钮）：
+
+- OP / owner 上传文件：标题默认取文件名，**描述必填**，内部版本号可选，选择或新建标签。登录玩家可以浏览和下载（游客默认不行，`share.allow_guest_download`）。
+- 标签名全站唯一，可以有上下级，写成 `客户端/电脑/java/PCL`；文件按标签路径存放在 `DataAndConfig/data_MCwebsite/web/share/客户端/电脑/java/PCL/`，可以直接在服务器上查看。
+- 支持搜索（标题、描述、文件名、版本、标签）、点标签查看（含下级标签）、按上传者筛选、按后缀分类、按上传时间 / 大小 / 名称 / 下载次数排序、列表或平铺显示；下载支持断点续传。单个文件上限 `share.max_upload_mb`（默认 1024 MB）。
 
 HTTPS 证书（`https.mode`）：
 
@@ -431,6 +453,27 @@ health:
 ```
 
 豁免时段内断线又恢复，不会发任何通知；若时段结束仍未恢复，再发送告警。开服报告和关服通知不受豁免影响。
+
+#### 群组服统一配置（插件 config.yml + 后端 config_MCserver.yml）
+
+插件 `bridge.settings-source`：
+
+- `plugin`（默认）：只用本服的 config.yml，和以前一样。
+- `backend`：后台 `config_MCserver.yml` 的 `plugin_settings` 里写了的项覆盖本服 config.yml 的同名项，没写的仍用本服配置。先应用 `global`，再应用 `servers.<服务器 ID>`。
+
+```yaml
+# 后端 config_MCserver.yml
+plugin_settings:
+  global:
+    message-format:
+      chat: "{avatar}[{server}]<{player}> {message}"
+  servers:
+    lobby:            # 登录服不转发聊天
+      events:
+        player-chat: false
+```
+
+可以由后台下发的段：`events`、`inbound`、`relay`、`message-format`、`placeholderapi`、`formatting`、`rooms`、`binding`（只限提示文字）；连接地址、token、registration、website、看门狗始终只读插件自己的 config.yml。设置在每次连接后台时下发，插件控制台会提示“已应用后台下发的桥接设置（N 项）”；`/matrixbridge reload` 后重新下发。
 
 #### 绑定与 Matrix 账号申请（插件 config.yml）
 
@@ -601,6 +644,27 @@ python tools/module_release_plan.py     # 与 GitHub 上各模块最新发布的
 发布约定：外壳与插件用标签 `v<版本>`；模块用标签 `module-<模块名>-v<版本>`，附件 `module_<模块名>.zip`，发布说明里写一行 `通过测试的最早外壳版本：<版本>`（`module check` 读取它），并包含单词 `bridgemodule`（模块发布页 `releases?q=bridgemodule` 靠它筛选）。外壳发布说明里链接模块发布页时把这个词写成 `bridge%6Dodule`，避免外壳发布自己也被搜出来。
 
 插件的通用代码按 Spigot API 编译，Paper 专用代码在 `src/paper/` 中，运行时检测到 Paper（及其分支）才加载。
+
+### 代码结构
+
+1.3 起各部分都按功能分目录，同一类功能放在同一个目录里，每个包的 `__init__.py`（Java 为包内的类注释）列出了目录下各文件的作用：
+
+```text
+backend/app/                  后台外壳
+  config/ console/ core/ database/ matrix/ modules/ network/ updates/ util/
+  modapi.py                   模块开发接口（唯一的公开接口）
+  formatting.py mentions.py schedule.py selfupdate.py admin.py   兼容 1.0–1.2 模块的旧导入路径
+backend/modules_src/MCserver/module_mcserver/
+  core/ connection/ bridge/ binding/ guard/ commands/ avatars/
+backend/modules_src/MCwebsite/module_mcwebsite/
+  core/ auth/ servers/ widgets/ settings/ skins/ inventory/icons/ players/
+  export/ share/ audit/ https/ config/ bundled/ web/(assets/js/widgets/)
+src/main/java/dev/serverchatbot/matrixbridge/   插件
+  command/ event/ bridge/ config/ net/ protocol/ format/ placeholder/ platform/
+  bind/ register/ skin/ web/{auth,player,inventory,skin,files}/
+```
+
+不常修改的大文件以压缩形式随模块分发、在运行时使用：网页的 3D 引擎是 `skinview3d.bundle.js.gz`，浏览器请求时直接发送压缩版；物品材质缓存按类别存成 `textures.zip`、`models.zip`、`items.zip`、`lang.zip` 几个压缩分段，不再展开成几千个小文件。
 
 ---
 

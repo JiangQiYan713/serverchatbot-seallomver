@@ -102,6 +102,7 @@ class AuthRoutes:
             ],
             "settings": normalise_settings(saved, visible),
             "canSync": not session.guest,
+            "share": self.options.share_enabled and (not session.guest or self.options.share_guest_download),
             "customCss": (
                 {"allowed": self.options.allow_css, "maxBytes": self.options.max_css_bytes,
                  "active": bool(self.store.css(session.name))}

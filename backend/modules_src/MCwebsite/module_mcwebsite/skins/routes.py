@@ -24,12 +24,10 @@ class SkinRoutes:
     """Skin library through SkinsRestorer: /api/skins…, /api/skin.png."""
 
     def _skin_server(self) -> dict[str, Any]:
-        server = self.auth_server()
-        if server is None or "module_request" not in server["features"]:
-            raise ApiError(503, "MC 服务器当前没有连接")
-        if not server["integrations"].get("SkinsRestorer"):
-            raise ApiError(404, "服务器没有安装 SkinsRestorer，皮肤功能不可用")
-        return server
+        """skins.server_id, else the authentication server, else any data
+        server with SkinsRestorer (on a BungeeCord network SkinsRestorer
+        usually runs on every backend server in proxy mode)."""
+        return self.server_for(None, "SkinsRestorer", preferred=self.options.skin_server_id)
 
     def _skin_session(self, request: web.Request) -> Session:
         session = self._require(request, player=True)

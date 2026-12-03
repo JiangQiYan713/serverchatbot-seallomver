@@ -77,3 +77,12 @@ class SessionStore:
             "SELECT role, COUNT(*) AS n FROM sessions WHERE expires > ? GROUP BY role", (time.time(),)
         ).fetchall()
         return {row["role"]: int(row["n"]) for row in rows}
+
+    def delete_sessions_for(self, name: str, keep_hash: str = "") -> int:
+        """Logs an account out everywhere (after a password change), except
+        the session with ``keep_hash``."""
+        with self._connection:
+            cursor = self._connection.execute(
+                "DELETE FROM sessions WHERE name = ? COLLATE NOCASE AND token_hash != ?", (name, keep_hash)
+            )
+        return cursor.rowcount

@@ -4,21 +4,29 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from ..audit.store import AuditStore
 from ..auth.logins import LoginStore
 from ..auth.sessions import SessionStore
+from ..export.store import ExportStore
 from ..players.cache import PlayerCacheStore
 from ..settings.accounts import AccountStore
+from ..share.store import ShareStore
 from ..skins.store import SkinStore
 from .records import SCHEMA
 
 
-class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, PlayerCacheStore):
+class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, PlayerCacheStore, AuditStore, ExportStore,
+               ShareStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(path)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode=WAL")
         self._connection.executescript(SCHEMA)
+        for table_owner in type(self).__mro__:  # each feature store declares its own tables
+            tables = table_owner.__dict__.get("TABLES")
+            if tables:
+                self._connection.executescript(tables)
         self._connection.commit()
 
     def close(self) -> None:

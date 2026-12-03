@@ -5,3 +5,4 @@ Pillow==11.3.0
 PyYAML==6.0.3
 tzdata==2025.3
 cryptography==46.0.3
+pyzipper==0.4.0

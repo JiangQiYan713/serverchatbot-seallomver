@@ -30,3 +30,10 @@ class LoginStore:
             "SELECT at, ip, account, ok FROM login_events ORDER BY at DESC LIMIT ?", (limit,)
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def logins_of(self, account: str, limit: int = 500) -> list[dict[str, Any]]:
+        rows = self._connection.execute(
+            "SELECT at, ip, ok FROM login_events WHERE account = ? ORDER BY at DESC LIMIT ?",
+            (account.casefold(), limit),
+        ).fetchall()
+        return [dict(row) for row in rows]

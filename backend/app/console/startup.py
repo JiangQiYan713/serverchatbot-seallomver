@@ -94,7 +94,7 @@ async def _restore_modules(core: BotCore, layout: Layout, commands: "asyncio.Que
     _restored_once = True
     # Let the first route scan finish so GitHub is reached over a working route.
     for _ in range(90):
-        monitor = core.route_monitor
+        monitor = getattr(core, "route_monitor", None)
         if monitor is None or monitor.last_scan is not None:
             break
         await asyncio.sleep(1)

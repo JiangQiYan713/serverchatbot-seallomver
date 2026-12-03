@@ -72,6 +72,27 @@ class FakeMinecraft:
         if action == "web.skin.apply":
             return {"skin": "mcweb0011", "url": "https://textures.minecraft.net/texture/" + "cd" * 32,
                     "variant": data["variant"], "appliedNow": key in self.online}
+        if action == "web.password.change":
+            if key not in self.passwords:
+                raise FakeRequestError("该游戏名还没有在服务器注册")
+            if "oldPassword" in data and data["oldPassword"] != self.passwords[key]:
+                return {"changed": False, "reason": "old_password"}
+            if data["newPassword"] == "unsafe123":
+                return {"changed": False, "reason": "rule", "rule": "PASSWORD_UNSAFE"}
+            self.passwords[key] = data["newPassword"]
+            return {"changed": True}
+        if action == "web.files.list":
+            return {"uuid": "uuid-" + key, "world": "world", "files": [
+                {"kind": "playerdata", "name": f"uuid-{key}.dat", "path": f"world/playerdata/uuid-{key}.dat",
+                 "size": 40000, "modified": 1700000000000},
+                {"kind": "stats", "name": f"uuid-{key}.json", "path": f"world/stats/uuid-{key}.json",
+                 "size": 12, "modified": 1700000000000}]}
+        if action == "web.files.read":
+            import base64
+            content = (b"N" * 40000) if data["kind"] == "playerdata" else b'{"stats":{}}'
+            chunk = content[data["offset"]:data["offset"] + data["length"]]
+            return {"size": len(content), "offset": data["offset"], "data": base64.b64encode(chunk).decode(),
+                    "eof": data["offset"] + len(chunk) >= len(content)}
         if action == "web.inventory":
             return {"name": name, "available": True, "online": True, "source": "online", "selectedSlot": 0,
                     "inventory": [
@@ -153,7 +174,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("<title>我的世界服务器</title>", page)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertEqual("DENY", headers["X-Frame-Options"])
-        status, _, _ = await self.call("GET", "/assets/app.js")
+        status, _, _ = await self.call("GET", "/assets/js/main.js")
         self.assertEqual(200, status)
 
     async def test_login_states_roles_and_widget_permissions(self) -> None:
@@ -179,15 +200,15 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
-        self.assertEqual(["server", "account", "skin", "inventory"], ids)  # no dynmap installed
+        self.assertEqual(["server", "account", "skin", "inventory", "export", "security"], ids)  # no dynmap
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)
         status, account, _ = await self.call("GET", "/api/widget/account")
         self.assertEqual(200, status)
-        self.assertEqual("@steve:example.org", account["matrixId"])
+        self.assertEqual("@steve:example.org", account["servers"][0]["matrixId"])
         # Configured placeholders plus XConomy's (installed), not Residence's.
-        self.assertEqual({"等级", "余额"}, set(account["placeholders"]))
+        self.assertEqual({"等级", "余额"}, set(account["servers"][0]["placeholders"]))
 
         op = self.client()
         await self.login("opal", "pw-opal", session=op)
@@ -195,7 +216,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("op", me["role"])
         self.assertIn("online", [w["id"] for w in me["widgets"]])
         status, online, _ = await self.call("GET", "/api/widget/online", session=op)
-        self.assertEqual((200, 1), (status, online["onlineCount"]))
+        self.assertEqual((200, 1), (status, online["servers"][0]["onlineCount"]))
         self.assertEqual(404, (await self.call("GET", "/api/widget/site", session=op))[0])
         await op.close()
 
@@ -238,7 +259,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(403, (await self.call("PUT", "/api/css", "body{}", raw=True))[0])
         self.assertEqual(404, (await self.call("GET", "/api/widget/account"))[0])
         status, server, _ = await self.call("GET", "/api/widget/server")
-        self.assertEqual((200, 1), (status, server["onlineCount"]))
+        self.assertEqual((200, 1, 1), (status, server["total"], server["servers"][0]["onlineCount"]))
 
     async def test_guest_sessions_are_limited_per_ip(self) -> None:
         from module_mcwebsite.core import http as webapp
@@ -254,7 +275,8 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
                         {"id": "site", "enabled": True}],  # not visible to a player: dropped
         })
         self.assertEqual(200, status)
-        self.assertEqual(["skin", "account", "server", "inventory"], [w["id"] for w in saved["settings"]["widgets"]])
+        self.assertEqual(["skin", "account", "server", "inventory", "export", "security"],
+                         [w["id"] for w in saved["settings"]["widgets"]])
         css = ":root { --accent: #e67e22; }"
         self.assertEqual(200, (await self.call("PUT", "/api/css", css, raw=True))[0])
         self.assertEqual(400, (await self.call("PUT", "/api/css", "</style><script>", raw=True))[0])
@@ -376,7 +398,8 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(403, (await self.call("GET", "/api/inventory?player=Opal"))[0])
         self.assertEqual(400, (await self.call("GET", "/api/inventory?player=a%20b"))[0])
         await asyncio.sleep(0.1)  # background asset preparation (nothing to download here)
-        self.assertEqual(404, (await self.call("GET", "/api/icon?id=minecraft:stone"))[0])
+        self.assertEqual(503, (await self.call("GET", "/api/icon?id=minecraft:stone"))[0])  # no set
+        self.assertEqual(404, (await self.call("GET", f"/api/icon?id=minecraft:stone&set={data['assets']['key']}"))[0])
         self.assertEqual(400, (await self.call("GET", "/api/icon?id=../x"))[0])
 
         op = self.client()
@@ -384,7 +407,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         status, data, _ = await self.call("GET", "/api/inventory?player=Steve", session=op)
         self.assertEqual((200, "Steve"), (status, self.minecraft.requests[-1][1]["player"]))
         status, widget, _ = await self.call("GET", "/api/widget/inventories", session=op)
-        self.assertEqual((200, ["Steve"]), (status, widget["online"]))
+        self.assertEqual((200, [{"name": "Steve", "server": "survival"}]), (status, widget["online"]))
         await op.close()
         status, _, _ = await self.call("GET", "/api/widget/inventories")
         self.assertEqual(404, status)
@@ -393,17 +416,17 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         await self.login("steve", "pw-steve")
         self.minecraft.online.add("steve")
         _, account, _ = await self.call("GET", "/api/widget/account")
-        self.assertEqual("%player_level%=x", account["placeholders"]["等级"])
-        self.assertIsNone(account["placeholdersCachedAt"])
+        self.assertEqual("%player_level%=x", account["servers"][0]["placeholders"]["等级"])
+        self.assertIsNone(account["servers"][0]["placeholdersCachedAt"])
         self.minecraft.online.clear()
         _, account, _ = await self.call("GET", "/api/widget/account")
-        self.assertEqual("%player_level%=x", account["placeholders"]["等级"])
-        self.assertIsNotNone(account["placeholdersCachedAt"])
-        self.assertEqual("offline", account["placeholderSource"])
+        self.assertEqual("%player_level%=x", account["servers"][0]["placeholders"]["等级"])
+        self.assertIsNotNone(account["servers"][0]["placeholdersCachedAt"])
+        self.assertEqual("offline", account["servers"][0]["placeholderSource"])
         self.minecraft.openinv_empty = True
         _, account, _ = await self.call("GET", "/api/widget/account")
-        self.assertEqual(("openinv", "%player_level%=x"), (account["placeholderSource"], account["placeholders"]["等级"]))
-        self.assertIsNotNone(account["placeholdersCachedAt"])
+        self.assertEqual(("openinv", "%player_level%=x"), (account["servers"][0]["placeholderSource"], account["servers"][0]["placeholders"]["等级"]))
+        self.assertIsNotNone(account["servers"][0]["placeholdersCachedAt"])
 
     async def test_viewer_settings_are_cleaned_and_synced(self) -> None:
         await self.login("steve", "pw-steve")

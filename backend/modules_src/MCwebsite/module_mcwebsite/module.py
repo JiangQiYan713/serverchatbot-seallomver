@@ -42,7 +42,7 @@ class WebsiteModule(BridgeModule):
         self.store = WebStore(data_dir / "website.db")
         self.app = WebApp(
             self.options, self.store, data_dir / "web",
-            ItemAssets(
+            lambda: ItemAssets(
                 data_dir / "assets", self.context.http,
                 vanilla=self.options.vanilla_textures,
                 pack_max_bytes=self.options.resource_pack_max_bytes,
@@ -58,6 +58,7 @@ class WebsiteModule(BridgeModule):
             await self.runner.cleanup()
             self.store.close()
             raise ModuleError(f"无法监听 {self.options.host}:{self.options.port}：{error}") from error
+        self.app.exports.start()
         self.context.spawn(self.certs.renew_loop())
         self.context.spawn(self._purge_loop())
         if self._minecraft() is None:
@@ -69,6 +70,8 @@ class WebsiteModule(BridgeModule):
         )
 
     async def stop(self) -> None:
+        if self.app is not None:
+            await self.app.exports.stop()
         if self.runner is not None:
             await self.runner.cleanup()
             self.runner = None
@@ -77,10 +80,15 @@ class WebsiteModule(BridgeModule):
             self.store = None
 
     async def _purge_loop(self) -> None:
+        """Expired sessions and login records; data packages past export.keep_hours."""
         while True:
-            await asyncio.sleep(3600)
+            await asyncio.sleep(600)
             if self.store is not None:
                 self.store.purge()
+            if self.app is not None:
+                removed = self.app.exports.purge()
+                if removed:
+                    self.context.logger.info("已删除 %d 个过期的数据导出包", removed)
 
     def status_lines(self) -> list[str]:
         info = self.certs.info()
@@ -121,4 +129,12 @@ def setup(context: ModuleContext) -> WebsiteModule:
         import cryptography  # noqa: F401
     except ImportError as error:
         raise ModuleError("缺少 Python 依赖 cryptography；请更新后台（requirements.txt）后重启") from error
+    if options.export_enabled:
+        try:
+            import pyzipper  # noqa: F401
+        except ImportError as error:
+            raise ModuleError(
+                "缺少 Python 依赖 pyzipper（数据导出的加密 zip）；请更新后台（requirements.txt）后重启，"
+                "或在 config_MCwebsite.yml 设置 export.enabled: false"
+            ) from error
     return WebsiteModule(context, options)

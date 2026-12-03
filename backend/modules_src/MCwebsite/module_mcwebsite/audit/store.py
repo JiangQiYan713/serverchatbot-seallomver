@@ -1,0 +1,94 @@
+"""Sensitive operations (password changes, viewing others' inventories,
+exports, shared files). Players read the entries about themselves, OPs read
+all, only owners delete."""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+# action → what the page shows
+ACTIONS = {
+    "password.self": "修改自己的 AuthMe 密码",
+    "password.admin": "管理员修改 AuthMe 密码",
+    "inventory.view": "查看他人背包",
+    "export.create": "创建数据导出",
+    "export.download": "下载数据包",
+    "export.delete": "删除数据包",
+    "share.upload": "上传分享文件",
+    "share.edit": "修改分享文件",
+    "share.delete": "删除分享文件",
+    "share.tag": "管理分享标签",
+    "audit.delete": "删除敏感操作记录",
+}
+
+
+class AuditStore:
+    """Sensitive-operation log."""
+
+    TABLES = """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at REAL NOT NULL,
+        actor TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        server TEXT NOT NULL DEFAULT '',
+        ip TEXT NOT NULL DEFAULT '',
+        ok INTEGER NOT NULL DEFAULT 1,
+        detail TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS audit_actor ON audit_log(actor);
+    CREATE INDEX IF NOT EXISTS audit_target ON audit_log(target);
+    """
+
+    def audit(self, actor: str, role: str, action: str, *, target: str = "", server: str = "",
+              ip: str = "", ok: bool = True, detail: dict[str, Any] | None = None) -> int:
+        assert action in ACTIONS, action
+        with self._connection:
+            cursor = self._connection.execute(
+                "INSERT INTO audit_log (at, actor, actor_role, action, target, server, ip, ok, detail) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (time.time(), actor.casefold(), role, action, target.casefold(), server, ip, 1 if ok else 0,
+                 json.dumps(detail or {}, ensure_ascii=False)),
+            )
+        return int(cursor.lastrowid or 0)
+
+    def audit_entries(self, *, about: str | None = None, action: str = "", before: int = 0,
+                      limit: int = 50) -> list[dict[str, Any]]:
+        """``about``: only entries where this account is the actor or the target."""
+        where, values = [], []
+        if about is not None:
+            where.append("(actor = ? OR target = ?)")
+            values += [about.casefold(), about.casefold()]
+        if action:
+            where.append("action = ?")
+            values.append(action)
+        if before:
+            where.append("id < ?")
+            values.append(before)
+        sql = "SELECT * FROM audit_log" + (" WHERE " + " AND ".join(where) if where else "")
+        rows = self._connection.execute(sql + " ORDER BY id DESC LIMIT ?", (*values, limit)).fetchall()
+        result = []
+        for row in rows:
+            entry = dict(row)
+            entry["ok"] = bool(entry["ok"])
+            try:
+                entry["detail"] = json.loads(entry["detail"])
+            except ValueError:
+                entry["detail"] = {}
+            entry["label"] = ACTIONS.get(entry["action"], entry["action"])
+            result.append(entry)
+        return result
+
+    def delete_audit(self, *, ids: list[int] | None = None, before: float | None = None) -> int:
+        with self._connection:
+            if ids:
+                marks = ",".join("?" * len(ids))
+                cursor = self._connection.execute(f"DELETE FROM audit_log WHERE id IN ({marks})", ids)
+            elif before is not None:
+                cursor = self._connection.execute("DELETE FROM audit_log WHERE at < ?", (before,))
+            else:
+                return 0
+        return cursor.rowcount

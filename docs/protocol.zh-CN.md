@@ -186,3 +186,14 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.skin.apply` | `player`、`png`（base64，≤ 48 KB）、`variant` | 通过 SkinsRestorer 让 MineSkin 为 PNG 签名，保存为自定义皮肤并设为该玩家的皮肤（在线时立即刷新）：`skin`、`url`、`variant`、`appliedNow` |
 
 后端按 `unbound_players.send_join_quit`、`send_death`、`send_advancement`（默认 false）过滤未绑定玩家的 `player_join` / `player_quit`、`player_death`、`player_advancement`，与被丢弃的聊天一样照常回复 `ack`。
+
+## 1.3.0 新增
+
+- `hello.settingsSource`：`plugin` 或 `backend`（插件的 `bridge.settings-source`）。
+- `bridge_policy.settings`：给这台服务器的插件设置（`plugin_settings.global`，再叠加 `servers.<id>`；只含 events、inbound、relay、message-format、placeholderapi、formatting、rooms、binding 这些段）。只有 `settingsSource: backend` 的插件才会应用。
+
+| `action` | `data` | 返回 |
+|---|---|---|
+| `web.password.change` | `player`、`newPassword`、可选 `oldPassword` | `changed`；为 false 时 `reason`：`old_password` 或 `rule`（另有 `rule`，AuthMe 的提示键，如 `PASSWORD_UNSAFE`）。在异步线程执行 |
+| `web.files.list` | `player` | `uuid`、`world`、`files`：主世界的 playerdata / stats / advancements 文件 `{kind, name, path, size, modified}`（在线玩家先保存） |
+| `web.files.read` | `player`、`kind`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |

@@ -68,6 +68,19 @@ class WebsiteOptions:
     vanilla_textures: bool = True
     resource_pack_url: str = ""      # "" = what the server reports, "none" = no pack
     resource_pack_max_bytes: int = 100 * 1024 * 1024
+    # Servers whose plugin supplies player data; () = every connected server.
+    data_servers: tuple[str, ...] = ()
+    skin_server_id: str = ""
+    password_change: bool = True
+    password_min_length: int = 6
+    export_enabled: bool = True
+    export_cooldown_seconds: int = 600
+    export_keep_seconds: int = 6 * 3600
+    export_parallel: int = 1
+    export_step_delay: float = 0.3
+    share_enabled: bool = True
+    share_max_bytes: int = 1024 * 1024 * 1024
+    share_guest_download: bool = False
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -79,6 +92,12 @@ class WebsiteOptions:
         dynmap = _section(raw, "dynmap")
         custom = _section(raw, "customization")
         skins = _section(raw, "skins")
+        password = _section(raw, "password")
+        export = _section(raw, "export")
+        share = _section(raw, "share")
+        data_servers = minecraft.get("data_servers") or []
+        if not isinstance(data_servers, list):
+            raise ValueError("minecraft.data_servers 必须是服务器 ID 列表")
         inventory = _section(raw, "inventory")
         pack_url = str(inventory.get("resource_pack_url", "") or "").strip()
         if pack_url and pack_url.casefold() != "none" and urlsplit(pack_url).scheme not in {"http", "https"}:
@@ -133,4 +152,16 @@ class WebsiteOptions:
             vanilla_textures=_bool(inventory, "vanilla_textures", True, "inventory"),
             resource_pack_url=pack_url,
             resource_pack_max_bytes=_int(inventory, "resource_pack_max_mb", 100, "inventory") * 1024 * 1024,
+            data_servers=tuple(str(item).strip() for item in data_servers if str(item).strip()),
+            skin_server_id=str(skins.get("server_id", "") or "").strip(),
+            password_change=_bool(password, "allow_change", True, "password"),
+            password_min_length=_int(password, "min_length", 6, "password"),
+            export_enabled=_bool(export, "enabled", True, "export"),
+            export_cooldown_seconds=_int(export, "cooldown_minutes", 10, "export", low=0) * 60,
+            export_keep_seconds=_int(export, "keep_hours", 6, "export") * 3600,
+            export_parallel=min(_int(export, "max_parallel", 1, "export"), 4),
+            export_step_delay=_int(export, "step_delay_ms", 300, "export", low=0) / 1000,
+            share_enabled=_bool(share, "enabled", True, "share"),
+            share_max_bytes=_int(share, "max_upload_mb", 1024, "share") * 1024 * 1024,
+            share_guest_download=_bool(share, "allow_guest_download", False, "share"),
         )

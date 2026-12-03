@@ -17,7 +17,7 @@ import aiohttp
 
 from app.network import RouteSessions, read_limited
 
-from .layers import AssetError, AssetLayers, _split, extract_assets
+from .layers import AssetError, AssetLayers, _split, extract_assets, write_member
 from .render import IconRenderer
 
 LOGGER = logging.getLogger("matrix_bridge.module.MCwebsite")
@@ -48,6 +48,7 @@ class ItemAssets:
         self.pack_max_bytes = pack_max_bytes
         self.version = ""
         self.pack_key = ""
+        self.key = ""  # set by the web app: which (version, pack) this set is
         self.status = "未开始"
         self.error = ""
         self._lock = asyncio.Lock()
@@ -87,16 +88,17 @@ class ItemAssets:
             roots.append(self.root / f"pack-{self.pack_key}")
         if self.version:
             roots.append(self.root / f"vanilla-{self.version}")
+        if self._renderer is not None:
+            self._renderer.layers.close()
         self._renderer = IconRenderer(AssetLayers(roots))
         self._icons.clear()
         self._names = {}
-        if self.version:
-            for lang in ("en_us", "zh_cn"):
-                path = self.root / f"vanilla-{self.version}" / "assets" / "minecraft" / "lang" / f"{lang}.json"
-                try:
-                    self._names.update(json.loads(path.read_text(encoding="utf-8")))
-                except (OSError, ValueError):
-                    pass
+        for lang in ("en_us", "zh_cn"):
+            data = self._renderer.layers.read("minecraft", f"lang/{lang}.json")
+            try:
+                self._names.update(json.loads(data.decode("utf-8")) if data else {})
+            except (UnicodeDecodeError, ValueError):
+                pass
 
     def ready(self) -> bool:
         return self._renderer is not None
@@ -157,7 +159,7 @@ class ItemAssets:
 
     async def _ensure_vanilla(self, version: str) -> None:
         target = self.root / f"vanilla-{version}"
-        if (target / COMPLETE).is_file():
+        if (target / COMPLETE).is_file() and (target / "textures.zip").is_file():
             return
         self.status = f"正在下载 Minecraft {version} 原版材质"
         LOGGER.info("%s（只提取物品和方块的材质与模型）……", self.status)
@@ -182,9 +184,10 @@ class ItemAssets:
                 digest = item["hash"]
                 lang = await self._get_bytes(f"{RESOURCES}/{digest[:2]}/{digest}", 8 * 1024 * 1024)
                 if hashlib.sha1(lang).hexdigest() == digest:
-                    path = temporary / "assets" / "minecraft" / "lang" / "zh_cn.json"
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(lang)
+                    writers: dict[str, zipfile.ZipFile] = {}
+                    write_member(writers, temporary, "assets/minecraft/lang/zh_cn.json", lang)
+                    for writer in writers.values():
+                        writer.close()
         (temporary / COMPLETE).write_text(str(time.time()), encoding="utf-8")
         shutil.rmtree(target, ignore_errors=True)
         temporary.rename(target)
@@ -192,7 +195,7 @@ class ItemAssets:
 
     async def _ensure_pack(self, url: str, sha1: str, key: str) -> None:
         target = self.root / f"pack-{key}"
-        if (target / COMPLETE).is_file():
+        if (target / COMPLETE).is_file() and any(target.glob("*.zip")):
             return
         self.status = "正在下载服务器资源包"
         LOGGER.info("正在下载服务器资源包 %s ……", url)

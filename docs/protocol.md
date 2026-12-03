@@ -218,3 +218,14 @@ No new envelope types; new `module_request` actions and fields (plugin 1.2.0):
 | `web.skin.apply` | `player`, `png` (base64, ≤ 48 KB), `variant` | MineSkin signs the PNG through SkinsRestorer, which stores it as a custom skin and sets it for the player (re-applied at once when online): `skin`, `url`, `variant`, `appliedNow` |
 
 The backend filters `player_join` / `player_quit`, `player_death` and `player_advancement` of unbound players with `unbound_players.send_join_quit`, `send_death` and `send_advancement` (default false), acknowledging them like dropped chat.
+
+## 1.3.0 additions
+
+- `hello.settingsSource`: `plugin` or `backend` (the plugin's `bridge.settings-source`).
+- `bridge_policy.settings`: the plugin settings for this server (`plugin_settings.global` with `servers.<id>` on top, only the sections events, inbound, relay, message-format, placeholderapi, formatting, rooms, binding). Applied only by plugins with `settingsSource: backend`.
+
+| `action` | `data` | Result |
+|---|---|---|
+| `web.password.change` | `player`, `newPassword`, optional `oldPassword` | `changed`; when false `reason`: `old_password` or `rule` (+ `rule`, AuthMe's message key such as `PASSWORD_UNSAFE`). Off the main thread |
+| `web.files.list` | `player` | `uuid`, `world`, `files`: `{kind, name, path, size, modified}` for playerdata / stats / advancements of the main world (an online player is saved first) |
+| `web.files.read` | `player`, `kind`, `offset`, `length` (≤ 32768) | `size`, `offset`, `data` (base64), `eof` |

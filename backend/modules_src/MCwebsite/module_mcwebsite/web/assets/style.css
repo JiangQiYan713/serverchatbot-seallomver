@@ -182,3 +182,38 @@ button.danger { color: var(--danger); }
 .item-tooltip .ench { color: #aaaaaa; }
 .item-tooltip .lore { color: #aa00aa; font-style: italic; }
 .item-tooltip .id { font-size: 11px; color: #777; }
+
+/* 1.3：多服务器、数据导出、账号安全、文件分享 */
+a.button { display: inline-block; text-decoration: none; font: inherit; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-text); border-radius: 8px; padding: 2px 10px; font-size: 13px; }
+.server-picker { margin-left: 6px; }
+.server-block { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.stack { display: grid; gap: 8px; margin-bottom: 12px; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; }
+.check input { width: auto; }
+details summary { cursor: pointer; margin: 6px 0; }
+.job-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.job-list li { border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.job-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.job-list .progress-track { margin: 6px 0; }
+.secret { border: 1px dashed var(--accent); border-radius: 8px; padding: 8px; margin: 8px 0;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.secret-code { font-size: 16px; letter-spacing: 1px; user-select: all; }
+table.audit td, table.audit th { font-size: 13px; }
+.card.widget-export, .card.widget-admin { grid-column: span 2; }
+@media (max-width: 720px) { .card.widget-export, .card.widget-admin { grid-column: auto; } }
+.share { display: grid; grid-template-columns: 240px 1fr; gap: var(--gap); align-items: start; }
+@media (max-width: 760px) { .share { grid-template-columns: 1fr; } }
+.tag-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.tag-tree > ul { padding-left: 0; }
+.tag { background: transparent; color: var(--text); border: none; padding: 2px 6px; text-align: left; }
+.tag.active { background: var(--accent); color: var(--accent-text); }
+.chip.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.share-table td { vertical-align: top; }
+.share-table td.small { white-space: pre-line; }
+.share-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 10px; }
+.share-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: grid; gap: 4px; align-content: start; }
+.share-icon { font-size: 32px; }
+.share input[type=search] { flex: 1; min-width: 12em; }
+.share-dialog { width: min(520px, 94vw); }

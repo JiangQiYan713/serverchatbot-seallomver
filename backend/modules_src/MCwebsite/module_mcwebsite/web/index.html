@@ -7,13 +7,16 @@
   <link rel="stylesheet" href="/assets/style.css">
   <!-- 已登录玩家自己上传的 CSS（设置 → 自定义 CSS），只对他自己生效 -->
   <link rel="stylesheet" href="/api/css" id="user-css">
-  <script src="/assets/app.js" defer></script>
+  <!-- 前端按功能拆成 ES 模块：assets/js/main.js 是入口，widgets/ 是各组件 -->
+  <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
   <header class="topbar">
     <span class="brand" id="brand">{{TITLE}}</span>
     <nav class="account" id="account" hidden>
       <span class="who"><span id="who-name"></span><span class="badge" id="who-role"></span></span>
+      <button type="button" class="ghost" id="open-home" hidden>首页</button>
+      <button type="button" class="ghost" id="open-share" hidden>文件分享</button>
       <button type="button" class="ghost" id="open-settings">设置</button>
       <button type="button" class="ghost" id="logout">退出</button>
     </nav>

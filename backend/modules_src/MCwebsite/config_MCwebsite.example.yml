@@ -5,7 +5,7 @@
 #   assets/       物品材质缓存（首次查看背包时从 Mojang 下载原版材质，以及服务器资源包）
 #   website.db    登录会话、各账号的组件设置和自定义 CSS、皮肤库、登录记录
 #
-# 依赖：module_MCserver，以及 1.2.0 或更新的 MC 插件。
+# 依赖：module_MCserver，以及 1.3.0 或更新的 MC 插件（认证服和每台子服都要装）。
 # 插件会报告服务器装了哪些插件：
 #   必选：AuthMe（或经 AuthMeBungee 接入的登录服上的 AuthMe）、PlaceholderAPI
 #         缺少时网页只能以游客身份进入。
@@ -13,7 +13,7 @@
 #         OpenInv（查看离线玩家的背包；离线玩家的 PlaceholderAPI 变量也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 2
+config_version: 3
 
 site:
   # 网页标题
@@ -31,8 +31,12 @@ server:
   trusted_proxies: []
 
 minecraft:
-  # 用哪台 MC 服务器的 AuthMe 和 OP 列表（ops.json）。留空：第一台已连接且装有 AuthMe 的服务器。
+  # 认证服务器：用哪台 MC 服务器的 AuthMe（登录、改密码）和 OP 列表（ops.json）。
+  # 留空：第一台已连接且装有 AuthMe 的服务器。BungeeCord 群组服一般填登录服。
   server_id: ""
+  # 数据服务器：账号信息里的变量、背包、数据导出从哪些服务器读取（服务器 ID 列表）。
+  # 留空：所有已连接、装有 1.3+ 插件的服务器（认证服也算）。网页上可以切换服务器查看。
+  data_servers: []
 
 login:
   # 允许无账号游客进入（只能看到游客组件）
@@ -79,6 +83,8 @@ skins:
   # 为它生成 Mojang 签名，然后设为该玩家的皮肤（在线时立即刷新，离线时下次进服生效）。
   # 每个账号最多保存的副本数
   max_copies: 10
+  # 读写皮肤用哪台服务器的 SkinsRestorer；留空：认证服，没装就用第一台装了的数据服务器
+  server_id: ""
 
 inventory:
   # “我的背包”（玩家）和“玩家背包”（OP / owner）组件。在线玩家直接读取；
@@ -91,6 +97,36 @@ inventory:
   resource_pack_url: ""
   # 资源包大小上限（MB）
   resource_pack_max_mb: 100
+
+password:
+  # 允许玩家在“账号安全”里用旧密码修改自己的 AuthMe 密码；OP / owner 在“管理员”组件里修改别人的密码
+  # （修改 OP 或 owner 的密码需要 owner）。新密码还要符合 AuthMe 自己的密码规则。
+  # 每次修改都写入敏感操作记录，并让该账号在其他设备上的网页登录失效。
+  allow_change: true
+  min_length: 6
+
+export:
+  # “数据导出”：玩家打包下载自己的数据（各服的账号信息、变量、背包、存档文件 .dat / 统计 / 进度，
+  # 皮肤库、网页设置与记录）。后台排队生成，关掉网页也会继续；压缩包用 AES-256 加密
+  # （密码用玩家的 AuthMe 密码，或由网站生成并只显示一次）。包内的 说明.txt / MANIFEST.json 写明每个文件的来源。
+  enabled: true
+  # 每个任务完成后，同一玩家要等多久才能再次导出（分钟）
+  cooldown_minutes: 10
+  # 生成的数据包在 DataAndConfig/data_MCwebsite/exports/ 保留多久（小时）
+  keep_hours: 6
+  # 同时进行的导出任务数（全站）
+  max_parallel: 1
+  # 两次向 MC 服务器请求之间的间隔（毫秒），控制对游戏服的负载
+  step_delay_ms: 300
+
+share:
+  # “文件分享”（顶栏按钮）：OP / owner 上传文件，登录玩家浏览、搜索、下载。
+  # 文件保存在 DataAndConfig/data_MCwebsite/web/share/<标签路径>/ 下（如 share/客户端/电脑/java/PCL/）。
+  enabled: true
+  # 单个文件大小上限（MB）
+  max_upload_mb: 1024
+  # 是否允许游客浏览和下载
+  allow_guest_download: false
 
 https:
   # 证书来源：
