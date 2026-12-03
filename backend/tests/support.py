@@ -12,7 +12,7 @@ for folder in sorted(MODULES_SRC.iterdir()):
         sys.path.insert(0, str(folder))
 
 from app.core import BotCore  # noqa: E402
-from app.layout import Layout  # noqa: E402
+from app.core.layout import Layout  # noqa: E402
 
 CORE_ATTRIBUTES = {
     "_on_matrix_text", "_on_matrix_media", "_handle_admin_command",

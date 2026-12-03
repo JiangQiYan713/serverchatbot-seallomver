@@ -15,15 +15,15 @@ from aiohttp import web
 
 from app import __version__
 from app.config import parse_duration
-from app.configupdate import update_module_config
-from app.modloader import discover
-from app.modupdate import ModuleUpdateError, ModuleUpdater, installed_modules, min_shell_from_notes
+from app.config.upgrade import update_module_config
+from app.modules.loader import discover
+from app.updates.modules import ModuleUpdateError, ModuleUpdater, installed_modules, min_shell_from_notes
 from app.network import RetryOtherRoute, RouteMonitor, RouteResult, RouteSessions, validate_probe_targets
 from app.updates import fetch_github_json
 from tests.support import build_service  # noqa: F401  (adds modules_src to sys.path)
 from tests.test_alpha110 import settings
 from tests.test_service import FakeMatrixClient, FakeWebSocket
-from module_mcserver.protocol import encode, make_envelope
+from module_mcserver.connection.protocol import encode, make_envelope
 
 BACKEND = Path(__file__).resolve().parent.parent
 
@@ -203,13 +203,13 @@ class ModuleReleaseTest(unittest.IsolatedAsyncioTestCase):
         async def fake_download(asset):
             return self.downloads[asset.url]
 
-        import app.modupdate as modupdate
+        import app.updates.modules as modupdate
         self._original = modupdate.fetch_github_json
         modupdate.fetch_github_json = fake_fetch
         self.updater._download = fake_download
 
     def tearDown(self) -> None:
-        import app.modupdate as modupdate
+        import app.updates.modules as modupdate
         modupdate.fetch_github_json = self._original
         self.directory.cleanup()
 
@@ -285,8 +285,8 @@ class ModuleReleaseTest(unittest.IsolatedAsyncioTestCase):
 class RestoreModulesTest(unittest.TestCase):
     def test_upgrades_that_used_modules_get_them_back(self) -> None:
         import os
-        from app.__main__ import modules_to_restore
-        from app.layout import Layout
+        from app.console.startup import modules_to_restore
+        from app.core.layout import Layout
 
         os.environ.pop("MATRIX_URL", None)
         with tempfile.TemporaryDirectory() as directory:

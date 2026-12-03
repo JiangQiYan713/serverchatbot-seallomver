@@ -1,0 +1,1 @@
+"""Matrix ⇄ game account binding."""

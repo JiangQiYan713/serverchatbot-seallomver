@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import tests.support  # noqa: F401
 from module_game.games import GameManager
-from module_mcserver.online_board import BoardPlayer, BoardServer, format_duration, render_online_board, _ranked_players
+from module_mcserver.commands.online_board import BoardPlayer, BoardServer, format_duration, render_online_board, _ranked_players
 
 
 class GamesTest(unittest.TestCase):

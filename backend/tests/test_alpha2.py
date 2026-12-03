@@ -8,9 +8,9 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.formatting import matrix_event_html, plugin_html, sanitize_html
-from app.mentions import game_chat_content
-from app.schedule import QuietWindows
+from app.matrix.formatting import matrix_event_html, plugin_html, sanitize_html
+from app.matrix.mentions import game_chat_content
+from app.util.schedule import QuietWindows
 from tests.support import build_service
 from nio import RoomSendResponse
 

@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from app import __main__ as console
-from app.layout import Layout
+from app.console import main as console
+from app.core.layout import Layout
 from tests.test_modules import LEGACY_CONFIG
 
 

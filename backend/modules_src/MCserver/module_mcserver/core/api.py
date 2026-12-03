@@ -1,0 +1,62 @@
+"""The "minecraft" service other modules use (game, MCwebsite): servers, bindings, plugin requests."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from .shared import InGameCommand
+
+if TYPE_CHECKING:
+    from .module import MinecraftModule
+
+
+class PluginRequestError(Exception):
+    pass
+
+
+class MinecraftAPI:
+    """Shared with other modules as service "minecraft" (see module_game)."""
+
+    #: Raised by request(); catch it as ``minecraft.RequestError``.
+    RequestError = PluginRequestError
+
+    def __init__(self, module: "MinecraftModule"):
+        self._module = module
+
+    def register_ingame_command(self, name: str, handler: InGameCommand) -> None:
+        """Players typing ``#name …`` in game call ``handler`` instead of chatting."""
+        self._module.ingame_commands[name.casefold()] = handler
+
+    def unregister_ingame_command(self, name: str) -> None:
+        self._module.ingame_commands.pop(name.casefold(), None)
+
+    def player_name_for(self, matrix_id: str) -> str | None:
+        """The first Minecraft name bound to a Matrix account, if any."""
+        binding = self._module.database.get_binding_by_matrix(matrix_id)
+        return binding.player_id if binding is not None else None
+
+    async def broadcast(self, group: str, sender_name: str, body: str) -> None:
+        """Shows ``body`` in game on every connected server of ``group``."""
+        await self._module.broadcast_bot_message(group, sender_name, body)
+
+    async def tell_server(self, server_id: str, sender_name: str, body: str) -> None:
+        await self._module.tell_server(server_id, sender_name, body)
+
+    def servers(self) -> list[dict[str, Any]]:
+        """Connected servers with what their plugin announced in hello:
+        ``serverId``, ``displayName``, ``pluginVersion``, ``platform``,
+        ``features`` (list) and ``integrations`` (plugin name → version or
+        None when not installed)."""
+        return self._module.connected_server_info()
+
+    def binding_for_player(self, server_id: str, player_name: str) -> str | None:
+        """The Matrix ID bound to ``player_name`` on that server, if any."""
+        binding = self._module.database.get_binding_by_player(player_name, server_id)
+        return binding.matrix_id if binding is not None else None
+
+    async def request(
+        self, server_id: str, action: str, data: dict[str, Any], timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        """Asks the plugin of ``server_id`` to run ``action`` and returns its
+        answer. Raises PluginRequestError when the server is not connected,
+        its plugin is too old, the action fails or it times out."""
+        return await self._module.plugin_request(server_id, action, data, timeout)

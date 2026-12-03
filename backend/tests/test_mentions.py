@@ -1,6 +1,6 @@
 import unittest
 
-from app.mentions import (
+from app.matrix.mentions import (
     MentionTarget,
     bind_token_notice_content,
     game_chat_content,

@@ -1,8 +1,8 @@
 """message-format: the plugin lays out the whole line for Matrix."""
 import unittest
 
-from app.formatting import plugin_layout
-from app.mentions import LAYOUT_AVATAR, LAYOUT_SERVER, MentionTarget, layout_content
+from app.matrix.formatting import plugin_layout
+from app.matrix.mentions import LAYOUT_AVATAR, LAYOUT_SERVER, MentionTarget, layout_content
 
 A, S = LAYOUT_AVATAR, LAYOUT_SERVER
 

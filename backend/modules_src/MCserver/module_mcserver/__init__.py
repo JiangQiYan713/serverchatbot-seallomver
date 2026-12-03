@@ -1,4 +1,19 @@
-"""module_MCserver: Minecraft server bridge for MatrixChatBridge."""
+"""module_MCserver: Minecraft server bridge for MatrixChatBridge.
+
+Tree:
+    core/         module.py (MinecraftModule: state, start/stop), api.py (the
+                  "minecraft" service for other modules), shared.py (constants, records)
+    connection/   websocket.py (plugin connections, dispatch), health.py (disconnect
+                  notices), startup.py (hello, startup report), protocol.py (envelopes)
+    bridge/       events.py (game events → Matrix), inbound.py (Matrix → game),
+                  relay.py (cross-server chat, mentions), policy.py (bridge policy /
+                  settings pushed to plugins, module requests, rooms)
+    binding/      binding.py (#bind, unbind, admin binds, queries)
+    guard/        reconnect.py (reconnect flood guard, #reconnect)
+    commands/     matrix.py (dispatch, #help), online.py (#list #online),
+                  online_board.py (PNG board), servers.py (#server), ping.py, avatar.py
+    avatars/      manager.py (player avatar cache)
+"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -7,7 +22,7 @@ from app.config import Settings, deep_merge
 from app.database import Database
 from app.modapi import ModuleContext
 
-from .service import MinecraftModule
+from .core.module import MinecraftModule
 
 
 def module_settings(context: ModuleContext) -> Settings:

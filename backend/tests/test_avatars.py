@@ -8,7 +8,7 @@ from nio import UploadResponse
 from PIL import Image
 
 import tests.support  # noqa: F401
-from module_mcserver.avatars import (
+from module_mcserver.avatars.manager import (
     AvatarManager,
     BEIJING,
     default_steve_head_png,

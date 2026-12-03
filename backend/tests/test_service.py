@@ -13,9 +13,9 @@ from nio import MatrixRoom, RoomSendResponse, StickerEvent, UploadResponse
 from app.config import Settings
 from app.core import parse_command
 from tests.support import build_service  # noqa: F401  (adds modules_src to sys.path)
-from module_mcserver.protocol import encode, make_envelope
-from module_mcserver.service import BindToken
-from module_mcserver.online_board import render_online_board
+from module_mcserver.connection.protocol import encode, make_envelope
+from module_mcserver.core.shared import BindToken
+from module_mcserver.commands.online_board import render_online_board
 
 
 class FakeMatrixClient:
@@ -341,7 +341,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_ping_query_timeout_is_reported_without_fake_zero_latency(self) -> None:
         self.service.servers["vanilla"] = FakeWebSocket()
-        with patch("module_mcserver.service.PING_QUERY_TIMEOUT_SECONDS", 0.01):
+        with patch("module_mcserver.commands.ping.PING_QUERY_TIMEOUT_SECONDS", 0.01):
             await self.service._send_ping_status("@alice:example.org")
         body = self.fake_matrix.sent[-1]["content"]["body"]
         self.assertIn("查询超时（>10 ms）", body)
@@ -801,7 +801,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             captured.extend(entries)
             return render_online_board(entries)
 
-        with patch("module_mcserver.service.render_online_board", side_effect=capture_board):
+        with patch("module_mcserver.commands.online.render_online_board", side_effect=capture_board):
             task = asyncio.create_task(self.service._on_matrix_text(room, event))
             for _ in range(50):
                 if socket.sent:

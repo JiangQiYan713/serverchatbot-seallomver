@@ -7,10 +7,10 @@ from pathlib import Path
 import yaml
 
 from app.config import Settings
-from app.configupdate import section_block, update_module_config
+from app.config.upgrade import section_block, update_module_config
 from tests.support import build_service  # noqa: F401  (adds modules_src to sys.path)
 from tests.test_service import FakeMatrixClient, FakeWebSocket
-from module_mcserver.protocol import encode, make_envelope
+from module_mcserver.connection.protocol import encode, make_envelope
 
 
 def settings(root: Path, **overrides) -> Settings:

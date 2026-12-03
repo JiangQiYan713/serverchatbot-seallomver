@@ -286,7 +286,7 @@ class ModuleContext:
 
     async def send_text(self, text: str, *, room_id: str | None = None) -> None:
         """Plain multi-line text in the main room (or ``room_id``)."""
-        from .mentions import multiline_text_content
+        from .matrix.mentions import multiline_text_content
 
         await self.send_room_content(
             multiline_text_content(text), use_command_thread=False, room_id=room_id

@@ -15,10 +15,10 @@ from PIL import Image
 
 from app import selfupdate
 import tests.support  # noqa: F401
-from module_mcserver.avatars import AvatarManager, texture_hash_from_url
+from module_mcserver.avatars.manager import AvatarManager, texture_hash_from_url
 from app.database import Database
 from app.network import RouteSessions
-from app.selfupdate import SelfUpdater, UpdateError, install, read_release_zip
+from app.updates.shell import SelfUpdater, UpdateError, install, read_release_zip
 from app.updates import ReleaseAsset, ReleaseInfo
 
 HASH_A = "a" * 64
@@ -272,7 +272,7 @@ class SelfUpdateTest(unittest.IsolatedAsyncioTestCase):
 
 class PluginVersionTest(unittest.TestCase):
     def test_outdated_plugin_is_reported_once_per_release(self) -> None:
-        from module_mcserver.service import MinecraftModule as MatrixBridgeService
+        from module_mcserver.core.module import MinecraftModule as MatrixBridgeService
         service = SimpleNamespace(
             server_hello={"survival": {"pluginVersion": "0.5.0-beta.1"},
                           "creative": {"pluginVersion": "0.5.0-beta.2"}},

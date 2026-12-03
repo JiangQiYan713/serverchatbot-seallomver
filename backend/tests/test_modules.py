@@ -12,9 +12,9 @@ from nio import MatrixRoom, RoomSendResponse
 
 from app.config import Settings
 from app.database import Database
-from app.layout import Layout
-from app.migrate import migrate, split_config
-from app.selfupdate import install
+from app.core.layout import Layout
+from app.core.migrate import migrate, split_config
+from app.updates.shell import install
 from tests.support import MODULES_SRC, ServiceProxy, build_core, module
 
 
@@ -367,7 +367,7 @@ class MigrationTest(unittest.TestCase):
         self.assertTrue((dac / "data_game" / "state.json").is_file())
 
         # The shell and the MC module read the split files.
-        from app.__main__ import load_settings
+        from app.console.startup import load_settings
         shell_settings, raw = load_settings(layout)
         self.assertEqual(8770, shell_settings.ws_port)
         import os
@@ -391,7 +391,7 @@ class MigrationTest(unittest.TestCase):
         # Windows cannot move an open file (WinError 32), so every sqlite
         # handle on data/bridge.db must be closed before data/ is moved.
         import os
-        import app.migrate as migrate_module
+        import app.core.migrate as migrate_module
 
         seen: list[list[str]] = []
         real_rename = migrate_module._rename
@@ -410,8 +410,8 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual([[]] * len(seen), seen)
 
     def test_locked_data_rolls_back_without_touching_files(self) -> None:
-        import app.migrate as migrate_module
-        from app.migrate import MigrationError
+        import app.core.migrate as migrate_module
+        from app.core.migrate import MigrationError
 
         before = sorted(p.relative_to(self.root / "data") for p in (self.root / "data").rglob("*"))
         real_rename = Path.rename
@@ -433,7 +433,7 @@ class MigrationTest(unittest.TestCase):
     def test_failed_migration_leaves_old_layout(self) -> None:
         (self.root / "DataAndConfig").mkdir()
         (self.root / "DataAndConfig" / "something").write_text("x")
-        from app.migrate import MigrationError
+        from app.core.migrate import MigrationError
         with self.assertRaises(MigrationError):
             migrate(Layout.detect(self.root))
         self.assertTrue((self.root / "config.yml").is_file())
@@ -443,7 +443,7 @@ class MigrationTest(unittest.TestCase):
 
 class FirstRunTest(unittest.TestCase):
     def test_fresh_install_writes_console_config(self) -> None:
-        from app.__main__ import create_first_config
+        from app.console.startup import create_first_config
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "config_console.example.yml").write_text("matrix: {}\n")
