@@ -90,6 +90,7 @@ class MinecraftModule(PluginConnection, ServerHealth, ServerStartup, PlayerEvent
             ),
         )
         self.api = MinecraftAPI(self)
+        self.plugin_setting_warnings: set[tuple[str, str]] = set()
         context.provide("minecraft", self.api)
         context.websocket("/minecraft", self._websocket_handler)
         for name in MATRIX_COMMANDS:

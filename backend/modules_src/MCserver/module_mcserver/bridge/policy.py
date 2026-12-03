@@ -7,7 +7,15 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
+from app.config import deep_merge
+
 from ..core.api import PluginRequestError
+from ..core.shared import LOGGER
+
+# Sections of the plugin's config.yml the backend may set (plugin_settings).
+PLUGIN_SETTING_SECTIONS = frozenset({
+    "events", "inbound", "relay", "message-format", "placeholderapi", "formatting", "rooms", "binding",
+})
 
 
 class PluginServices:
@@ -17,13 +25,42 @@ class PluginServices:
         raw = self.server_hello.get(server_id, {}).get("features", [])
         return {str(item) for item in raw} if isinstance(raw, list) else set()
 
-    def _bridge_policy(self) -> dict[str, Any]:
-        return {
+    def _bridge_policy(self, server_id: str | None = None) -> dict[str, Any]:
+        policy: dict[str, Any] = {
             "unboundPlayers": {
                 "sendChat": self.settings.unbound_send_chat,
                 "receiveMessages": self.settings.unbound_receive_messages,
             },
         }
+        if server_id is not None:
+            policy["settings"] = self.plugin_settings_for(server_id)
+        return policy
+
+    def plugin_settings_for(self, server_id: str) -> dict[str, Any]:
+        """config_MCserver.yml plugin_settings: global, then servers.<id> on top.
+        Plugins apply them only with bridge.settings-source: backend."""
+        raw = self.context.config.get("plugin_settings")
+        if not isinstance(raw, dict):
+            return {}
+
+        def clean(section: Any, where: str) -> dict[str, Any]:
+            if not isinstance(section, dict):
+                return {}
+            result = {}
+            for key, value in section.items():
+                if key in PLUGIN_SETTING_SECTIONS and isinstance(value, dict):
+                    result[key] = value
+                elif (where, key) not in self.plugin_setting_warnings:
+                    self.plugin_setting_warnings.add((where, key))
+                    LOGGER.warning(
+                        "plugin_settings.%s.%s 不是插件可由后台设置的配置段，已忽略（可用：%s）",
+                        where, key, "、".join(sorted(PLUGIN_SETTING_SECTIONS)),
+                    )
+            return result
+
+        servers = raw.get("servers") if isinstance(raw.get("servers"), dict) else {}
+        return deep_merge(clean(raw.get("global"), "global"),
+                          clean(servers.get(server_id), f"servers.{server_id}"))
 
     def connected_server_info(self) -> list[dict[str, Any]]:
         result = []

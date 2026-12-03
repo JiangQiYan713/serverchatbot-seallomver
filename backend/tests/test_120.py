@@ -429,7 +429,8 @@ class IconRendererTest(unittest.TestCase):
             "type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data",
             "entries": [{"threshold": 3, "model": {"type": "minecraft:model", "model": "myplugin:item/wand"}}],
             "fallback": {"type": "minecraft:model", "model": "minecraft:item/stick"}}}))
-        from module_mcwebsite.assets import AssetLayers, IconRenderer
+        from module_mcwebsite.inventory.icons.layers import AssetLayers
+        from module_mcwebsite.inventory.icons.render import IconRenderer
 
         self.renderer = IconRenderer(AssetLayers([self.pack, self.vanilla]))
 
@@ -460,7 +461,7 @@ class IconRendererTest(unittest.TestCase):
         self.assertIsNone(self.renderer.render("minecraft:unknown_thing"))
 
     def test_resource_pack_paths_cannot_escape(self) -> None:
-        from module_mcwebsite.assets import extract_assets
+        from module_mcwebsite.inventory.icons.layers import extract_assets
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:

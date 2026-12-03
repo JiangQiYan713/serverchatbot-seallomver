@@ -3,7 +3,7 @@
 # 本模块的数据：DataAndConfig/data_MCserver/（mcid_bind.db 绑定与服务器登记，avatar/ 头像缓存）
 
 # 配置版本。新版模块会把旧配置备份到 DataAndConfig/config-backups/ 后补齐缺少的字段。
-config_version: 3
+config_version: 4
 
 matrix:
   # Matrix → 游戏单条消息最大长度
@@ -83,3 +83,22 @@ reconnect_guard:
   rapid_window_seconds: 60
   rapid_max_session_seconds: 30
   rapid_threshold: 3
+
+plugin_settings:
+  # 统一下发给各服插件的桥接设置。只对插件 config.yml 里 bridge.settings-source 设为 backend 的服务器生效；
+  # 设为 plugin（默认）的服务器只用自己的 config.yml。
+  # 键名与插件 config.yml 完全相同，只写需要统一的项，没写的项各服仍用自己的配置。
+  # 可以写的段：events、inbound、relay、message-format、placeholderapi、formatting、rooms、binding（提示文字）。
+  # 先应用 global，再应用 servers.<服务器 ID>（即 add-server --id / 插件 bridge.server-id）。
+  global: {}
+  #   events:
+  #     advancement: false
+  #   message-format:
+  #     chat: "{avatar}[{server}]<{player}> {message}"
+  servers: {}
+  #   lobby:                 # 登录服：不转发聊天
+  #     events:
+  #       player-chat: false
+  #   survival:
+  #     rooms:
+  #       death: "#deaths:example.org"

@@ -2,7 +2,7 @@ package dev.serverchatbot.matrixbridge.paper;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
-import dev.serverchatbot.matrixbridge.ServerEventListener;
+import dev.serverchatbot.matrixbridge.event.ServerEventListener;
 import dev.serverchatbot.matrixbridge.platform.Platform;
 import dev.serverchatbot.matrixbridge.skin.SkinTextures;
 import io.papermc.paper.event.player.AsyncChatEvent;

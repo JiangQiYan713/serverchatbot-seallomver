@@ -1,7 +1,7 @@
 package dev.serverchatbot.matrixbridge.platform;
 
 import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
-import dev.serverchatbot.matrixbridge.ServerEventListener;
+import dev.serverchatbot.matrixbridge.event.ServerEventListener;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;

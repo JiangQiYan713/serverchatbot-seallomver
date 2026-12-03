@@ -107,7 +107,7 @@ class PluginConnection:
             await self._apply_room_overrides(server_id, payload)
             self.server_hello[server_id] = payload
             if "bridge_policy" in self._features(server_id):
-                await self._send_envelope(websocket, "bridge_policy", self._bridge_policy(), server_id)
+                await self._send_envelope(websocket, "bridge_policy", self._bridge_policy(server_id), server_id)
             if self.settings.update_check_enabled:
                 self._spawn(self._report_plugin_version(server_id))
             if payload.get("startup") is True:

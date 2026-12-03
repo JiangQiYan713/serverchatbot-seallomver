@@ -5,7 +5,7 @@
 # 会先把旧文件备份到 plugins/MatrixChatBridge/config-backups/，再按新版模板重写，
 # 你原有的所有设置都会保留（新增的配置项使用默认值，控制台会列出它们）。
 # 注意：重写后注释会换成新版模板的注释，你自己写在这里的注释只保留在备份里。
-config-version: 3
+config-version: 4
 
 # The bot backend hosts this WebSocket endpoint. Keep it on loopback when both
 # processes are on the same machine.
@@ -17,6 +17,13 @@ bridge:
   # 路由组：必须与后台 config_console.yml 的 matrix.relay_group 和
   # 后台登记本服时的 --group 一致，否则消息不会互通。
   relay-group: "main"
+  # 桥接设置从哪里来：
+  #   plugin   只用本文件（默认）
+  #   backend  后台 config_MCserver.yml 的 plugin_settings（global 全局 + servers.<本服 server-id>）
+  #            里写了的项覆盖本文件的同名项，没写的仍用本文件。适合群组服统一管理。
+  # 可由后台下发的段：events、inbound、relay、message-format、placeholderapi、formatting、rooms、
+  # binding（只限提示文字）。连接、token、registration、website、看门狗始终只读本文件。
+  settings-source: "plugin"
   # Minecraft 对外游戏端口，用于机器人展示和管理，不作为认证凭据。
   game-port: 25565
   token: "CHANGE_ME"

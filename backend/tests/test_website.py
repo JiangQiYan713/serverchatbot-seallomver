@@ -241,7 +241,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((200, 1), (status, server["onlineCount"]))
 
     async def test_guest_sessions_are_limited_per_ip(self) -> None:
-        from module_mcwebsite import webapp
+        from module_mcwebsite.core import http as webapp
         for _ in range(webapp.GUEST_SESSIONS_PER_HOUR):
             self.assertEqual(200, (await self.call("POST", "/api/guest"))[0])
         self.assertEqual(429, (await self.call("POST", "/api/guest"))[0])
@@ -424,7 +424,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
 class BundledFilesTest(unittest.TestCase):
     def test_owner_edits_survive_module_updates(self) -> None:
         import logging
-        from module_mcwebsite import sync_bundled
+        from module_mcwebsite.bundled.sync import sync_bundled
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -450,7 +450,7 @@ class CloudflareOriginTest(unittest.IsolatedAsyncioTestCase):
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
         from cryptography.x509.oid import NameOID
-        from module_mcwebsite.certs import CertManager, HttpsOptions
+        from module_mcwebsite.https.certs import CertManager, HttpsOptions
 
         ca_key = ec.generate_private_key(ec.SECP256R1())
         calls = []

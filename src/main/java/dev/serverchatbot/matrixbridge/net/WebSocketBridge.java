@@ -245,6 +245,8 @@ public final class WebSocketBridge implements AutoCloseable {
         JsonObject rooms = new JsonObject();
         config.rooms().forEach(rooms::addProperty);
         hello.add("rooms", rooms);
+        hello.addProperty("settingsSource",
+                plugin.getConfig().getString(dev.serverchatbot.matrixbridge.config.SettingsOverlay.SOURCE_KEY, "plugin"));
         JsonObject status = new JsonObject();
         status.addProperty("placeholderApi", plugin.placeholderApiState());
         status.addProperty("pluginCount", plugin.getServer().getPluginManager().getPlugins().length);

@@ -1,0 +1,136 @@
+"""config_MCwebsite.yml → WebsiteOptions."""
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from ..https.certs import HttpsOptions
+
+REQUIRED_PLUGINS = ("AuthMe", "PlaceholderAPI")
+
+
+def _section(raw: dict[str, Any], key: str) -> dict[str, Any]:
+    value = raw.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} 必须是一个配置段")
+    return value
+
+
+def _int(section: dict[str, Any], key: str, default: int, name: str, low: int = 1) -> int:
+    value = section.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < low:
+        raise ValueError(f"{name}.{key} 必须是不小于 {low} 的整数")
+    return value
+
+
+def _bool(section: dict[str, Any], key: str, default: bool, name: str) -> bool:
+    value = section.get(key, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"{name}.{key} 必须是 true 或 false")
+    return value
+
+
+def _placeholders(raw: Any, name: str) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name} 必须是 名称: 变量 的列表")
+    return {str(k)[:32]: str(v)[:200] for k, v in list(raw.items())[:16]}
+
+
+@dataclass(frozen=True, slots=True)
+class WebsiteOptions:
+    title: str
+    host: str
+    port: int
+    public_origin: str
+    trusted_proxies: tuple[Any, ...]
+    server_id: str
+    allow_guest: bool
+    require_binding: bool
+    session_hours: int
+    failure_window_seconds: int
+    max_failures_ip: int
+    max_failures_account: int
+    owners: frozenset[str]
+    placeholders: dict[str, str]
+    integration_placeholders: dict[str, dict[str, str]]
+    dynmap_url: str
+    allow_css: bool
+    max_css_bytes: int
+    https: HttpsOptions
+    max_skin_copies: int = 10
+    vanilla_textures: bool = True
+    resource_pack_url: str = ""      # "" = what the server reports, "none" = no pack
+    resource_pack_max_bytes: int = 100 * 1024 * 1024
+
+    @classmethod
+    def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
+        site = _section(raw, "site")
+        server = _section(raw, "server")
+        minecraft = _section(raw, "minecraft")
+        login = _section(raw, "login")
+        info = _section(raw, "player_info")
+        dynmap = _section(raw, "dynmap")
+        custom = _section(raw, "customization")
+        skins = _section(raw, "skins")
+        inventory = _section(raw, "inventory")
+        pack_url = str(inventory.get("resource_pack_url", "") or "").strip()
+        if pack_url and pack_url.casefold() != "none" and urlsplit(pack_url).scheme not in {"http", "https"}:
+            raise ValueError("inventory.resource_pack_url 必须是 http(s) 网址、none 或留空")
+
+        public_url = str(server.get("public_url", "") or "").strip().rstrip("/")
+        origin = ""
+        if public_url:
+            parts = urlsplit(public_url)
+            if parts.scheme != "https" or not parts.netloc:
+                raise ValueError("server.public_url 必须是 https://域名[:端口]")
+            origin = f"https://{parts.netloc}"
+        proxies = []
+        for item in server.get("trusted_proxies") or []:
+            try:
+                proxies.append(ipaddress.ip_network(str(item), strict=False))
+            except ValueError as error:
+                raise ValueError(f"server.trusted_proxies 中的 {item!r} 不是 IP 或网段") from error
+        owners = raw.get("owners") or []
+        if not isinstance(owners, list):
+            raise ValueError("owners 必须是游戏名列表")
+        dynmap_url = str(dynmap.get("url", "") or "").strip()
+        if dynmap_url and urlsplit(dynmap_url).scheme not in {"http", "https"}:
+            raise ValueError("dynmap.url 必须以 http:// 或 https:// 开头")
+        integrations = info.get("integrations") or {}
+        if not isinstance(integrations, dict):
+            raise ValueError("player_info.integrations 必须是 插件名: {名称: 变量} 的配置段")
+        return cls(
+            title=str(site.get("title", "我的世界服务器") or "我的世界服务器")[:60],
+            host=str(server.get("host", "0.0.0.0")),
+            port=_int(server, "port", 8443, "server"),
+            public_origin=origin,
+            trusted_proxies=tuple(proxies),
+            server_id=str(minecraft.get("server_id", "") or "").strip(),
+            allow_guest=_bool(login, "allow_guest", True, "login"),
+            require_binding=_bool(login, "require_matrix_binding", False, "login"),
+            session_hours=_int(login, "session_hours", 72, "login"),
+            failure_window_seconds=_int(login, "failure_window_minutes", 15, "login") * 60,
+            max_failures_ip=_int(login, "max_failures_per_ip", 10, "login"),
+            max_failures_account=_int(login, "max_failures_per_account", 5, "login"),
+            owners=frozenset(str(o).strip().casefold() for o in owners if str(o).strip()),
+            placeholders=_placeholders(info.get("placeholders"), "player_info.placeholders"),
+            integration_placeholders={
+                str(plugin): _placeholders(values, f"player_info.integrations.{plugin}")
+                for plugin, values in integrations.items()
+            },
+            dynmap_url=dynmap_url,
+            allow_css=_bool(custom, "allow_custom_css", True, "customization"),
+            max_css_bytes=_int(custom, "max_css_kb", 64, "customization") * 1024,
+            https=HttpsOptions.from_config(raw.get("https"), data_dir, config_base),
+            max_skin_copies=min(_int(skins, "max_copies", 10, "skins"), 50),
+            vanilla_textures=_bool(inventory, "vanilla_textures", True, "inventory"),
+            resource_pack_url=pack_url,
+            resource_pack_max_bytes=_int(inventory, "resource_pack_max_mb", 100, "inventory") * 1024 * 1024,
+        )

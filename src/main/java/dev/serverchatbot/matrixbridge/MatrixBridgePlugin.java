@@ -1,5 +1,11 @@
 package dev.serverchatbot.matrixbridge;
 
+import dev.serverchatbot.matrixbridge.bridge.BridgePolicy;
+import dev.serverchatbot.matrixbridge.command.BindCommand;
+import dev.serverchatbot.matrixbridge.command.BridgeCommand;
+import dev.serverchatbot.matrixbridge.command.RegisterCommand;
+import dev.serverchatbot.matrixbridge.command.UnbindCommand;
+import dev.serverchatbot.matrixbridge.event.ServerEventListener;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.bind.BindingCache;
@@ -434,9 +440,42 @@ public final class MatrixBridgePlugin extends JavaPlugin {
                     + "，接收 Matrix 消息=" + (next.unboundReceiveMessages() ? "开" : "关"));
         }
         policy = next;
+        JsonElement settings = payload.get("settings");
+        JsonObject pushed = settings != null && settings.isJsonObject() ? settings.getAsJsonObject() : new JsonObject();
+        getServer().getScheduler().runTask(this, () -> applyBackendSettings(pushed));
         if (!next.unboundSendChat() || !next.unboundReceiveMessages()) {
             getServer().getScheduler().runTask(this, () ->
                     getServer().getOnlinePlayers().forEach(player -> bindingCache.cached(player.getName())));
+        }
+    }
+
+    /**
+     * With {@code bridge.settings-source: backend}, the bridging sections the
+     * backend sends (plugin_settings in config_MCserver.yml) are laid over
+     * config.yml. Connection settings never change here, so no reconnect.
+     */
+    private void applyBackendSettings(JsonObject settings) {
+        org.bukkit.configuration.file.YamlConfiguration merged = new org.bukkit.configuration.file.YamlConfiguration();
+        try {
+            merged.loadFromString(getConfig().saveToString());
+        } catch (org.bukkit.configuration.InvalidConfigurationException error) {
+            return;
+        }
+        if (!dev.serverchatbot.matrixbridge.config.SettingsOverlay.followsBackend(merged)) {
+            return;
+        }
+        int count = dev.serverchatbot.matrixbridge.config.SettingsOverlay.apply(merged, settings);
+        try {
+            BridgeConfig next = BridgeConfig.from(merged);
+            boolean changed = !next.equals(bridgeConfig);
+            bridgeConfig = next;
+            if (changed) {
+                getLogger().info(count == 0
+                        ? "bridge.settings-source: backend —— 后台没有为本服下发设置，使用 config.yml。"
+                        : "已应用后台下发的桥接设置（" + count + " 项，覆盖 config.yml 中的同名项）。");
+            }
+        } catch (IllegalArgumentException error) {
+            getLogger().warning("后台下发的桥接设置无效，继续使用 config.yml：" + error.getMessage());
         }
     }
 

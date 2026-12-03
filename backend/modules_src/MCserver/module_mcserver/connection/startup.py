@@ -146,9 +146,14 @@ class ServerStartup:
     async def _apply_room_overrides(
         self, server_id: str, payload: dict[str, Any]
     ) -> None:
-        raw = payload.get("rooms")
+        raw = dict(payload.get("rooms") or {}) if isinstance(payload.get("rooms"), dict) else {}
+        if str(payload.get("settingsSource", "")).lower() == "backend":
+            # The plugin follows plugin_settings: rooms set there win over its file.
+            pushed = self.plugin_settings_for(server_id).get("rooms") or {}
+            for key, value in pushed.items():
+                raw[str(key).replace("-", "_")] = value
         overrides: dict[str, str] = {}
-        if isinstance(raw, dict):
+        if raw:
             for kind in ROOM_KINDS:
                 value = raw.get(kind)
                 if not isinstance(value, str) or not value.strip():
