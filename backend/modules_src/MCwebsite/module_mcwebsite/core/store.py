@@ -8,14 +8,13 @@ from ..audit.store import AuditStore
 from ..auth.logins import LoginStore
 from ..auth.sessions import SessionStore
 from ..export.store import ExportStore
-from ..players.cache import PlayerCacheStore
 from ..settings.accounts import AccountStore
 from ..share.store import ShareStore
 from ..skins.store import SkinStore
 from .records import SCHEMA
 
 
-class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, PlayerCacheStore, AuditStore, ExportStore,
+class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, ExportStore,
                ShareStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -27,6 +26,9 @@ class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, PlayerCacheSto
             tables = table_owner.__dict__.get("TABLES")
             if tables:
                 self._connection.executescript(tables)
+        # 1.2 kept the last placeholder values of every player who visited the
+        # site; values now come from PlaceholderAPI directly (see web.player).
+        self._connection.execute("DROP TABLE IF EXISTS player_cache")
         self._connection.commit()
 
     def close(self) -> None:

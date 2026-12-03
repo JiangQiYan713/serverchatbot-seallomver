@@ -10,10 +10,10 @@
 #   必选：AuthMe（或经 AuthMeBungee 接入的登录服上的 AuthMe）、PlaceholderAPI
 #         缺少时网页只能以游客身份进入。
 #   可选：SkinsRestorer（皮肤组件：3D 预览、皮肤库、上传并启用皮肤；离线服的皮肤只能靠它读取）、
-#         OpenInv（查看离线玩家的背包；离线玩家的 PlaceholderAPI 变量也通过它读取存档后解析）、
+#         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 3
+config_version: 4
 
 site:
   # 网页标题
@@ -58,6 +58,9 @@ owners: []
 player_info:
   # 账号信息组件中显示的 PlaceholderAPI 变量（名称: 变量）。插件逐个解析，
   # 写错或未安装扩展的变量会原样显示，不影响其他变量。
+  # 玩家离线时，结果与 /papi parse <玩家名> <变量> 相同（也就是 ParseOther 扩展
+  # %parseother_unsafe_{player_name}_{变量}% 的结果）；只认在线玩家的扩展再用 OpenInv 读取存档试一次，
+  # 仍解析不了就显示原文。后台不保存玩家离线前的旧值。
   placeholders:
     等级: "%player_level%"
   # 检测到对应插件时追加的变量
@@ -85,6 +88,11 @@ skins:
   max_copies: 10
   # 读写皮肤用哪台服务器的 SkinsRestorer；留空：认证服，没装就用第一台装了的数据服务器
   server_id: ""
+  # 显示“当前皮肤名”用的 PlaceholderAPI 变量（按该玩家解析，离线玩家也可以）。
+  # SkinsRestorer 15：%skinsrestorer_skin_name%；旧版 SkinsRestorer：%skinsrestorer_getSkinName%；
+  # 也可以用 ParseOther 扩展：%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%
+  # （花括号里不要再写 %，PlaceholderAPI 2.11 会把 {%player_name%} 拆开导致 ParseOther 报错）。留空不显示。
+  name_placeholder: "%skinsrestorer_skin_name%"
 
 inventory:
   # “我的背包”（玩家）和“玩家背包”（OP / owner）组件。在线玩家直接读取；

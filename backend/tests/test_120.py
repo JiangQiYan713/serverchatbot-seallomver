@@ -486,10 +486,12 @@ class IconRendererTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_shell_version_matches_changed_modules(self) -> None:
+    def test_modules_never_need_a_newer_shell_than_this_one(self) -> None:
+        from app.updates import is_newer
+
         for name in ("MCserver", "MCwebsite"):
             manifest = yaml.safe_load((BACKEND / "modules_src" / name / "module.yml").read_text(encoding="utf-8"))
-            self.assertEqual(__version__, manifest["min_shell"])
+            self.assertFalse(is_newer(manifest["min_shell"], __version__), name)
 
 
 if __name__ == "__main__":

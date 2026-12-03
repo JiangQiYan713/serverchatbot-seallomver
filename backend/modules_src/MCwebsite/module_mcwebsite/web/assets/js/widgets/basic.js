@@ -40,10 +40,10 @@ export function account(data) {
       ];
       for (const [key, value] of Object.entries(s.placeholders || {})) pairs.push([key, value]);
       section.append(kv(pairs));
-      if (s.placeholdersCachedAt) {
-        section.append(el("p", { class: "muted small", text: `你不在线：部分变量显示的是你 ${time(s.placeholdersCachedAt)} 在线时的值。` }));
-      } else if (s.placeholderSource === "openinv") {
-        section.append(el("p", { class: "muted small", text: "你不在线：变量由 OpenInv 读取存档后解析。" }));
+      if (!s.online) {
+        section.append(el("p", { class: "muted small", text: s.placeholderSource === "papi+openinv"
+          ? "你不在线：变量由 PlaceholderAPI 解析（部分借助 OpenInv 读取存档）；解析不了的显示原文。"
+          : "你不在线：变量由 PlaceholderAPI 按离线玩家解析（与 /papi parse 相同）；解析不了的显示原文。" }));
       }
     }
     box.append(section);

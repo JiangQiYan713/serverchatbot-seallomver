@@ -35,10 +35,26 @@ class SkinRoutes:
             raise ApiError(404, "服务器没有安装 SkinsRestorer，皮肤功能不可用")
         return session
 
+    async def _skin_name(self, session: Session) -> str:
+        """The skin name PlaceholderAPI reports (skins.name_placeholder, e.g.
+        %skinsrestorer_skin_name% or a ParseOther placeholder); '' when the
+        placeholder is not answered."""
+        template = self.options.skin_name_placeholder
+        if not template:
+            return ""
+        try:
+            info = await self._request(self._skin_server()["serverId"], "web.player",
+                                       {"player": session.name, "placeholders": {"skin": template}})
+        except ApiError:
+            return ""
+        value = str((info.get("placeholders") or {}).get("skin", "")).strip()
+        return "" if not value or value == template or "%" in value else value[:64]
+
     async def _skin_library(self, session: Session) -> dict[str, Any]:
         """The copies; the first visit stores the skin SkinsRestorer currently
         gives the player as copy number one."""
         notice = ""
+        skin_name = await self._skin_name(session)
         if not self.store.skin_library_initialized(session.name):
             server = self._skin_server()
             current = await self._request(
@@ -50,12 +66,14 @@ class SkinRoutes:
                 if png is None:
                     raise ApiError(502, "暂时无法下载你当前的皮肤，请稍后再试")
                 variant = "slim" if current.get("variant") == "slim" else "classic"
-                self.store.add_skin(session.name, "当前皮肤", variant, png, active=True, texture_url=url)
+                label = self._label(skin_name, "当前皮肤")
+                self.store.add_skin(session.name, label, variant, png, active=True, texture_url=url)
             else:
                 notice = "SkinsRestorer 没有为你设置皮肤（游戏里显示默认皮肤），可以上传一个。"
             self.store.mark_skin_library(session.name)
         copies = self.store.skins(session.name)
         return {
+            "skinName": skin_name,
             "copies": [
                 {"id": c["id"], "label": c["label"], "variant": c["variant"], "active": c["active"],
                  "created": int(c["created"] * 1000), "inGame": bool(c["texture_url"])}

@@ -71,6 +71,7 @@ class WebsiteOptions:
     # Servers whose plugin supplies player data; () = every connected server.
     data_servers: tuple[str, ...] = ()
     skin_server_id: str = ""
+    skin_name_placeholder: str = "%skinsrestorer_skin_name%"
     password_change: bool = True
     password_min_length: int = 6
     export_enabled: bool = True
@@ -154,6 +155,7 @@ class WebsiteOptions:
             resource_pack_max_bytes=_int(inventory, "resource_pack_max_mb", 100, "inventory") * 1024 * 1024,
             data_servers=tuple(str(item).strip() for item in data_servers if str(item).strip()),
             skin_server_id=str(skins.get("server_id", "") or "").strip(),
+            skin_name_placeholder=str(skins.get("name_placeholder", "%skinsrestorer_skin_name%") or "").strip()[:200],
             password_change=_bool(password, "allow_change", True, "password"),
             password_min_length=_int(password, "min_length", 6, "password"),
             export_enabled=_bool(export, "enabled", True, "export"),

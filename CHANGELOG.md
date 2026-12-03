@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.1-alpha.1 - 2026-12-03
+
+Pre-release. Plugin 1.3.1-alpha.1 (shell 1.3.1-alpha.1 only carries it, no shell
+code change); module MCwebsite 1.3.1-alpha.1 (works on shell 1.3.0-alpha.1).
+
+Plugin
+- Players are found like `/papi parse <name>` and ParseOther do: the online
+  player, else `Bukkit.getOfflinePlayer(name)` (Paper's non-blocking cached
+  lookup first). Scanning `getOfflinePlayers()` could return another UUID's
+  player file with the same last known name, so the website showed a wrong
+  UUID (and that file's inventory / data) for offline players. The UUID is
+  also cross-checked against `%player_uuid%`.
+- Offline placeholders are resolved through PAPI for the OfflinePlayer first
+  (same result as `/papi parse`); OpenInv is only tried for values PAPI
+  could not answer.
+
+module_MCwebsite 1.3.1-alpha.1
+- Removed the stored last-online placeholder values (the `player_cache`
+  table is dropped on start): unanswered variables show their original text.
+- `skins.name_placeholder` (default `%skinsrestorer_skin_name%`; works with
+  ParseOther, e.g. `%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%`):
+  the skin widget shows the current SkinsRestorer skin name and uses it as the
+  label of copy one. config_version 4.
+
 ## 1.3.0-alpha.1 - 2026-12-03
 
 Pre-release. Shell and plugin 1.3.0-alpha.1; modules MCserver 1.3.0-alpha.1 and

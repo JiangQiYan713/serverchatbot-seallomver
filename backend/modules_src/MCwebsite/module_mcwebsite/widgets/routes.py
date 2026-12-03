@@ -70,30 +70,17 @@ class WidgetRoutes:
             )
         except ApiError as error:
             return {"id": server["serverId"], "name": server["displayName"], "error": error.message}
+        # Resolved by the plugin exactly like `/papi parse <name>`; a variable
+        # PAPI cannot answer for an offline player keeps its %text%.
         values = info.get("placeholders") or {}
-        source = info.get("placeholderSource", "online" if info.get("online") else "offline")
-        cache_key = f"{server['serverId']}/{session.name}"
-        cached_at = None
-        if source == "online" and values:
-            self.store.cache_player(cache_key, {"placeholders": values})
-        else:
-            # Offline, many expansions cannot answer (even for a player
-            # loaded by OpenInv, some only look at online players): a value
-            # that is empty or still the raw %variable% is replaced by what
-            # the expansion said the last time the player was online.
-            cached = self.store.cached_player(cache_key)
-            remembered = (cached[0].get("placeholders") or {}) if cached else {}
-            for key, template in placeholders.items():
-                if values.get(key) in {None, "", template} and remembered.get(key) not in {None, "", template}:
-                    values = {**values, key: remembered[key]}
-                    cached_at = int(cached[1] * 1000) if cached else None
+        source = info.get("placeholderSource", "online" if info.get("online") else "papi")
         api = self.minecraft()
         return {
             "id": server["serverId"], "name": server["displayName"], "found": bool(info.get("found")),
             "online": bool(info.get("online")), "world": info.get("world"),
             "firstPlayed": info.get("firstPlayed"), "lastPlayed": info.get("lastPlayed"),
             "matrixId": api.binding_for_player(server["serverId"], session.name) if api else None,
-            "placeholders": values, "placeholderSource": source, "placeholdersCachedAt": cached_at,
+            "placeholders": values, "placeholderSource": source,
             "uuid": info.get("uuid"), "offlineAccount": bool(info.get("offlineAccount")),
         }
 

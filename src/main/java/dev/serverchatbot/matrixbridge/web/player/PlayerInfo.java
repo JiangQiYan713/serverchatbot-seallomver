@@ -35,7 +35,7 @@ public final class PlayerInfo {
         }
         result.addProperty("found", true);
         result.addProperty("name", player.getName() == null ? name : player.getName());
-        result.addProperty("uuid", player.getUniqueId().toString());
+        result.addProperty("uuid", uuidOf(player));
         // Version 3 = derived from the name (offline-mode account), 4 = Mojang account.
         result.addProperty("offlineAccount", player.getUniqueId().version() == 3);
         result.addProperty("online", player.isOnline());
@@ -54,26 +54,58 @@ public final class PlayerInfo {
                     templates.put(entry.getKey(), entry.getValue().getAsString());
                 }
             }
-            // Online, or loaded from the player file through OpenInv: expansions
-            // then see a full Player, as if the player were online.
-            JsonObject values = OpenInvAccess.withPlayer(player, loaded -> {
-                JsonObject resolved = new JsonObject();
-                templates.forEach((key, template) ->
-                        resolved.addProperty(key, plugin.resolvePlayerPlaceholders(loaded, template)));
-                return resolved;
-            });
-            String source = online != null ? "online" : "openinv";
-            if (values == null) {
-                values = new JsonObject();
-                for (Map.Entry<String, String> entry : templates.entrySet()) {
-                    values.addProperty(entry.getKey(), plugin.resolveOfflinePlaceholders(player, entry.getValue()));
+            // Exactly what `/papi parse <name> <text>` (and ParseOther) gives: PAPI with
+            // the player's OfflinePlayer, or the online Player. Expansions that only
+            // answer for online players get a second chance with the player loaded
+            // from the player file by OpenInv (no join event).
+            JsonObject values = new JsonObject();
+            Map<String, String> unresolved = new java.util.LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : templates.entrySet()) {
+                String value = online != null
+                        ? plugin.resolvePlayerPlaceholders(online, entry.getValue())
+                        : plugin.resolveOfflinePlaceholders(player, entry.getValue());
+                values.addProperty(entry.getKey(), value);
+                if (online == null && (value.isBlank() || value.equals(entry.getValue()))) {
+                    unresolved.put(entry.getKey(), entry.getValue());
                 }
-                source = "offline";
+            }
+            String source = online != null ? "online" : "papi";
+            if (!unresolved.isEmpty()) {
+                JsonObject loaded = OpenInvAccess.withPlayer(player, loadedPlayer -> {
+                    JsonObject resolved = new JsonObject();
+                    unresolved.forEach((key, template) ->
+                            resolved.addProperty(key, plugin.resolvePlayerPlaceholders(loadedPlayer, template)));
+                    return resolved;
+                });
+                if (loaded != null) {
+                    for (Map.Entry<String, JsonElement> entry : loaded.entrySet()) {
+                        String value = entry.getValue().getAsString();
+                        if (!value.isBlank() && !value.equals(unresolved.get(entry.getKey()))) {
+                            values.addProperty(entry.getKey(), value);
+                            source = "papi+openinv";
+                        }
+                    }
+                }
             }
             result.add("placeholders", values);
             result.addProperty("placeholderSource", source);
         }
         return result;
+    }
+
+    /**
+     * The UUID PlaceholderAPI reports (%player_uuid%, as `/papi parse <name>
+     * %player_uuid%` shows) when the Player expansion is installed; it is the
+     * same OfflinePlayer, so this only guards against a server that remaps it.
+     */
+    private String uuidOf(OfflinePlayer player) {
+        String own = player.getUniqueId().toString();
+        String papi = plugin.resolveOfflinePlaceholders(player, "%player_uuid%");
+        try {
+            return java.util.UUID.fromString(papi.trim()).toString();
+        } catch (IllegalArgumentException notResolved) {
+            return own;
+        }
     }
 
     public JsonObject overview() {

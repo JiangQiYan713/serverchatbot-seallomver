@@ -412,21 +412,38 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         status, _, _ = await self.call("GET", "/api/widget/inventories")
         self.assertEqual(404, status)
 
-    async def test_offline_placeholders_fall_back_to_the_last_online_values(self) -> None:
+    async def test_offline_placeholders_come_from_papi_without_stored_values(self) -> None:
         await self.login("steve", "pw-steve")
         self.minecraft.online.add("steve")
         _, account, _ = await self.call("GET", "/api/widget/account")
         self.assertEqual("%player_level%=x", account["servers"][0]["placeholders"]["等级"])
-        self.assertIsNone(account["servers"][0]["placeholdersCachedAt"])
         self.minecraft.online.clear()
         _, account, _ = await self.call("GET", "/api/widget/account")
-        self.assertEqual("%player_level%=x", account["servers"][0]["placeholders"]["等级"])
-        self.assertIsNotNone(account["servers"][0]["placeholdersCachedAt"])
-        self.assertEqual("offline", account["servers"][0]["placeholderSource"])
-        self.minecraft.openinv_empty = True
-        _, account, _ = await self.call("GET", "/api/widget/account")
-        self.assertEqual(("openinv", "%player_level%=x"), (account["servers"][0]["placeholderSource"], account["servers"][0]["placeholders"]["等级"]))
-        self.assertIsNotNone(account["servers"][0]["placeholdersCachedAt"])
+        # What PAPI answered for the offline player, nothing remembered.
+        self.assertEqual("%player_level%", account["servers"][0]["placeholders"]["等级"])
+        self.assertNotIn("placeholdersCachedAt", account["servers"][0])
+        tables = {row[0] for row in self.web.store._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        self.assertNotIn("player_cache", tables)
+
+    async def test_skin_name_from_the_configured_placeholder(self) -> None:
+        original = self.minecraft.request
+
+        async def request(server_id, action, data, timeout=10):
+            if action == "web.player" and data.get("placeholders", {}).get("skin"):
+                self.assertEqual("%skinsrestorer_skin_name%", data["placeholders"]["skin"])
+                return {"found": True, "name": "Steve", "placeholders": {"skin": "Notch"}}
+            return await original(server_id, action, data, timeout)
+
+        self.minecraft.request = request
+
+        async def download(url):
+            return self.png()
+
+        self.web.app._download_png = download
+        await self.login("steve", "pw-steve")
+        _, library, _ = await self.call("GET", "/api/skins")
+        self.assertEqual(("Notch", "Notch"), (library["skinName"], library["copies"][0]["label"]))
 
     async def test_viewer_settings_are_cleaned_and_synced(self) -> None:
         await self.login("steve", "pw-steve")

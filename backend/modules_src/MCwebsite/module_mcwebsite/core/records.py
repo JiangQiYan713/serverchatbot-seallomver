@@ -46,11 +46,6 @@ CREATE TABLE IF NOT EXISTS skin_library (
     name_key TEXT PRIMARY KEY,
     initialized REAL NOT NULL
 );
-CREATE TABLE IF NOT EXISTS player_cache (
-    name_key TEXT PRIMARY KEY,
-    data TEXT NOT NULL,
-    updated REAL NOT NULL
-);
 """
 
 

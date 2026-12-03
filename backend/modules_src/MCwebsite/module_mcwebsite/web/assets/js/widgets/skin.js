@@ -341,6 +341,7 @@ export function renderSkinWidget(data) {
   const full = el("p", { class: "muted", text: `最多保存 ${data.max} 个副本，删除一些后才能上传新的。` });
   box.append(upload, full);
   if (data.notice) message.textContent = data.notice;
+  else if (data.skinName) message.textContent = `SkinsRestorer 当前皮肤：${data.skinName}`;
 
   const active = copies.find((c) => c.active) || copies[0];
   if (active) preview(active); else draw();

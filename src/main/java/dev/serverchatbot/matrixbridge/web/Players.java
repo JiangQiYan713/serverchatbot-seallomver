@@ -29,18 +29,42 @@ public final class Players {
         return name;
     }
 
-    /** Online player, or a known offline one (case-insensitive), or null. */
+    /**
+     * The player for a name, resolved exactly like {@code /papi parse <name>}
+     * and the ParseOther expansion do: the online player, else
+     * {@link Bukkit#getOfflinePlayer(String)} (the server's name → UUID cache,
+     * or the name-based UUID on an offline-mode server).
+     *
+     * <p>Scanning {@code getOfflinePlayers()} for the name is wrong whenever
+     * the playerdata folder holds more than one UUID for a name (a server that
+     * changed online-mode, moved behind BungeeCord, or imported old data):
+     * it returns whichever comes first. On online-mode servers an uncached
+     * name is not looked up at Mojang (that would block the server thread).
+     */
     public static OfflinePlayer find(String name) {
         Player online = Bukkit.getPlayerExact(name);
         if (online != null) {
             return online;
         }
-        for (OfflinePlayer known : Bukkit.getOfflinePlayers()) {
-            if (known.getName() != null && known.getName().equalsIgnoreCase(name)) {
-                return known;
-            }
+        OfflinePlayer cached = cachedOfflinePlayer(name);
+        if (cached != null) {
+            return cached;
+        }
+        if (!Bukkit.getOnlineMode()) {
+            return Bukkit.getOfflinePlayer(name);  // no network on offline-mode servers
         }
         return null;
+    }
+
+    /** Paper's getOfflinePlayerIfCached (no Mojang lookup), when available. */
+    private static OfflinePlayer cachedOfflinePlayer(String name) {
+        try {
+            Object result = Bukkit.getServer().getClass().getMethod("getOfflinePlayerIfCached", String.class)
+                    .invoke(Bukkit.getServer(), name);
+            return (OfflinePlayer) result;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return null;
+        }
     }
 
     public static boolean joinedBefore(OfflinePlayer player) {
