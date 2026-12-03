@@ -1,4 +1,4 @@
-# 用 Posh-ACME + Cloudflare DNS 验证申请 / 续期 Let's Encrypt 证书（Windows）。
+﻿# 用 Posh-ACME + Cloudflare DNS 验证申请 / 续期 Let's Encrypt 证书（Windows）。
 # 由后台在证书快到期时执行（config_MCwebsite.yml → https.renew.command）：
 #   powershell -ExecutionPolicy Bypass -File DataAndConfig/data_MCwebsite/scripts/renew-cloudflare.ps1
 #
