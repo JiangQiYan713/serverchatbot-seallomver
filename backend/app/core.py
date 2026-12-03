@@ -32,6 +32,7 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from . import __version__
 from .config import Settings, load_yaml
+from .configupdate import update_module_config
 from .database import Database
 from .layout import Layout
 from .mentions import user_notice_content
@@ -215,6 +216,16 @@ class BotCore:
                     LOGGER.info("已为模块 %s 创建默认配置 %s", name, config_path)
                 else:
                     config_path = example  # read-only defaults until migration
+            elif (
+                self.layout.split
+                and config_path.is_file()
+                and example is not None
+                and example.is_file()
+            ):
+                try:
+                    update_module_config(config_path, example, self.layout.data_and_config)
+                except Exception as error:
+                    LOGGER.error("模块 %s 的配置自动升级失败，继续使用原配置：%s", name, error)
             if not config_path.is_file():
                 config_path = None
         if config_path is not None:

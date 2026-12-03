@@ -66,6 +66,10 @@ class Settings:
     reconnect_guard_rapid_max_session_seconds: int = 30
     reconnect_guard_rapid_threshold: int = 3
     server_health_enabled: bool = True
+    # Players without a Matrix binding: chat forwarded to Matrix / other
+    # servers, and Matrix / relay messages shown to them in game.
+    unbound_send_chat: bool = False
+    unbound_receive_messages: bool = False
     server_health_grace_seconds: int = 60
     server_health_min_notice_interval_seconds: int = 60
     # "HH:MM-HH:MM" windows during which connection-loss alerts are held back.
@@ -123,6 +127,7 @@ class Settings:
         avatar = cfg.section("avatar")
         guard = cfg.section("reconnect_guard")
         health = cfg.section("health")
+        unbound = cfg.section("unbound_players")
         notify = cfg.section("notifications")
         update = cfg.section("update_check")
         formatting = cfg.section("formatting")
@@ -196,6 +201,8 @@ class Settings:
             ),
             reconnect_guard_rapid_threshold=guard.positive("rapid_threshold", 3),
             server_health_enabled=health.boolean("enabled", True),
+            unbound_send_chat=unbound.boolean("send_chat", False),
+            unbound_receive_messages=unbound.boolean("receive_messages", False),
             server_health_grace_seconds=health.positive("grace_seconds", 60),
             server_health_min_notice_interval_seconds=health.positive(
                 "min_notice_interval_seconds", 60

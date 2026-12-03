@@ -68,6 +68,12 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     /** Ops already told about the current outage. */
     private final Set<UUID> outageNotified = ConcurrentHashMap.newKeySet();
     private volatile boolean outage;
+    /** Set by the backend after each hello (bridge_policy); everything is bridged until then. */
+    private volatile BridgePolicy policy = BridgePolicy.ALLOW_ALL;
+    /** Unbound players already told that their chat is not bridged (this login). */
+    private final Set<UUID> unboundHinted = ConcurrentHashMap.newKeySet();
+    private final dev.serverchatbot.matrixbridge.web.WebRequestHandler webRequests =
+            new dev.serverchatbot.matrixbridge.web.WebRequestHandler(this);
 
     @Override
     public void onEnable() {
@@ -305,7 +311,8 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             try {
                 result.addProperty(key, PLAIN.serialize(RichText.fromLegacy(resolver.resolve(player, template))));
             } catch (RuntimeException exception) {
-                getLogger().warning("PlaceholderAPI 解析 extra." + key + " 失败: " + exception);
+                getLogger().warning("PlaceholderAPI 解析 extra." + key + " 失败，保留原文: " + exception);
+                result.addProperty(key, template);
             }
         });
         return result;
@@ -415,6 +422,88 @@ public final class MatrixBridgePlugin extends JavaPlugin {
 
     public void notePlayerQuit(Player player) {
         onlineSinceNanos.remove(player.getUniqueId());
+        unboundHinted.remove(player.getUniqueId());
+    }
+
+    // ------------------------------------------------------- bridge policy
+
+    private void acceptPolicy(JsonObject payload) {
+        BridgePolicy next = BridgePolicy.from(payload);
+        if (!next.equals(policy)) {
+            getLogger().info("后台桥接范围：未绑定玩家 聊天转发=" + (next.unboundSendChat() ? "开" : "关")
+                    + "，接收 Matrix 消息=" + (next.unboundReceiveMessages() ? "开" : "关"));
+        }
+        policy = next;
+        if (!next.unboundSendChat() || !next.unboundReceiveMessages()) {
+            getServer().getScheduler().runTask(this, () ->
+                    getServer().getOnlinePlayers().forEach(player -> bindingCache.cached(player.getName())));
+        }
+    }
+
+    public BridgePolicy policy() {
+        return policy;
+    }
+
+    /**
+     * Whether this player's chat goes to the backend. Unknown binding state
+     * still sends; the backend makes the final call.
+     */
+    public boolean shouldSendChat(Player player) {
+        if (policy.unboundSendChat()) {
+            return true;
+        }
+        java.util.Optional<String> binding = bindingCache.cached(player.getName());
+        if (binding == null || binding.isPresent()) {
+            return true;
+        }
+        String hint = bridgeConfig.binding().unboundChatHint();
+        if (hint != null && !hint.isBlank() && unboundHinted.add(player.getUniqueId())) {
+            getServer().getScheduler().runTask(this, () -> {
+                if (player.isOnline()) {
+                    tell(player, Component.text(hint, NamedTextColor.GRAY));
+                }
+            });
+        }
+        return false;
+    }
+
+    /** Matrix / relay messages: every player, or only bound ones when the backend says so. */
+    private void broadcastBridged(Component message) {
+        if (policy.unboundReceiveMessages()) {
+            platform.broadcast(message);
+            return;
+        }
+        for (Player player : getServer().getOnlinePlayers()) {
+            java.util.Optional<String> binding = bindingCache.cached(player.getName());
+            if (binding != null && binding.isPresent()) {
+                tell(player, message);
+            }
+        }
+        tell(getServer().getConsoleSender(), message);
+    }
+
+    // ------------------------------------------------------------- website
+
+    public void sendModuleResponse(String requestId, JsonObject data, String error) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("requestId", requestId);
+        payload.addProperty("ok", error == null);
+        if (data != null) {
+            payload.add("data", data);
+        }
+        if (error != null) {
+            payload.addProperty("error", error);
+        }
+        sendControlMessage("module_response", payload);
+    }
+
+    /** Placeholders for a possibly offline player; unknown ones stay as written. */
+    public String resolveOfflinePlaceholders(OfflinePlayer player, String template) {
+        PlaceholderResolver resolver = placeholderResolver;
+        if (!resolver.available()) {
+            return template;
+        }
+        return PLAIN.serialize(RichText.fromLegacy(resolver.resolveOffline(player, template)));
     }
 
     public String generateAndInstallToken() {
@@ -434,6 +523,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         outage = false;
         outageNotified.clear();
         bindingCache.clear();
+        policy = BridgePolicy.ALLOW_ALL;
         WebSocketBridge previous = bridge;
         bridge = null;
         bridgeConfig = newConfig;
@@ -523,7 +613,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         }
 
         getServer().getScheduler().runTask(this, () -> {
-            platform.broadcast(rendered);
+            broadcastBridged(rendered);
             if (config.logInboundToConsole()) {
                 getLogger().info("[Matrix] " + message.senderDisplayName() + ": " + body);
             }
@@ -550,7 +640,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         }
 
         getServer().getScheduler().runTask(this, () -> {
-            platform.broadcast(rendered);
+            broadcastBridged(rendered);
             if (config.logRelayToConsole()) {
                 getLogger().info("[" + message.sourceDisplayName() + "]<"
                         + message.authorDisplayName() + "> " + body);
@@ -564,6 +654,8 @@ public final class MatrixBridgePlugin extends JavaPlugin {
             case "bind_result" -> deliverBindResult(message);
             case "binding_info" -> acceptBindingInfo(message.payload());
             case "unbind_result", "admin_bind_result" -> deliverReply(message);
+            case "bridge_policy" -> acceptPolicy(message.payload());
+            case "module_request" -> webRequests.handle(message.payload());
             default -> getLogger().warning("收到未处理的控制消息: " + message.type());
         }
     }

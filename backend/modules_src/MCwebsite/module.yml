@@ -1,0 +1,11 @@
+# module_MCwebsite：玩家网页（HTTPS），用游戏账号 + AuthMe 密码或游客身份登录
+name: MCwebsite
+version: 1.1.0-alpha.1
+api: 1
+package: module_mcwebsite
+description: 玩家网页：AuthMe 登录 / 游客、账号信息、皮肤、组件与自定义 CSS（需要 module_MCserver 和 1.1.0+ 插件）
+config_example: config_MCwebsite.example.yml
+after: [MCserver]
+# 会开放一个 HTTPS 端口，需要先配置：不随后台安装包 / Docker 镜像默认安装，
+# 需要时把 module_MCwebsite.zip 放进 module/ 目录。
+bundled: false

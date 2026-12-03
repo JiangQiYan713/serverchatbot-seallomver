@@ -39,8 +39,11 @@ public record BridgeConfig(
         LayoutSettings layout,
         WatchdogSettings watchdog,
         BindingSettings binding,
-        RegistrationSettings registration
+        RegistrationSettings registration,
+        WebsiteSettings website
 ) {
+    static final String DEFAULT_UNBOUND_HINT =
+            "你还没有绑定 Matrix 账号，聊天不会同步到 Matrix 房间。在 Matrix 房间发送 #bind 获取验证码，再输入 /matrixbind <验证码> 绑定。";
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     // Internal room ID (!opaque:server) or alias (#name:server); the bot resolves aliases.
     private static final Pattern ROOM_ID = Pattern.compile("[!#][^\\s:]+:\\S+");
@@ -119,9 +122,11 @@ public record BridgeConfig(
                 ),
                 new BindingSettings(
                         config.getString("binding.placeholder-unbound", "未绑定"),
-                        config.getString("binding.placeholder-loading", "")
+                        config.getString("binding.placeholder-loading", ""),
+                        config.getString("binding.unbound-chat-hint", DEFAULT_UNBOUND_HINT)
                 ),
-                registrationSettings(config)
+                registrationSettings(config),
+                new WebsiteSettings(config.getBoolean("website.enabled", true))
         );
     }
 
@@ -161,7 +166,11 @@ public record BridgeConfig(
     }
 
     /** Text for %matrixbridge_bind_id…% when unbound / not yet known. */
-    public record BindingSettings(String unboundText, String loadingText) {
+    public record BindingSettings(String unboundText, String loadingText, String unboundChatHint) {
+    }
+
+    /** Requests from the backend's module_MCwebsite (AuthMe login, player info). */
+    public record WebsiteSettings(boolean enabled) {
     }
 
     /** /matrixreg: who may ask for a Matrix invite, and how often. */

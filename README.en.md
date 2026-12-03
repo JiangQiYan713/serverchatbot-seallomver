@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version **1.0.0-alpha.1** (pre-release). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+> Current version **1.1.0-alpha.1** (pre-release). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
 >
 > Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`.
 
@@ -85,6 +85,11 @@ Old plugins work with the new backend and vice versa; unbinding, admin binding a
 | `module_MCserver.zip` | Minecraft bridge: plugin WebSocket `/minecraft`, binding, `#list #online #ping #server #avatar #reconnect`, relay, avatars, health notices, plugin version checks | `config_MCserver.yml` |
 | `module_game.zip` | `#game` (also in game when MCserver is installed) | `config_game.yml` |
 | `module_demo.zip` | Example module that does nothing by default; `config_demo.yml` is the developer guide | `config_demo.yml` |
+| `module_MCwebsite.zip` (separate download) | HTTPS player site: log in with Minecraft name + AuthMe password or as a guest; account info, skin, OP / owner widgets, synced widget settings, custom CSS. Opens a port, so it is **not installed by default** | `config_MCwebsite.yml` |
+
+Module configs carry a `config_version`; when a newer module ships a higher one, the backend backs up `DataAndConfig/config_<module>.yml` to `DataAndConfig/config-backups/` and fills in the missing keys (whole missing sections are appended with their comments; your values never change).
+
+**module_MCwebsite** needs module_MCserver and plugin 1.1.0+. The plugin reports installed companions: AuthMe and PlaceholderAPI are required for password login (guests only otherwise); dynmap (map widget), SkinsRestorer, Residence / XConomy (shown in account info) and OpenInv (detected only, for now) are optional. Roles: guest → player (AuthMe password) → OP (`ops.json`) → owner (listed in `owners` **and** OP); players cannot see or request OP / owner widgets. Failed logins are limited per IP and per account. HTTPS: `self_signed` (default), `files` (your certificate, optionally renewed by `https.renew.command`; sample Cloudflare DNS scripts for Posh-ACME and acme.sh are copied to `data_MCwebsite/scripts/`), or `cloudflare_origin` (Cloudflare Origin CA via API token). Cloudflare is reached through the route chosen by the backend's route scan; renew scripts get it as `HTTPS_PROXY`. Passwords cross the backend ↔ plugin WebSocket, so use `wss://` or a private network when the two are on different machines.
 
 With an empty `module/` the backend runs as a bare shell. A module whose Matrix commands, console commands, WebSocket paths or shared services clash with the shell (`#help #admin #module`) or another module is refused as a whole; `#module` and the console `module` command show why.
 
@@ -115,6 +120,8 @@ rooms:                       # optional per-server overrides (internal room IDs)
   advancement: ""
   server-status: ""
 ```
+
+**Unbound players** (backend `config_MCserver.yml`, both `false` by default): `unbound_players.send_chat` decides whether chat from players without a Matrix binding reaches Matrix and other servers; `unbound_players.receive_messages` whether they see Matrix / relay messages in game. The backend filters by its binding data and tells the plugin after the handshake. PlaceholderAPI placeholders are resolved one by one; an unknown or failing one is kept as written.
 
 **Backend** `DataAndConfig/config_console.yml` ([example](backend/config_console.example.yml)) and `config_MCserver.yml` ([example](backend/modules_src/MCserver/config_MCserver.example.yml))
 

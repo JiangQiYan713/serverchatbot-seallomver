@@ -88,6 +88,16 @@ heartbeat_seconds: 0
 #    player_name_for(matrix_id)               该 Matrix 账号绑定的第一个游戏名
 #    await broadcast(group, sender_name, body)       发到该路由组的所有服务器
 #    await tell_server(server_id, sender_name, body) 只发给一台服务器
+#    servers()            已连接的服务器：serverId、displayName、pluginVersion、platform、
+#                         features（插件支持的功能）、integrations（插件名 → 版本，未安装为 None）
+#    binding_for_player(server_id, player_name)       该游戏名绑定的 Matrix ID 或 None
+#    await request(server_id, action, data, timeout=10)
+#                         请插件执行一个动作并返回结果字典（module_MCwebsite 用它做 AuthMe 校验）；
+#                         失败、超时或插件版本过旧时抛出 minecraft.RequestError。
+#                         插件端在 web/WebRequestHandler.java 里按 action 分派。
+#
+#  配置自动升级：在示例配置里写 config_version: N。用户的 config_<模块>.yml 版本较低时，
+#  后台会先备份到 DataAndConfig/config-backups/，再补齐缺少的字段（不改用户已有的值）。
 #
 # ---------------------------------------------------------------------
 #  三、开发与安装
@@ -97,4 +107,4 @@ heartbeat_seconds: 0
 #  模块和后台在同一个 Python 进程里运行：不要阻塞事件循环（耗时操作用
 #  asyncio.to_thread），也不要修改 app 包里的内部对象。
 #  只依赖 requirements.txt 里已有的库（matrix-nio、aiohttp、websockets、
-#  Pillow、PyYAML）；需要其他库时请随模块一起打包纯 Python 代码。
+#  Pillow、PyYAML、cryptography）；需要其他库时请随模块一起打包纯 Python 代码。

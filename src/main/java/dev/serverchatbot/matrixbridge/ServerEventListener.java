@@ -65,6 +65,9 @@ public final class ServerEventListener {
         if (!plugin.bridgeConfig().events().playerChat()) {
             return;
         }
+        if (!plugin.shouldSendChat(player)) {
+            return;
+        }
         String plainMessage = PLAIN.serialize(message);
         // Commands have their own preprocess event and do not normally reach
         // the chat event. Keep this guard for plugins that synthesize chat.

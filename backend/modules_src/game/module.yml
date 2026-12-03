@@ -1,6 +1,6 @@
 # module_game：#game 跨服小游戏（聊天室与游戏内共用同一局）
 name: game
-version: 1.0.0-alpha.1
+version: 1.1.0-alpha.1
 api: 1
 package: module_game
 description: "#game 掷骰、抛硬币、猜数字"

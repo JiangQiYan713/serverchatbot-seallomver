@@ -28,6 +28,7 @@ MC_MATRIX_KEYS = ("rooms", "max_message_length")
 CONSOLE_SECTIONS = ("websocket", "network", "update_check")
 MC_SECTIONS = (
     "binding", "formatting", "health", "notifications", "avatar", "reconnect_guard",
+    "unbound_players",
 )
 DROPPED_SECTIONS = ("storage",)  # paths are fixed in the new layout
 CONSOLE_TABLES_CLEARED = (

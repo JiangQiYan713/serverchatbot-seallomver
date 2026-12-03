@@ -1,0 +1,106 @@
+/* MatrixChatBridge 网页默认样式。玩家可以在“设置 → 自定义 CSS”里覆盖这些变量和规则；
+   服主可以直接修改 DataAndConfig/data_MCwebsite/web/ 下的文件（模块更新时不会覆盖改过的文件）。 */
+:root {
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --text: #1d2129;
+  --muted: #6b7280;
+  --border: #e3e5e8;
+  --accent: #3b82f6;
+  --accent-text: #ffffff;
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --radius: 10px;
+  --gap: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); }
+h2, h3 { margin: 0 0 8px; font-weight: 600; }
+h2 { font-size: 18px; }
+h3 { font-size: 15px; }
+code { font-size: 13px; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
+a { color: var(--accent); }
+.muted { color: var(--muted); }
+.center { text-align: center; }
+.error { color: var(--danger); min-height: 1.5em; margin: 8px 0 0; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row.gap { gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.row.end { justify-content: flex-end; }
+
+button, .file {
+  font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+  border-radius: 8px; padding: 6px 14px; cursor: pointer;
+}
+button.ghost, .file { background: transparent; color: var(--text); border-color: var(--border); }
+button:disabled { opacity: .5; cursor: default; }
+.file input { display: none; }
+input, select, textarea {
+  font: inherit; color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
+}
+textarea { font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; }
+select { width: auto; }
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 600; }
+.account { display: flex; align-items: center; gap: 8px; }
+.who { display: flex; align-items: center; gap: 6px; margin-right: 4px; }
+.badge {
+  font-size: 12px; padding: 1px 8px; border-radius: 999px;
+  background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+}
+.badge.op { color: var(--accent); border-color: var(--accent); }
+.badge.owner { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+
+main { max-width: 1100px; margin: 0 auto; padding: 24px 20px; }
+
+.login { max-width: 360px; margin: 48px auto; }
+.login form { display: grid; gap: 12px; }
+.login .or { text-align: center; color: var(--muted); margin: 12px 0; }
+.login .notice { background: var(--card); border: 1px solid var(--border); padding: 10px; border-radius: 8px; }
+
+.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.card header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.card header .tier { font-size: 12px; color: var(--muted); }
+.big { font-size: 32px; font-weight: 600; line-height: 1.1; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; word-break: break-all; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 500; }
+th, td.nowrap { white-space: nowrap; }
+.yes { color: var(--ok); }
+.no { color: var(--muted); }
+.skin { display: flex; gap: 16px; align-items: center; }
+.skin canvas { image-rendering: pixelated; background: var(--bg); border-radius: 8px; }
+
+dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--text);
+  width: min(560px, 94vw); padding: 20px; }
+dialog { max-height: 90vh; overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+.settings section { margin: 16px 0; }
+.widget-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.widget-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 8px; }
+.widget-list li label { flex: 1; display: flex; align-items: center; gap: 8px; }
+.widget-list li input { width: auto; }
+.widget-list li button { padding: 2px 8px; }

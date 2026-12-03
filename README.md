@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本 **1.0.0-alpha.1**（预发布）。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本 **1.1.0-alpha.1**（预发布）。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -232,11 +232,44 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 | `module_MCserver.zip` | Minecraft 服务器桥接：插件连接（`/minecraft`）、绑定、`#list` `#online` `#ping` `#server` `#avatar` `#reconnect`、跨服转发、头像、断线告警、插件版本检查 | `config_MCserver.yml` |
 | `module_game.zip` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `module_demo.zip` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
+| `module_MCwebsite.zip`（单独下载） | 玩家网页（HTTPS）：游戏名 + AuthMe 密码或游客登录，账号信息、皮肤、OP / owner 组件、组件设置同步、自定义 CSS。会开放一个端口，所以**不随后台安装包默认安装**，需要时放进 `module/` | `config_MCwebsite.yml` |
 
 - `module/` 为空（或只有 demo）时，后端只作为外壳运行：登录机器人、加入房间、管理员、线路检测、自动更新。
 - 删除某个 zip 再 `reload` 即可停用该模块；自动更新只更新已安装的模块，不会把删掉的装回来。
 - 加载时检查冲突：模块的 Matrix 命令与外壳命令（`#help` `#admin` `#module`）或其他模块重复、控制台命令与外壳命令重复、WebSocket 路径重复时，**整个模块拒绝加载**，原因显示在控制台和 `#module` 中。
 - Matrix 命令分两类：外壳命令（`#help`、`#admin`、`#module`）与模块命令（其余全部），`#help` 按模块分组显示。
+- 模块配置自动升级：模块自带的示例配置有 `config_version`。新版模块的版本号更高时，后台先把 `DataAndConfig/config_<模块>.yml` 备份到 `DataAndConfig/config-backups/`，再补齐缺少的字段（你已有的值不变）。缺少的是整段时，直接把示例里带注释的整段追加到文件末尾；缺少某段里的个别字段时，会整体重写文件，注释只保留在示例文件和备份里。
+
+### 玩家网页（module_MCwebsite）
+
+需要 `module_MCserver` 和 1.1.0 以上的插件。插件会把服务器上的插件报告给后台：
+
+- **必选**：AuthMe（BungeeCord 群组服用 AuthMeBungee 时，指登录服上的 AuthMe）、PlaceholderAPI。缺少时网页只能游客进入。
+- **可选**：dynmap（地图组件，需要在配置里填 `dynmap.url`）、SkinsRestorer（皮肤）、Residence / XConomy（账号信息里显示领地数、余额）、OpenInv（目前只显示检测结果，背包查看以后补充）。
+
+登录与权限：
+
+| 身份 | 怎么得到 | 能看到的组件 |
+|---|---|---|
+| 游客 | “以游客身份进入” | 服务器概况 |
+| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、地图 |
+| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、插件检测 |
+| owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
+
+- 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件（服务器端拒绝）。
+- 已登录玩家可以在“设置”里开关组件、调整顺序、选主题，并上传自定义 CSS（只对自己生效）；这些设置保存在账号上，换设备登录会同步。游客的设置只存在浏览器里。
+- 连续输错密码会按 IP 和账号限制（默认 15 分钟内 10 次 / 5 次）。密码只用于让插件调用 AuthMe 校验，后台不保存、不写日志；但它会经过后台和 MC 服之间的 WebSocket，两者不在同一台机器时请让 `bridge.url` 走 `wss://` 或内网 / VPN。插件 `website.enabled: false` 可以拒绝全部网页请求。
+- 网页文件在 `DataAndConfig/data_MCwebsite/web/`，可以直接修改；模块更新时只替换你没改过的文件。
+
+HTTPS 证书（`https.mode`）：
+
+| 模式 | 说明 |
+|---|---|
+| `self_signed`（默认） | 自动生成自签名证书，浏览器会提示不安全，适合测试或内网 |
+| `files` | 使用你自己的证书文件（如 Let's Encrypt）；可以设置 `https.renew.command`，到期前由后台执行续期脚本并自动重新加载证书。`data_MCwebsite/scripts/` 里有 Cloudflare DNS 验证的示例脚本：`renew-cloudflare.ps1`（Windows，Posh-ACME）和 `renew-cloudflare.sh`（Linux，acme.sh） |
+| `cloudflare_origin` | 用 Cloudflare API 令牌自动申请、续期 Cloudflare Origin CA 证书。需要域名开启 Cloudflare 代理（橙色云朵），SSL 模式设为 Full (strict) |
+
+访问 Cloudflare（API 和续期脚本）默认走后台“线路检测”选出的代理（`https.renew.use_route_proxy`），续期脚本通过 `HTTPS_PROXY` 环境变量拿到这个代理。控制台 `website` 查看状态，`website renew` 立即续期。
 
 ---
 
@@ -364,6 +397,8 @@ health:
 #### 绑定与 Matrix 账号申请（插件 config.yml）
 
 - `binding.placeholder-unbound` / `placeholder-loading`：`%matrixbridge_bind_id…%` 在未绑定 / 查询中时显示的文字。
+- **未绑定玩家的桥接范围由后台决定**（`config_MCserver.yml` 的 `unbound_players`，默认都是 `false`）：`send_chat` 控制未绑定玩家的聊天（含游戏内 `#game` 等命令）是否转发到 Matrix 和其他服务器；`receive_messages` 控制他们能否在游戏里看到 Matrix 和跨服消息。后台直接按绑定数据过滤，并在握手后把设置告诉插件；插件 `binding.unbound-chat-hint` 是未绑定玩家第一次聊天时收到的提示。上线、下线、死亡、进度公告不受影响。
+- PlaceholderAPI 变量逐个解析：写错、扩展没装或扩展出错的变量**原样保留**，同一行里其他变量照常替换。
 - `registration`：`/matrixreg` 的开关、申请条件（PlaceholderAPI 表达式，如 `"%player_level% >= 50 and not %player_gamemode% == CREATIVE"`，支持 `and or not`、括号、`> >= < <= == !=`）、冷却天数（默认 7 天一次）与提示文字。申请记录保存在 `plugins/MatrixChatBridge/registrations.yml`。目前通过检查后只记录申请并提示联系 owner；对接 Matrix 注册管理端的设置先以注释形式放在配置的“开发区”。
 
 #### 插件看门狗（插件 config.yml）
@@ -507,6 +542,7 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `update check` | 检查新版本，并列出各服务器插件版本 |
 | `update confirm` | 下载并安装最新后端（含已安装模块），然后自动重启 |
 | `help` | 命令列表（含模块注册的控制台命令） |
+| `website` / `website renew` | （module_MCwebsite）网页状态 / 立即续期 HTTPS 证书 |
 
 > `reload` 与 `stop` 后重新启动的区别：`reload` 在同一进程内重建机器人（Matrix 会话、模块、监听端口），不会重新安装依赖、不会替换启动脚本；更新了后端本体（`app/`）时仍需重启。
 

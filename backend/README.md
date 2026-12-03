@@ -1,4 +1,4 @@
-# MatrixChatBridge 机器人后端 1.0.0-alpha.1
+# MatrixChatBridge 机器人后端 1.1.0-alpha.1
 
 > 直接运行（推荐）：`start.bat`（Windows）/ `start.sh`（Linux），步骤见[项目 README](../README.md#第-2-步部署机器人后端)。
 > 1.0 起后端是“外壳 + 模块”：`app/` 是外壳，`module/` 里的 zip 是功能模块（源码在 `modules_src/`，

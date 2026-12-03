@@ -1,0 +1,108 @@
+# module_MCwebsite 配置（DataAndConfig/config_MCwebsite.yml）
+# 本模块的数据：DataAndConfig/data_MCwebsite/
+#   web/          网页文件（首次启动时生成；可以直接修改，模块更新时不会覆盖你改过的文件）
+#   certs/        HTTPS 证书和私钥
+#   website.db    登录会话、各账号的组件设置和自定义 CSS、登录记录
+#
+# 依赖：module_MCserver，以及 1.1.0 或更新的 MC 插件。
+# 插件会报告服务器装了哪些插件：
+#   必选：AuthMe（或经 AuthMeBungee 接入的登录服上的 AuthMe）、PlaceholderAPI
+#         缺少时网页只能以游客身份进入。
+#   可选：dynmap（地图组件）、SkinsRestorer（皮肤）、Residence / XConomy（账号信息里的领地、余额）、
+#         OpenInv（检测到后显示在 OP 组件中，背包查看功能以后补充）
+
+config_version: 1
+
+site:
+  # 网页标题
+  title: "我的世界服务器"
+
+server:
+  # 监听地址与端口。只给本机反向代理用时填 127.0.0.1
+  host: "0.0.0.0"
+  port: 8443
+  # 对外访问地址，如 https://mc.example.org:8443 ；用于检查请求来源（防 CSRF）。
+  # 留空时只接受与浏览器地址栏一致的来源。
+  public_url: ""
+  # 位于 Cloudflare 或 nginx 等反向代理后面时，填代理的 IP，才会信任
+  # CF-Connecting-IP / X-Forwarded-For 里的真实访客 IP（用于登录失败限制）。
+  trusted_proxies: []
+
+minecraft:
+  # 用哪台 MC 服务器的 AuthMe 和 OP 列表（ops.json）。留空：第一台已连接且装有 AuthMe 的服务器。
+  server_id: ""
+
+login:
+  # 允许无账号游客进入（只能看到游客组件）
+  allow_guest: true
+  # 只允许已绑定 Matrix 账号的游戏账号登录
+  require_matrix_binding: false
+  # 登录有效期（小时）
+  session_hours: 72
+  # 在这段时间内，同一 IP / 同一账号的失败次数达到上限后暂时拒绝登录
+  failure_window_minutes: 15
+  max_failures_per_ip: 10
+  max_failures_per_account: 5
+
+# 网站 owner：在这里列出游戏名，并且必须同时是该服务器的 OP（ops.json）。
+# 组件权限：player 组件所有登录玩家可见；op 组件只有 OP 可见；owner 组件只有 owner 可见。
+owners: []
+#  - "Steve"
+
+player_info:
+  # 账号信息组件中显示的 PlaceholderAPI 变量（名称: 变量）。插件逐个解析，
+  # 写错或未安装扩展的变量会原样显示，不影响其他变量。
+  placeholders:
+    等级: "%player_level%"
+  # 检测到对应插件时追加的变量
+  integrations:
+    XConomy:
+      余额: "%xconomy_balance%"
+    Residence:
+      领地数: "%residence_user_amount%"
+
+dynmap:
+  # dynmap 网页地址。服务器装有 dynmap 且这里填写了地址时，显示“地图”组件。
+  url: ""
+
+customization:
+  # 允许已登录玩家上传自定义 CSS 美化自己看到的网页（只对他自己生效）
+  allow_custom_css: true
+  max_css_kb: 64
+
+https:
+  # 证书来源：
+  #   self_signed        自动生成自签名证书（浏览器会提示不安全；适合测试或内网）
+  #   files              使用 files 指定的证书文件（如 acme.sh / Posh-ACME / win-acme 申请的
+  #                      Let's Encrypt 证书）；可配合 renew.command 定期自动续期
+  #   cloudflare_origin  通过 Cloudflare API 自动申请并续期 Cloudflare Origin CA 证书。
+  #                      只在域名开启 Cloudflare 代理（橙色云朵）且 SSL 模式为 Full (strict) 时
+  #                      浏览器才会信任；直连本机端口时浏览器会提示不安全。
+  mode: "self_signed"
+  # 证书包含的域名 / IP（self_signed、cloudflare_origin 使用；也会作为 MCWEB_HOSTNAMES 传给续期命令）
+  hostnames:
+    - "localhost"
+  files:
+    # 相对路径基于 DataAndConfig/data_MCwebsite/
+    cert: "certs/fullchain.pem"
+    key: "certs/privkey.pem"
+  cloudflare:
+    # Cloudflare API 令牌：权限 区域 → SSL 和证书 → 编辑（Zone / SSL and Certificates / Edit）
+    # 建议写到单独的文件里，用 api_token_file 指定（相对路径基于 DataAndConfig/）
+    api_token: ""
+    api_token_file: ""
+    # 证书有效期（天）：7 / 30 / 90 / 365 / 730 / 1095 / 5475
+    validity_days: 5475
+  # 剩余有效期少于这么多天时续期（self_signed / cloudflare_origin / renew.command）
+  renew_before_days: 30
+  renew:
+    # files 模式的续期命令，到期前由后台执行，结束后自动重新加载证书。
+    # 示例脚本会复制到 DataAndConfig/data_MCwebsite/scripts/（先打开脚本填写域名和令牌）：
+    #   Windows: powershell -ExecutionPolicy Bypass -File DataAndConfig/data_MCwebsite/scripts/renew-cloudflare.ps1
+    #   Linux:   sh DataAndConfig/data_MCwebsite/scripts/renew-cloudflare.sh
+    command: ""
+    # 检查间隔（小时）
+    check_interval_hours: 12
+    # 访问 Cloudflare 走后台“线路检测”（config_console.yml 的 network）选出的代理。
+    # 续期命令会收到 HTTPS_PROXY / HTTP_PROXY 环境变量（无可用代理时不设置）。
+    use_route_proxy: true

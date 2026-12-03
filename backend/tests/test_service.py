@@ -73,6 +73,9 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             binding_mode="scoped",
             admin_power_level=50,
             avatar_enabled=False,
+            # 0.x behaviour; unbound_players is covered in test_alpha110.
+            unbound_send_chat=True,
+            unbound_receive_messages=True,
         )
         self.service = build_service(settings, Path(self.temporary_directory.name))
         self.fake_matrix = FakeMatrixClient()

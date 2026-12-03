@@ -149,3 +149,26 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 - 绑定规则：一个 Matrix 账号可以绑定多个游戏账号，一个游戏账号（同一作用域内）只能绑定一个 Matrix 账号。`bind_confirm` 遇到已被其他 Matrix 账号绑定的游戏账号时返回 `success: false`。
 - `hello` 新增可选字段 `platform`：`Paper` 或 `Spigot`。
 - 插件看门狗：插件在空闲 `ping-interval-seconds` 后发送 WebSocket ping 帧，超过 `idle-timeout-seconds` 未收到任何帧（文本、ping、pong）即断开重连。
+
+## 1.1.0 新增
+
+`hello` 新增可选字段：
+
+- `features`：插件支持的功能，目前为 `["bridge_policy", "module_request"]`。后端只向声明了对应功能的插件发送下面两类消息，所以旧插件不受影响。
+- `integrations`：服务器上联动插件的版本，`{"AuthMe": "5.7.0", "PlaceholderAPI": "2.11.6", ...}`；未安装的插件省略（或为 `null`）。目前报告 AuthMe、PlaceholderAPI、dynmap、SkinsRestorer、Residence、XConomy、OpenInv。
+
+| 方向 | 类型 | 载荷 | 说明 |
+|---|---|---|---|
+| 后端 → 插件 | `bridge_policy` | `unboundPlayers`: `{sendChat, receiveMessages}` | 每次 `hello` 之后发送。`sendChat: false` 时插件不再发送未绑定玩家的聊天（后端也会丢弃）；`receiveMessages: false` 时 `matrix_message` 与 `relay_message` 只显示给已绑定的玩家（和控制台）。没收到时插件全部桥接 |
+| 后端 → 插件 | `module_request` | `requestId`、`action`、`data` | 后端模块请求插件执行动作 |
+| 插件 → 后端 | `module_response` | `requestId`、`ok`、`data` 或 `error` | 回复；只接受发往同一服务器的请求的回复，不进入去重记录 |
+
+`module_request` 的动作（插件 `website.enabled: false` 时全部拒绝）：
+
+| `action` | `data` | 返回 |
+|---|---|---|
+| `web.auth` | `player`、`password` | `registered`、`valid`（AuthMe `checkPassword`，在异步线程执行） |
+| `web.player` | `player`、可选 `placeholders`（名称 → PAPI 文本，最多 16 个） | `found`、`name`、`op`（按 `ops.json`），找到时另有 `uuid`、`online`、`firstPlayed`、`lastPlayed`、`world`、`skinTexture`、`placeholders` |
+| `web.overview` | — | `players`（`name`、`op`、`world`、`pingMs`）、`onlineCount`、`maxPlayers`、`minecraftVersion`、`tps`、`mspt` |
+
+后端对未绑定玩家的 `player_chat`（`unbound_players.send_chat: false`）照常回复 `ack`，但不转发到 Matrix、不跨服中继、不执行游戏内 `#` 命令。

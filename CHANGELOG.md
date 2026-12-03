@@ -1,8 +1,43 @@
 # Changelog
 
-## Unreleased
+## 1.1.0-alpha.1 - 2026-12-03
+
+Pre-release.
+
+Plugin
+- PlaceholderAPI placeholders are resolved one at a time: a misspelled
+  placeholder, a missing expansion, a null result or an exception keeps the
+  original `%text%` and the rest of the line still resolves (templates,
+  `placeholderapi.extra`, website info).
+- Bridging scope for players without a Matrix binding comes from the backend
+  (`bridge_policy` after each hello): their chat is not sent, and Matrix /
+  relay messages are shown only to bound players, when the backend says so.
+  Unbound players get `binding.unbound-chat-hint` once per login.
+- `hello` reports `features` and `integrations` (AuthMe, PlaceholderAPI,
+  dynmap, SkinsRestorer, Residence, XConomy, OpenInv with versions).
+- Answers `module_request` from backend modules: `web.auth` (AuthMe password
+  check through AuthMe's API by reflection; tested with AuthMe 5.7.0, API
+  unchanged in 6.0.1), `web.player`, `web.overview`. `website.enabled: false`
+  refuses them all.
+- config-version 3 (`binding.unbound-chat-hint`, `website.enabled`),
+  upgraded automatically with a backup.
 
 Backend
+- New module `module_MCwebsite` (separate download, `bundled: false`):
+  HTTPS player site with AuthMe or guest login, player / op / owner widgets,
+  per-account widget settings and custom CSS synced across devices,
+  login rate limits, self-signed / file / Cloudflare Origin CA certificates,
+  renew command with the route-scan proxy, sample Cloudflare DNS renew
+  scripts (Posh-ACME, acme.sh). Console: `website [status|renew]`.
+- module_MCserver: `unbound_players.send_chat` / `receive_messages`
+  (default false): unbound players' chat is dropped (acknowledged, not
+  forwarded, not relayed, no in-game `#` commands) and the policy is pushed
+  to 1.1 plugins. Shared service gains `servers()`, `binding_for_player()`,
+  `request()` and `RequestError`.
+- Module configs with a higher `config_version` in their example are backed
+  up to `DataAndConfig/config-backups/` and filled in automatically.
+  `config_MCserver.yml` is now version 2.
+- New dependency: `cryptography` (installed by the launchers on start).
 - Fix `migrate dataandconfig confirm` failing on Windows with
   `WinError 32 ... data\bridge.db`: the database copy left a handle on the
   old `bridge.db` open, and Windows cannot move an open file. All handles are

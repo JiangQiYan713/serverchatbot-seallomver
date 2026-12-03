@@ -181,3 +181,26 @@ The `/minecraft` WebSocket path is now served by the backend module `module_MCse
 | backend → plugin | `binding_info` | `bindings`: `[{playerId, matrixId}]` (empty string = unbound); `requestId` when answering a query | Also pushed whenever a binding changes |
 
 Also: one Matrix account may bind several Minecraft names, a name belongs to one Matrix account (`bind_confirm` fails for a name bound to someone else); `hello` gains optional `platform` (`Paper` / `Spigot`); the plugin sends WebSocket pings when idle and reconnects after `idle-timeout-seconds` without any frame.
+
+## 1.1.0 additions
+
+`hello` gains two optional fields:
+
+- `features`: what the plugin supports, currently `["bridge_policy", "module_request"]`. The backend sends the messages below only to plugins that list them, so older plugins are unaffected.
+- `integrations`: versions of companion plugins on the server, e.g. `{"AuthMe": "5.7.0", "PlaceholderAPI": "2.11.6"}`; missing plugins are omitted (or `null`). Reported: AuthMe, PlaceholderAPI, dynmap, SkinsRestorer, Residence, XConomy, OpenInv.
+
+| Direction | Type | Payload | Purpose |
+|---|---|---|---|
+| backend → plugin | `bridge_policy` | `unboundPlayers`: `{sendChat, receiveMessages}` | Sent after every `hello`. With `sendChat: false` the plugin stops sending unbound players' chat (the backend drops it as well); with `receiveMessages: false`, `matrix_message` and `relay_message` are shown only to bound players (and the console). Without it the plugin bridges everything |
+| backend → plugin | `module_request` | `requestId`, `action`, `data` | A backend module asks the plugin to do something |
+| plugin → backend | `module_response` | `requestId`, `ok`, `data` or `error` | The answer; accepted only from the server the request went to, never stored in the dedupe ledger |
+
+Actions (all refused when the plugin has `website.enabled: false`):
+
+| `action` | `data` | Result |
+|---|---|---|
+| `web.auth` | `player`, `password` | `registered`, `valid` (AuthMe `checkPassword`, run off the main thread) |
+| `web.player` | `player`, optional `placeholders` (label → PAPI text, at most 16) | `found`, `name`, `op` (from `ops.json`); when found also `uuid`, `online`, `firstPlayed`, `lastPlayed`, `world`, `skinTexture`, `placeholders` |
+| `web.overview` | — | `players` (`name`, `op`, `world`, `pingMs`), `onlineCount`, `maxPlayers`, `minecraftVersion`, `tps`, `mspt` |
+
+With `unbound_players.send_chat: false` the backend still acknowledges an unbound player's `player_chat` but does not forward it to Matrix, relay it, or run in-game `#` commands.

@@ -129,8 +129,15 @@ class PingSample:
     mspt: float | None
 
 
+class PluginRequestError(Exception):
+    pass
+
+
 class MinecraftAPI:
     """Shared with other modules as service "minecraft" (see module_game)."""
+
+    #: Raised by request(); catch it as ``minecraft.RequestError``.
+    RequestError = PluginRequestError
 
     def __init__(self, module: "MinecraftModule"):
         self._module = module
@@ -154,6 +161,26 @@ class MinecraftAPI:
     async def tell_server(self, server_id: str, sender_name: str, body: str) -> None:
         await self._module.tell_server(server_id, sender_name, body)
 
+    def servers(self) -> list[dict[str, Any]]:
+        """Connected servers with what their plugin announced in hello:
+        ``serverId``, ``displayName``, ``pluginVersion``, ``platform``,
+        ``features`` (list) and ``integrations`` (plugin name → version or
+        None when not installed)."""
+        return self._module.connected_server_info()
+
+    def binding_for_player(self, server_id: str, player_name: str) -> str | None:
+        """The Matrix ID bound to ``player_name`` on that server, if any."""
+        binding = self._module.database.get_binding_by_player(player_name, server_id)
+        return binding.matrix_id if binding is not None else None
+
+    async def request(
+        self, server_id: str, action: str, data: dict[str, Any], timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        """Asks the plugin of ``server_id`` to run ``action`` and returns its
+        answer. Raises PluginRequestError when the server is not connected,
+        its plugin is too old, the action fails or it times out."""
+        return await self._module.plugin_request(server_id, action, data, timeout)
+
 
 class MinecraftModule(BridgeModule):
     def __init__(self, context: ModuleContext, settings: Settings, database: Database):
@@ -171,6 +198,7 @@ class MinecraftModule(BridgeModule):
         self.expired_board_queries: dict[str, float] = {}
         self.board_last_request: dict[str, float] = {}
         self.ingame_commands: dict[str, InGameCommand] = {}
+        self.plugin_requests: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         saved_avatar_mode = self.database.get_setting("avatar_display_mode")
         self.avatar_display_mode = (
             saved_avatar_mode
@@ -1020,6 +1048,8 @@ class MinecraftModule(BridgeModule):
             self._validate_hello(server_id, payload)
             await self._apply_room_overrides(server_id, payload)
             self.server_hello[server_id] = payload
+            if "bridge_policy" in self._features(server_id):
+                await self._send_envelope(websocket, "bridge_policy", self._bridge_policy(), server_id)
             if self.settings.update_check_enabled:
                 self._spawn(self._report_plugin_version(server_id))
             if payload.get("startup") is True:
@@ -1033,6 +1063,9 @@ class MinecraftModule(BridgeModule):
             )
             return
         if message_type in {"ack", "pong"}:
+            return
+        if message_type == "module_response":
+            self._accept_plugin_response(server_id, payload)
             return
 
         source = (
@@ -1088,6 +1121,13 @@ class MinecraftModule(BridgeModule):
     ) -> None:
         player_name = extract_player_name(payload)
         plain_text = extract_plain_text(payload)
+        if (
+            message_type == "player_chat"
+            and not self.settings.unbound_send_chat
+            and self.database.get_binding_by_player(player_name, server.server_id) is None
+        ):
+            LOGGER.debug("未绑定玩家 %s 的聊天未转发（unbound_players.send_chat=false）", player_name)
+            return
         if message_type == "player_chat":
             handler = self.ingame_commands.get(ingame_command(plain_text.strip()) or "")
             if handler is not None:
@@ -1719,6 +1759,70 @@ class MinecraftModule(BridgeModule):
             downtime = max(0, int(time.monotonic() - outage_started))
             lines.append(f"停机时长：约 {self._format_duration(downtime)}")
         return "\n".join(lines)
+
+    # --------------------------------------------------- plugin capabilities
+
+    def _features(self, server_id: str) -> set[str]:
+        raw = self.server_hello.get(server_id, {}).get("features", [])
+        return {str(item) for item in raw} if isinstance(raw, list) else set()
+
+    def _bridge_policy(self) -> dict[str, Any]:
+        return {
+            "unboundPlayers": {
+                "sendChat": self.settings.unbound_send_chat,
+                "receiveMessages": self.settings.unbound_receive_messages,
+            },
+        }
+
+    def connected_server_info(self) -> list[dict[str, Any]]:
+        result = []
+        for server_id in sorted(self.servers):
+            server = self.database.get_server(server_id)
+            hello = self.server_hello.get(server_id, {})
+            integrations = hello.get("integrations")
+            result.append({
+                "serverId": server_id,
+                "displayName": server.display_name if server is not None else server_id,
+                "pluginVersion": str(hello.get("pluginVersion", "")),
+                "platform": str(hello.get("platform", "")),
+                "features": sorted(self._features(server_id)),
+                "integrations": dict(integrations) if isinstance(integrations, dict) else {},
+            })
+        return result
+
+    async def plugin_request(
+        self, server_id: str, action: str, data: dict[str, Any], timeout: float,
+    ) -> dict[str, Any]:
+        websocket = self.servers.get(server_id)
+        if websocket is None:
+            raise PluginRequestError(f"服务器 {server_id} 未连接")
+        if "module_request" not in self._features(server_id):
+            raise PluginRequestError(f"服务器 {server_id} 的插件版本过旧，不支持此功能")
+        request_id = str(uuid.uuid4())
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self.plugin_requests[request_id] = (server_id, future)
+        try:
+            await self._send_envelope(websocket, "module_request", {
+                "requestId": request_id, "action": action, "data": data,
+            }, server_id)
+            reply = await asyncio.wait_for(future, timeout)
+        except ConnectionClosed as error:
+            raise PluginRequestError(f"服务器 {server_id} 连接已断开") from error
+        except asyncio.TimeoutError as error:
+            raise PluginRequestError(f"服务器 {server_id} 响应超时") from error
+        finally:
+            self.plugin_requests.pop(request_id, None)
+        if reply.get("ok") is not True:
+            raise PluginRequestError(str(reply.get("error") or "插件拒绝了请求"))
+        result = reply.get("data")
+        return result if isinstance(result, dict) else {}
+
+    def _accept_plugin_response(self, server_id: str, payload: dict[str, Any]) -> None:
+        pending = self.plugin_requests.get(str(payload.get("requestId", "")))
+        # Only the server the request went to may answer it.
+        if pending is None or pending[0] != server_id or pending[1].done():
+            return
+        pending[1].set_result(payload)
 
     def _validate_hello(self, server_id: str, payload: dict[str, Any]) -> None:
         server = self.database.get_server(server_id)

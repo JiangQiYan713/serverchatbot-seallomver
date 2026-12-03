@@ -5,7 +5,7 @@
 # 会先把旧文件备份到 plugins/MatrixChatBridge/config-backups/，再按新版模板重写，
 # 你原有的所有设置都会保留（新增的配置项使用默认值，控制台会列出它们）。
 # 注意：重写后注释会换成新版模板的注释，你自己写在这里的注释只保留在备份里。
-config-version: 2
+config-version: 3
 
 # The bot backend hosts this WebSocket endpoint. Keep it on loopback when both
 # processes are on the same machine.
@@ -189,6 +189,9 @@ binding:
   placeholder-unbound: "未绑定"
   # 第一次查询、后台还没回复时显示的文字（通常不到一秒就会更新）
   placeholder-loading: ""
+  # 是否桥接未绑定玩家由后台 config_MCserver.yml 的 unbound_players 决定。
+  # 不桥接时，未绑定玩家每次上线后第一次聊天会收到这条提示；留空则不提示。
+  unbound-chat-hint: "你还没有绑定 Matrix 账号，聊天不会同步到 Matrix 房间。在 Matrix 房间发送 #bind 获取验证码，再输入 /matrixbind <验证码> 绑定。"
 
 # ============================================================================
 # Matrix 账号申请（/matrixreg）
@@ -221,3 +224,17 @@ registration:
   #   # 每个邀请码可用次数与有效期
   #   uses: 1
   #   expire-hours: 72
+
+# ============================================================================
+# 网页（后台 module_MCwebsite）
+# ============================================================================
+# 后台装有 module_MCwebsite 时，它会通过本插件：
+#   - 用 AuthMe 校验玩家在网页上输入的游戏密码（需要安装 AuthMe）；
+#   - 读取玩家信息（UUID、OP、在线状态、皮肤、后台配置的 PlaceholderAPI 变量）；
+#   - 读取在线玩家列表（OP 组件）。
+# 插件会把已安装的 AuthMe / PlaceholderAPI / dynmap / SkinsRestorer / Residence /
+# XConomy / OpenInv 及版本报告给后台。密码经 WebSocket 发送：后台与 MC 服不在同一台
+# 机器时，请让 bridge.url 走 wss:// 或内网 / VPN。
+website:
+  # false：拒绝后台的全部网页请求（网页登录只剩游客模式）
+  enabled: true

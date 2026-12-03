@@ -2,6 +2,9 @@
 # Matrix 账号、主房间、路由组、监听端口、线路检测在 config_console.yml 中设置。
 # 本模块的数据：DataAndConfig/data_MCserver/（mcid_bind.db 绑定与服务器登记，avatar/ 头像缓存）
 
+# 配置版本。新版模块会把旧配置备份到 DataAndConfig/config-backups/ 后补齐缺少的字段。
+config_version: 2
+
 matrix:
   # Matrix → 游戏单条消息最大长度
   max_message_length: 256
@@ -14,6 +17,13 @@ matrix:
     death: ""           # 死亡公告
     advancement: ""     # 进度公告
     server_status: ""   # 开服报告、关服通知、连接异常 / 恢复
+
+# 未绑定 Matrix 账号的 MC 玩家的桥接范围（后台按绑定数据决定，插件照此执行）
+unbound_players:
+  # 未绑定玩家的游戏聊天（含 #game 等游戏内命令）是否转发到 Matrix 房间和其他服务器
+  send_chat: false
+  # 未绑定玩家能否在游戏里看到 Matrix 房间、跨服转发来的消息（需要 1.1.0 及以上插件）
+  receive_messages: false
 
 binding:
   # scoped：按服务器绑定（离线服）；online_uuid：正版 UUID 全服通用

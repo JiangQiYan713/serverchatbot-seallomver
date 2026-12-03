@@ -252,6 +252,12 @@ public final class WebSocketBridge implements AutoCloseable {
         // True only for the first hello after the server (or plugin) started,
         // so the bot posts a startup report instead of "connection restored".
         hello.addProperty("startup", plugin.consumeStartupFlag());
+        // 1.1: the backend may send bridge_policy and module_request.
+        com.google.gson.JsonArray features = new com.google.gson.JsonArray();
+        features.add("bridge_policy");
+        features.add("module_request");
+        hello.add("features", features);
+        hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
         transmit(webSocket, codec.encode(codec.create("hello", config.serverId(), hello)));
 
         List<String> toRetry;
@@ -305,7 +311,8 @@ public final class WebSocketBridge implements AutoCloseable {
                 case "matrix_message" -> receiveMatrixMessage(message);
                 case "relay_message" -> receiveRelayMessage(message);
                 case "query_list_request" -> controlConsumer.accept(message);
-                case "bind_result", "unbind_result", "admin_bind_result", "binding_info" ->
+                case "bind_result", "unbind_result", "admin_bind_result", "binding_info",
+                        "bridge_policy", "module_request" ->
                         controlConsumer.accept(message);
                 default -> plugin.getLogger().warning("忽略未知后台消息类型: " + message.type());
             }
