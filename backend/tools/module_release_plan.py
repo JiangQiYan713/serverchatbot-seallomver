@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.modupdate import MODULE_TAG  # noqa: E402
+from app.updates.modules import MODULE_TAG  # noqa: E402
 from app.updates import is_newer  # noqa: E402
 from build_modules import SOURCE, build, manifest  # noqa: E402
 
