@@ -5,7 +5,7 @@
 # 会先把旧文件备份到 plugins/MatrixChatBridge/config-backups/，再按新版模板重写，
 # 你原有的所有设置都会保留（新增的配置项使用默认值，控制台会列出它们）。
 # 注意：重写后注释会换成新版模板的注释，你自己写在这里的注释只保留在备份里。
-config-version: 4
+config-version: 5
 
 # The bot backend hosts this WebSocket endpoint. Keep it on loopback when both
 # processes are on the same machine.
@@ -239,9 +239,20 @@ registration:
 #   - 用 AuthMe 校验玩家在网页上输入的游戏密码（需要安装 AuthMe）；
 #   - 读取玩家信息（UUID、OP、在线状态、皮肤、后台配置的 PlaceholderAPI 变量）；
 #   - 读取在线玩家列表（OP 组件）。
-# 插件会把已安装的 AuthMe / PlaceholderAPI / dynmap / SkinsRestorer / Residence /
-# XConomy / OpenInv 及版本报告给后台。密码经 WebSocket 发送：后台与 MC 服不在同一台
-# 机器时，请让 bridge.url 走 wss:// 或内网 / VPN。
+#   - 读取背包（含潜影盒 / 收纳袋内容、头颅皮肤，装有 Slimefun 时还有 Slimefun 背包）；
+#   - 读取 / 上传 / 删除 SkinsRestorer 的自定义皮肤（网页的“服务器皮肤库”）；
+#   - 报告全部插件的版本与启用状态（网页的“插件检测”，只有 OP / owner 可见）。
+# 密码经 WebSocket 发送：后台与 MC 服不在同一台机器时，请让 bridge.url 走 wss://
+# 或内网 / VPN。
 website:
   # false：拒绝后台的全部网页请求（网页登录只剩游客模式）
   enabled: true
+  # 网页画物品图标时额外读取的资源包 zip（相对服务器根目录的路径）。
+  # server.properties 里的 resource-pack 会自动使用；ItemsAdder / Oraxen / Nexo
+  # 生成的资源包也会自动找到，这里只需填写其它插件生成的或手动放置的资源包。
+  # 例如：
+  #   resource-packs:
+  #     - "plugins/MyPackPlugin/output/pack.zip"
+  resource-packs: []
+  # false：网页不能向 SkinsRestorer 添加或删除自定义皮肤（服务器皮肤库只读）
+  skin-library: true

@@ -1,4 +1,4 @@
-// 基础组件：服务器概况、账号信息（每台服务器一栏）、地图、在线玩家、插件检测、网站状态。
+// 基础组件：服务器概况、账号信息（每台服务器一栏）、在线玩家、网站状态。
 "use strict";
 import { TIER_NAMES, el, kv, time, yesNo } from "../core.js";
 
@@ -51,10 +51,6 @@ export function account(data) {
   return box;
 }
 
-export function map(data) {
-  return el("p", {}, el("a", { href: data.url, target: "_blank", rel: "noopener noreferrer", text: "打开 dynmap 地图 ↗" }));
-}
-
 export function online(data) {
   const box = el("div");
   for (const s of data.servers) {
@@ -78,23 +74,10 @@ export function online(data) {
   return box;
 }
 
-export function plugins(data) {
-  const box = el("div");
-  if (!data.servers.length) box.append(el("p", { class: "muted", text: "没有已连接的服务器。" }));
-  for (const s of data.servers) {
-    const pairs = Object.entries(s.integrations).map(([name, version]) => [
-      name + (s.required.includes(name) ? "（必选）" : ""), yesNo(Boolean(version), version || "", "未安装"),
-    ]);
-    box.append(el("h3", { text: `${s.name}（插件 ${s.plugin || "?"}，${s.platform || "?"}）` }), kv(pairs));
-  }
-  return box;
-}
-
 export function site(data) {
   const sessions = Object.entries(data.sessions).map(([role, n]) => `${TIER_NAMES[role] || role} ${n}`).join("，") || "无";
   const cert = data.https;
   const box = el("div", {}, kv([
-    ["模块版本", data.version],
     ["运行时间", Math.floor(data.uptimeSeconds / 3600) + " 小时"],
     ["有效会话", sessions],
     ["证书", `${cert.mode}（${cert.hostnames.join("、")}）`],

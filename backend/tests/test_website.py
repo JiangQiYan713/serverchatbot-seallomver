@@ -200,7 +200,8 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
-        self.assertEqual(["server", "account", "skin", "inventory", "export", "security"], ids)  # no dynmap
+        self.assertEqual(["server", "account", "skin", "inventory", "export", "security", "css", "feedback"],
+                         ids)  # no dynmap
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)
@@ -269,14 +270,21 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_settings_and_css_sync_between_devices(self) -> None:
         await self.login("steve", "pw-steve")
-        status, saved, _ = await self.call("PUT", "/api/settings", {
-            "theme": "dark",
-            "widgets": [{"id": "skin", "enabled": True}, {"id": "account", "enabled": False},
-                        {"id": "site", "enabled": True}],  # not visible to a player: dropped
-        })
+        layout = {"tabs": [
+            {"id": "home", "name": "首页", "widgets": [
+                {"id": "skin", "x": 0, "y": 0, "w": 4, "h": 5},
+                {"id": "site", "x": 4, "y": 0, "w": 4, "h": 4}]},  # not visible to a player: dropped
+            {"id": "me", "name": "  我的   信息  ", "widgets": [
+                {"id": "account", "x": 0, "y": 0, "w": 4, "h": 5},
+                {"id": "skin", "x": 5, "y": 0, "w": 4, "h": 5}]}],  # already in 首页: dropped
+            "gap": False}
+        status, saved, _ = await self.call("PUT", "/api/settings", {"theme": "dark", "layout": layout})
         self.assertEqual(200, status)
-        self.assertEqual(["skin", "account", "server", "inventory", "export", "security"],
-                         [w["id"] for w in saved["settings"]["widgets"]])
+        tabs = saved["settings"]["layout"]["tabs"]
+        self.assertEqual(["skin"], [w["id"] for w in tabs[0]["widgets"]])
+        self.assertEqual("我的 信息", tabs[1]["name"])
+        self.assertEqual(["account"], [w["id"] for w in tabs[1]["widgets"]])
+        self.assertFalse(saved["settings"]["layout"]["gap"])
         css = ":root { --accent: #e67e22; }"
         self.assertEqual(200, (await self.call("PUT", "/api/css", css, raw=True))[0])
         self.assertEqual(400, (await self.call("PUT", "/api/css", "</style><script>", raw=True))[0])
@@ -287,8 +295,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         await self.login("Steve", "pw-steve", session=other_device)
         _, me, _ = await self.call("GET", "/api/me", session=other_device)
         self.assertEqual("dark", me["settings"]["theme"])
-        self.assertFalse(me["settings"]["widgets"][1]["enabled"])
-        self.assertTrue(me["customCss"]["active"])
+        self.assertEqual(["home", "me"], [t["id"] for t in me["settings"]["layout"]["tabs"]])
         status, body, headers = await self.call("GET", "/api/css", session=other_device)
         self.assertEqual(css, body)
         self.assertTrue(headers["Content-Type"].startswith("text/css"))

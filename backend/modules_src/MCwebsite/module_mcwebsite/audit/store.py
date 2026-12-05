@@ -20,6 +20,13 @@ ACTIONS = {
     "share.delete": "删除分享文件",
     "share.tag": "管理分享标签",
     "audit.delete": "删除敏感操作记录",
+    "css.publish": "发布公共 CSS",
+    "css.delete": "删除公共 CSS",
+    "skin.library.add": "上传皮肤到服务器皮肤库",
+    "skin.library.request": "申请删除服务器皮肤",
+    "skin.library.delete": "删除服务器皮肤",
+    "skin.library.reject": "驳回删除皮肤申请",
+    "session.revoke": "退出其它设备的登录",
 }
 
 

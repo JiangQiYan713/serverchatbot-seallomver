@@ -1,6 +1,7 @@
-// 背包组件：我的背包（玩家）与玩家背包（OP），图标来自原版材质 + 服务器资源包。
+// 背包组件：我的背包（玩家）与玩家背包（OP），图标来自原版材质 + 服务器资源包（含插件生成的资源包）。
+// 头颅显示它自己的皮肤；点潜影盒 / 收纳袋 / Slimefun 背包可以查看里面的物品。
 "use strict";
-import { api, el, serverPicker } from "../core.js";
+import { api, el, openDialog, serverPicker } from "../core.js";
 
 // -------------------------------------------------------------- inventory
 
@@ -9,7 +10,13 @@ let tooltip = null;
 
 let iconSet = "";
 
+// Shulker box colours (the panel behind its contents).
+const SHULKER = { white: "#e9ecec", orange: "#f07613", magenta: "#bd44b3", light_blue: "#3aafd9", yellow: "#f8c527",
+  lime: "#70b919", pink: "#ed8dac", gray: "#3e4447", light_gray: "#8e8e86", cyan: "#158991", purple: "#792aac",
+  blue: "#35399d", brown: "#724728", green: "#546d1b", red: "#a12722", black: "#141519" };
+
 function iconUrl(item) {
+  if (item.skin) return "/api/icon?" + new URLSearchParams({ skin: item.skin });
   const query = new URLSearchParams({ id: item.id, set: iconSet });
   if (item.customModelData !== undefined) query.set("cmd", item.customModelData);
   if (item.itemModel) query.set("model", item.itemModel);
@@ -23,7 +30,13 @@ function showTooltip(item, anchor) {
     document.body.append(tooltip);
   }
   const lines = [el("strong", { class: item.glint ? "enchanted" : "", text: item.label })];
-  for (const name of item.enchantmentNames || []) lines.push(el("span", { class: "ench", text: name }));
+  for (const name of item.effectNames || []) lines.push(el("span", { class: "effect", text: name }));
+  for (const name of item.enchantmentNames || []) {
+    lines.push(el("span", { class: "ench" + (item.enchantmentsHidden ? " hidden-ench" : ""), text: name + (item.enchantmentsHidden ? "（游戏内隐藏）" : "") }));
+  }
+  if (item.headOwner) lines.push(el("span", { class: "muted", text: `头颅：${item.headOwner}` }));
+  if (item.slimefun) lines.push(el("span", { class: "muted", text: `Slimefun：${item.slimefun}` }));
+  if (hasContents(item)) lines.push(el("span", { class: "hint", text: "点击查看里面的物品" }));
   for (const line of item.lore || []) lines.push(el("span", { class: "lore", text: line }));
   if (item.maxDamage) lines.push(el("span", { class: "muted", text: `耐久 ${item.maxDamage - (item.damage || 0)} / ${item.maxDamage}` }));
   lines.push(el("span", { class: "muted id", text: item.id + (item.customModelData !== undefined ? ` · CMD ${item.customModelData}` : "") }));
@@ -49,7 +62,7 @@ function slot(item, extraClass, placeholder) {
     return cell;
   }
   const fallback = el("span", { class: "slot-text", text: item.label.slice(0, 2) });
-  if (iconsReady) {
+  if (iconsReady || item.skin) {
     const icon = el("img", { src: iconUrl(item), alt: item.label, loading: "lazy", draggable: "false" });
     icon.onerror = () => icon.replaceWith(fallback);
     cell.append(icon);
@@ -65,12 +78,41 @@ function slot(item, extraClass, placeholder) {
     bar.firstChild.style.background = `hsl(${Math.round(left * 120)} 80% 45%)`;
     cell.append(bar);
   }
+  if (hasContents(item)) {
+    cell.classList.add("container");
+    cell.addEventListener("click", () => { hideTooltip(); openContents(item); });
+    cell.addEventListener("keydown", (event) => { if (event.key === "Enter") openContents(item); });
+  }
   cell.tabIndex = 0;
   cell.addEventListener("mouseenter", () => showTooltip(item, cell));
   cell.addEventListener("focus", () => showTooltip(item, cell));
   cell.addEventListener("mouseleave", hideTooltip);
   cell.addEventListener("blur", hideTooltip);
   return cell;
+}
+
+function hasContents(item) {
+  return Array.isArray(item.contents) || Boolean(item.backpack);
+}
+
+function openContents(item) {
+  const { body } = openDialog(item.label);
+  const backpack = item.backpack;
+  const contents = backpack ? backpack.contents : item.contents;
+  if (backpack && backpack.error) {
+    body.append(el("p", { class: "muted", text: backpack.error }));
+    return;
+  }
+  const bySlot = new Map((contents || []).map((entry) => [entry.slot, entry]));
+  const isBundle = item.id.endsWith("bundle");
+  const size = backpack ? backpack.size || 27 : isBundle ? Math.max(9, Math.ceil(bySlot.size / 9) * 9) : 27;
+  const grid = el("div", { class: "main-inv" }, slotGrid(bySlot, 0, size));
+  const colour = /minecraft:(\w+)_shulker_box/.exec(item.id);
+  if (colour && SHULKER[colour[1]]) grid.style.setProperty("--container", SHULKER[colour[1]]);
+  else if (item.id === "minecraft:shulker_box") grid.style.setProperty("--container", "#957895");
+  body.append(el("div", { class: "inventory container-view" + (colour || item.id === "minecraft:shulker_box" ? " shulker" : "") },
+    el("p", { class: "muted small", text: backpack ? `Slimefun 背包（${size} 格）` : isBundle ? `收纳袋（${bySlot.size} 种物品）` : "潜影盒" }),
+    grid, !bySlot.size ? el("p", { class: "muted", text: "是空的。" }) : null));
 }
 
 function slotGrid(bySlot, from, to, selected) {
@@ -121,6 +163,10 @@ export async function loadInventory(box, name, server, attempt = 0) {
     iconSet = assets.key || "";
     const view = renderInventory(data);
     box.replaceChildren(view);
+    if (assets.packs && assets.packs.length) {
+      view.append(el("p", { class: "muted small", text: `物品材质：原版 + 资源包 ${assets.packs.join("、")}` }));
+    }
+    if (assets.status === "就绪" && assets.error) view.append(el("p", { class: "muted small", text: assets.error }));
     if (assets.status !== "就绪") {
       const text = assets.status === "失败"
         ? `物品材质准备失败：${assets.error}（暂时只显示物品名称）`

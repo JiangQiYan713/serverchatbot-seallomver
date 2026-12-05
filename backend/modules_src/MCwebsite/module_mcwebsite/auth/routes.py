@@ -13,7 +13,8 @@ from ..core.http import (
     ROLE_NAMES,
     ApiError,
 )
-from ..widgets.catalog import available, normalise_settings
+from ..widgets.catalog import normalise_settings
+from ..widgets.layout import COLUMNS
 
 
 class AuthRoutes:
@@ -87,7 +88,7 @@ class AuthRoutes:
         if session is None:
             return web.json_response({**base, "loggedIn": False})
         session = await self._refresh_role(session)
-        visible = available(session.role, self._integrations(), self.options.dynmap_url)
+        visible = self.visible_widgets(session.role)
         saved = {} if session.guest else self.store.settings(session.name)
         return web.json_response({
             **base,
@@ -97,15 +98,51 @@ class AuthRoutes:
             "roleName": ROLE_NAMES[session.role],
             "guest": session.guest,
             "widgets": [
-                {"id": w.id, "title": w.title, "tier": w.tier, "description": w.description}
+                {"id": w.id, "title": w.title, "tier": w.tier, "description": w.description,
+                 "minW": w.min_w, "minH": w.min_h, "w": w.w, "h": w.h}
                 for w in visible
             ],
+            "columns": COLUMNS,
             "settings": normalise_settings(saved, visible),
             "canSync": not session.guest,
+            "feedbackUnread": self.feedback_unread(session),
             "share": self.options.share_enabled and (not session.guest or self.options.share_guest_download),
             "customCss": (
                 {"allowed": self.options.allow_css, "maxBytes": self.options.max_css_bytes,
-                 "active": bool(self.store.css(session.name))}
+                 "library": self.options.css_library}
                 if not session.guest else {"allowed": False}
             ),
         })
+
+
+class SessionRoutes:
+    """/api/sessions: the account's logins on other devices."""
+
+    async def list_sessions(self, request: web.Request) -> web.StreamResponse:
+        session = self._require(request, player=True)
+        items = []
+        for row in self.store.sessions_of(session.name):
+            items.append({
+                "id": row["token_hash"][:16], "current": row["token_hash"] == session.token_hash,
+                "created": int(row["created"] * 1000), "lastSeen": int(row["last_seen"] * 1000),
+                "expires": int(row["expires"] * 1000), "ip": row["ip"], "role": ROLE_NAMES.get(row["role"], row["role"]),
+            })
+        return web.json_response({"sessions": items})
+
+    async def revoke_session(self, request: web.Request) -> web.StreamResponse:
+        """DELETE /api/sessions/{id}; id "others" logs out every other device."""
+        session = self._require(request, player=True)
+        wanted = request.match_info["id"]
+        if wanted == "others":
+            count = self.store.delete_sessions_for(session.name, keep_hash=session.token_hash)
+        else:
+            match = next((row["token_hash"] for row in self.store.sessions_of(session.name)
+                          if row["token_hash"].startswith(wanted) and len(wanted) == 16), None)
+            if match is None:
+                raise ApiError(404, "没有这个会话")
+            if match == session.token_hash:
+                raise ApiError(400, "当前会话请用“退出当前账号”")
+            count = 1 if self.store.delete_session_hash(session.name, match) else 0
+        self.store.audit(session.name, session.role, "session.revoke", ip=self.client_ip(request),
+                         detail={"count": count})
+        return web.json_response({"ok": True, "count": count})

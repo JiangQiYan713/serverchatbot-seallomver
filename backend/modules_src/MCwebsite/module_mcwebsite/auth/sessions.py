@@ -86,3 +86,17 @@ class SessionStore:
                 "DELETE FROM sessions WHERE name = ? COLLATE NOCASE AND token_hash != ?", (name, keep_hash)
             )
         return cursor.rowcount
+
+    def sessions_of(self, name: str) -> list[dict]:
+        rows = self._connection.execute(
+            "SELECT token_hash, role, created, expires, last_seen, ip FROM sessions "
+            "WHERE name = ? COLLATE NOCASE AND expires > ? ORDER BY last_seen DESC", (name, time.time())
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_session_hash(self, name: str, token_hash: str) -> bool:
+        with self._connection:
+            cursor = self._connection.execute(
+                "DELETE FROM sessions WHERE name = ? COLLATE NOCASE AND token_hash = ?", (name, token_hash)
+            )
+        return cursor.rowcount > 0

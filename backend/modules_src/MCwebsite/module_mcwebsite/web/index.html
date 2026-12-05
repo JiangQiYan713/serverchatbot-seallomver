@@ -5,60 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{TITLE}}</title>
   <link rel="stylesheet" href="/assets/style.css">
-  <!-- 已登录玩家自己上传的 CSS（设置 → 自定义 CSS），只对他自己生效 -->
+  <!-- 已登录玩家选用的 CSS（“自定义 CSS”组件：自己的 CSS 或公共库里的一份），只对他自己生效 -->
   <link rel="stylesheet" href="/api/css" id="user-css">
-  <!-- 前端按功能拆成 ES 模块：assets/js/main.js 是入口，widgets/ 是各组件 -->
+  <!-- 前端按功能拆成 ES 模块：assets/js/main.js 是入口，widgets/ 是各组件，design.js 是网页风格设计 -->
   <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
   <header class="topbar">
     <span class="brand" id="brand">{{TITLE}}</span>
-    <nav class="account" id="account" hidden>
+    <!-- 标签页（大类）：每个玩家自己设计，“文件分享”固定在最后 -->
+    <nav class="tabs-bar" id="tabs" aria-label="标签页" hidden></nav>
+    <div class="account" id="account" hidden>
       <span class="who"><span id="who-name"></span><span class="badge" id="who-role"></span></span>
-      <button type="button" class="ghost" id="open-home" hidden>首页</button>
-      <button type="button" class="ghost" id="open-share" hidden>文件分享</button>
-      <button type="button" class="ghost" id="open-settings">设置</button>
-      <button type="button" class="ghost" id="logout">退出</button>
-    </nav>
+      <button type="button" class="design-button" id="design" title="编辑标签页、组件布局、外观与会话">网页风格设计</button>
+    </div>
   </header>
   <main id="app" aria-live="polite"><p class="muted center">加载中…</p></main>
-
-  <dialog id="settings">
-    <form method="dialog" class="settings">
-      <h2>设置</h2>
-      <p class="muted" id="sync-note"></p>
-      <section>
-        <h3>外观</h3>
-        <label class="row">主题
-          <select id="theme">
-            <option value="auto">跟随系统</option>
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
-        </label>
-      </section>
-      <section>
-        <h3>组件</h3>
-        <p class="muted">勾选要显示的组件，用 ↑ ↓ 调整顺序。</p>
-        <ul class="widget-list" id="widget-list"></ul>
-      </section>
-      <section id="css-section">
-        <h3>自定义 CSS</h3>
-        <p class="muted">只对你自己生效。可以覆盖 style.css 里 :root 的变量，例如
-          <code>:root { --accent: #e67e22; }</code></p>
-        <textarea id="css-text" rows="8" spellcheck="false" placeholder="/* 你的 CSS */"></textarea>
-        <div class="row gap">
-          <label class="file">从文件读取<input type="file" id="css-file" accept=".css,text/css"></label>
-          <button type="button" id="css-save">保存 CSS</button>
-          <button type="button" class="ghost" id="css-clear">清除</button>
-        </div>
-      </section>
-      <p class="error" id="settings-error" role="alert"></p>
-      <div class="row end gap">
-        <button value="cancel" class="ghost">关闭</button>
-        <button type="button" id="settings-save">保存设置</button>
-      </div>
-    </form>
-  </dialog>
 </body>
 </html>

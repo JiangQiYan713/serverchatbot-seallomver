@@ -5,6 +5,7 @@ import asyncio
 import gzip
 import mimetypes
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable
 
@@ -15,16 +16,22 @@ from app.network import RouteSessions
 from ..audit.routes import AuditRoutes
 from ..auth.access import SessionAccess
 from ..auth.password import PasswordRoutes
-from ..auth.routes import AuthRoutes
+from ..auth.routes import AuthRoutes, SessionRoutes
 from ..config.options import WebsiteOptions
 from ..core.store import WebStore
+from ..css.routes import CssRoutes
 from ..export.queue import ExportQueue
 from ..export.routes import ExportRoutes
+from ..feedback.routes import FeedbackRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
+from ..map.routes import MapRoutes
+from ..plugins.latest import LatestVersions
+from ..plugins.routes import PluginRoutes
 from ..servers.directory import ServerDirectory
 from ..settings.routes import SettingsRoutes
 from ..share.routes import ShareRoutes
+from ..skins.library import ServerSkinRoutes
 from ..skins.routes import SkinRoutes
 from ..widgets.routes import WidgetRoutes
 from .http import (
@@ -35,8 +42,9 @@ from .http import (
 from .security import WebSecurity
 
 
-class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, PasswordRoutes, WidgetRoutes,
-             SettingsRoutes, SkinRoutes, InventoryRoutes, ExportRoutes, ShareRoutes, AuditRoutes):
+class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
+             WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
+             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -64,6 +72,15 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, PasswordRo
         data_dir = web_root.parent
         self.share_root = web_root / "share"
         self.exports = ExportQueue(self, data_dir / "exports")
+        self._plugin_reports: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._pack_lists: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._map_keys: dict[str, str] = {}
+        self._map_http: Any = None
+        self._issues: dict[str, Any] = {}
+        self._issue_task: asyncio.Task[Any] | None = None
+        self._texture_cache: OrderedDict[str, bytes] = OrderedDict()
+        self.latest_versions = LatestVersions(http, data_dir / "cache" / "plugin-versions.json",
+                                              options.plugins_cache_seconds, options.feedback_repository)
 
     def build(self) -> web.Application:
         app = web.Application(
@@ -77,9 +94,28 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, PasswordRo
         app.router.add_get("/api/me", self.me)
         app.router.add_get("/api/widget/{id}", self.widget)
         app.router.add_put("/api/settings", self.save_settings)
+        app.router.add_get("/api/sessions", self.list_sessions)
+        app.router.add_delete("/api/sessions/{id}", self.revoke_session)
         app.router.add_get("/api/css", self.get_css)
         app.router.add_put("/api/css", self.put_css)
         app.router.add_delete("/api/css", self.delete_css)
+        app.router.add_get("/api/css/mine", self.my_css)
+        app.router.add_post("/api/css/use", self.use_css)
+        app.router.add_get("/api/css/library", self.list_css_library)
+        app.router.add_post("/api/css/library", self.publish_css)
+        app.router.add_get(r"/api/css/library/{id:\d+}.css", self.css_library_file)
+        app.router.add_patch(r"/api/css/library/{id:\d+}", self.edit_css_entry)
+        app.router.add_delete(r"/api/css/library/{id:\d+}", self.delete_css_entry)
+        app.router.add_get("/api/server-skins", self.list_server_skins)
+        app.router.add_post("/api/server-skins", self.upload_server_skin)
+        app.router.add_post("/api/server-skins/save", self.save_server_skin)
+        app.router.add_post("/api/server-skins/delete", self.delete_server_skin)
+        app.router.add_post("/api/server-skins/reject", self.reject_server_skin_request)
+        app.router.add_get(r"/api/server-skins/texture/{hash:[0-9a-f]+}.png", self.server_skin_texture)
+        app.router.add_post("/api/plugins/check", self.check_plugins)
+        app.router.add_post("/api/feedback/seen", self.feedback_seen)
+        app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
+        app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_get("/api/skin.png", self.skin)
         app.router.add_get("/api/skins", self.list_skins)
         app.router.add_post("/api/skins", self.upload_skin)
@@ -106,6 +142,12 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, PasswordRo
         app.router.add_delete(r"/api/share/tags/{id:\d+}", self.delete_share_tag)
         app.router.add_get("/assets/{path:.+}", self.static_asset)
         return app
+
+    async def close(self) -> None:
+        if self._map_http is not None and not self._map_http.closed:
+            await self._map_http.close()
+        for task in list(self._tasks):
+            task.cancel()
 
     async def static_asset(self, request: web.Request) -> web.StreamResponse:
         """web/assets/… . Large files that rarely change ship pre-compressed

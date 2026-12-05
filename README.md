@@ -265,38 +265,54 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ### 玩家网页（module_MCwebsite）
 
-需要 `module_MCserver` 和 1.3.0 以上的插件，**认证服和每台子服都要装插件**。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
+需要 `module_MCserver` 和 1.3.0 以上的插件（1.4 的新功能需要 1.4.0 插件），**认证服和每台子服都要装插件**。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
 
 - **必选**：AuthMe（BungeeCord 群组服用 AuthMeBungee 时，指登录服上的 AuthMe）、PlaceholderAPI。缺少时网页只能游客进入。
 - **可选**：
   - SkinsRestorer（15.9 或更新）：皮肤组件。离线服的皮肤只能靠它读取，没装时不显示皮肤组件；
   - OpenInv：查看**离线**玩家的背包，并让离线玩家的 PAPI 变量通过读取存档来解析；
-  - dynmap（地图组件，需要在配置里填 `dynmap.url`）、Residence / XConomy（账号信息里显示领地数、余额）。
+  - Slimefun（官方版或汉化版）：背包里 Slimefun 背包的内容；
+  - ItemsAdder / Oraxen / Nexo / CraftEngine 等：网页读取它们生成的资源包来画物品图标；
+  - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）。
+- “插件检测”组件（只有 OP / owner 可见）列出每台服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关），并按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查询最新版本（`plugins.check_latest`）。
 
 登录与权限：
 
 | 身份 | 怎么得到 | 能看到的组件 |
 |---|---|---|
 | 游客 | “以游客身份进入” | 服务器概况 |
-| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、地图；顶栏“文件分享” |
+| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、自定义 CSS、用户反馈、地图；“文件分享”标签页 |
 | OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、管理员（改密码、全部敏感操作记录）、插件检测；上传和管理分享文件 |
 | owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
 
 - 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件和别人的背包（服务器端拒绝）。OP 查看别人背包会记在后台日志里。
-- 已登录玩家可以在“设置”里开关组件、调整顺序、选主题，并上传自定义 CSS（只对自己生效）；这些设置保存在账号上，换设备登录会同步。游客的设置只存在浏览器里。
+- **网页风格设计**（顶栏右上角按钮，点一下进入编辑，再点“保存并使用”）：
+  - 顶栏的**标签页**（大类）由每个人自己新建、命名、排序、隐藏，例如 首页 / 仪表盘 / 个人游戏信息 / 账号安全 / 管理运维；“文件分享”固定在最后，也可以隐藏。
+  - 把组件放进当前标签页：每个组件只能放在一个标签页里，放好后它就不在“未分配”列表里了，移除后才回来。
+  - 页面是一行 10 格的正方形网格，只在拖动或改大小时显示网格线。拖动标题栏移动，拖动右下角改大小；每个组件有自己的最小格数，宽度最多 10 格，高度不限。组件不会重叠，挤到的组件自动往下让。可以全局或按组件设置“组件与网格线之间留间隙”。
+  - 手机上组件按位置顺序排成一列。布局随账号同步，只属于自己，不会分享给别人；游客的只存在浏览器里。
+  - 默认只有“首页”标签页，里面只有“服务器概况”。只有放进标签页、并且正在显示该标签页的组件才会加载，每个组件加载时都有进度条。
+  - 编辑面板里还有主题和**会话**：第一行“退出当前账号”，下面列出这个账号在其它设备上的登录，可以逐个或全部退出。
+- **自定义 CSS** 组件：自己的 CSS 只对自己生效；可以用不重复的名称、浅色 / 深色 / 其它分类发布到**公共 CSS 库**，其他人可以预览和选用（每人最多发布 `customization.max_public_per_player` 份，OP / owner 不限，作者和 OP / owner 可以修改或删除）。
+- **用户反馈** 组件：显示后台外壳、各模块和各服务器插件的版本（“复制版本信息”），“前往反馈”打开本仓库的 issue 模板（反馈类型 / 版本 / 问题描述 / 期望效果）。OP / owner 打开网页时会显示新的 issue（`feedback.check_minutes`），有新反馈时所在标签页会出现红点。
+- **地图** 组件：把 dynmap 网页嵌在组件里，可以拖动、缩放、切换世界，并列出 dynmap 联动插件。dynmap 页面经本网页转发，所以 HTTPS 页面里也能显示 http 的 dynmap，dynmap 端口也不必公开；它在沙箱里运行，碰不到本站的登录和接口。地址：`dynmap.url`，留空时使用插件报告的 dynmap 端口和 MC 服务器连接后台时的 IP。
 - 连续输错密码会按 IP 和账号限制（默认 15 分钟内 10 次 / 5 次）。密码只用于让插件调用 AuthMe 校验，后台不保存、不写日志；但它会经过后台和 MC 服之间的 WebSocket，两者不在同一台机器时请让 `bridge.url` 走 `wss://` 或内网 / VPN。插件 `website.enabled: false` 可以拒绝全部网页请求。
 - 网页文件在 `DataAndConfig/data_MCwebsite/web/`，可以直接修改；模块更新时只替换你没改过的文件。
 
 **皮肤**（需要 SkinsRestorer）：
 
-- 3D 模型显示，加载 3D 引擎和皮肤时有进度条；右上角 ⚙ 可以设置背景颜色和亮度、光照方向 / 角度 / 强度、是否显示外轮廓（外层）、手臂模型（跟随副本 / 经典 / 纤细）、自动旋转。设置随账号同步。
+- 3D 模型显示，加载 3D 引擎和皮肤时有进度条；右上角 ⚙ 可以设置背景颜色和亮度、光照方向 / 角度 / 强度、是否显示外轮廓（外层）、手臂模型（跟随副本 / 经典 / 纤细）、动作（站立 / 呼吸 / 行走 / 奔跑 / 潜行 / 坐下 / 躺下 / 挥手 / 鞘翅飞行）和动作速度、自动旋转及方向和速度。设置随账号同步。
+- “副本库”和“服务器皮肤库”都是弹窗。
 - 第一次打开时，把 SkinsRestorer 当前给你的皮肤保存为第一个副本。之后可以上传 64×64 PNG 皮肤建立多个副本（默认最多 10 个，`skins.max_copies`），改名、切换手臂模型、删除。
 - “启用”某个副本：插件通过 SkinsRestorer 调用 MineSkin 为它生成 Mojang 签名，设为你的皮肤；在线时立即刷新，离线时下次进服生效。需要 MC 服务器能访问 MineSkin。
+- **服务器皮肤库**（`skins.server_library`）：选一台或多台服务器点“查询”，列出它们 SkinsRestorer 里保存的全部自定义皮肤（玩家在游戏里 `/skin <名称>` 使用），可按服务器筛选、按名称首字母排序、搜索、预览，并“存到副本库”（存进去后可以随意改名）。
+- 把自己的副本“上传到服务器”：先检查名称是否已被占用、内容是否与服务器上的皮肤相同，名称只能用 2–24 个英文字母、数字、`_`、`-`（SkinsRestorer 会转成小写并用作文件名和 `/skin` 参数，中文和空格不可靠）。上传后**玩家只能申请删除**自己上传的皮肤，由 OP / owner 批准或驳回；OP / owner 可以直接删除任何皮肤。插件 `website.skin-library: false` 可以禁止网页修改该服的皮肤库。
 
 **背包**：
 
-- “我的背包”显示背包、盔甲、副手、快捷栏和末影箱，悬停查看名称、附魔、耐久、描述。在线玩家直接读取，离线玩家需要 OpenInv（不会让玩家上线，也不会触发上线事件）。
-- 物品图标 = 原版材质 + 服务器资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称），资源包取 `server.properties` 的 `resource-pack`（也可在 `inventory.resource_pack_url` 指定）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。下载都走后台的线路检测。
+- “我的背包”显示背包、盔甲、副手、快捷栏和末影箱，悬停查看名称、附魔（游戏里隐藏的附魔会标出来）、药水效果、耐久、描述。附魔物品、附魔书、带附魔光效组件的物品有光效；药水按效果显示颜色；**头颅**显示它自己的皮肤。在线玩家直接读取，离线玩家需要 OpenInv（不会让玩家上线，也不会触发上线事件）。
+- 点**潜影盒**（带颜色）、**收纳袋**或 **Slimefun 背包**（官方版和汉化版都支持，离线玩家也可以）查看里面的物品。
+- 物品图标 = 原版材质 + 资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称）。资源包按顺序叠加：`server.properties` 的 `resource-pack`（或 `inventory.resource_pack_url`），再叠加插件生成的资源包——ItemsAdder、Oraxen、Nexo、CraftEngine、ModelEngine 的输出文件会自动找到，其它的写在插件配置 `website.resource-packs` 里（`inventory.server_packs` 控制是否读取）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。下载都走后台的线路检测。
 
 **离线玩家的数据**：插件查找玩家的方式与 `/papi parse <玩家名>` 和 ParseOther 扩展完全相同（在线玩家，否则 `Bukkit.getOfflinePlayer(玩家名)`），所以网页显示的 UUID 与 `/papi parse <玩家名> %player_uuid%` 一致；即使 playerdata 里同一个名字有多个 UUID 的存档（换过正版 / 离线模式、接入群组服、导入旧存档），也不会取错。离线玩家的 PAPI 变量按离线玩家解析，结果与 `/papi parse` 相同；只认在线玩家的扩展再用 OpenInv 读取存档试一次，仍解析不了就显示原文。后台**不保存**玩家离线前的旧值（1.3.0 及以前的缓存表会在启动时删除）。皮肤组件会显示 SkinsRestorer 当前的皮肤名（`skins.name_placeholder`，默认 `%skinsrestorer_skin_name%`；旧版 SkinsRestorer 用 `%skinsrestorer_getSkinName%`，也可以写 ParseOther 的 `%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%`）。
 
@@ -315,7 +331,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - 包里的 `说明.txt` 和 `MANIFEST.json` 写明每个文件的来源（哪台服务器、插件的哪个请求或网站的哪张表、采集时间、SHA-256）。
 - 数据包放在 `DataAndConfig/data_MCwebsite/exports/`，可以随时重新下载，默认 `export.keep_hours: 6` 小时后自动删除。
 
-**文件分享**（顶栏“文件分享”按钮）：
+**文件分享**（最后一个标签页“文件分享”）：
 
 - OP / owner 上传文件：标题默认取文件名，**描述必填**，内部版本号可选，选择或新建标签。登录玩家可以浏览和下载（游客默认不行，`share.allow_guest_download`）。
 - 标签名全站唯一，可以有上下级，写成 `客户端/电脑/java/PCL`；文件按标签路径存放在 `DataAndConfig/data_MCwebsite/web/share/客户端/电脑/java/PCL/`，可以直接在服务器上查看。
@@ -657,11 +673,12 @@ backend/app/                  后台外壳
 backend/modules_src/MCserver/module_mcserver/
   core/ connection/ bridge/ binding/ guard/ commands/ avatars/
 backend/modules_src/MCwebsite/module_mcwebsite/
-  core/ auth/ servers/ widgets/ settings/ skins/ inventory/icons/ players/
-  export/ share/ audit/ https/ config/ bundled/ web/(assets/js/widgets/)
+  core/ auth/ servers/ widgets/(含 layout.py 网格布局) settings/ css/ skins/ inventory/icons/
+  plugins/ map/ feedback/ export/ share/ audit/ https/ config/ bundled/
+  web/assets/js/  main.js dashboard.js(标签页与网格) design.js(网页风格设计) layout.js widgets/
 src/main/java/dev/serverchatbot/matrixbridge/   插件
   command/ event/ bridge/ config/ net/ protocol/ format/ placeholder/ platform/
-  bind/ register/ skin/ web/{auth,player,inventory,skin,files}/
+  bind/ register/ skin/ web/{auth,player,inventory,skin,files,plugins,pack}/
 ```
 
 不常修改的大文件以压缩形式随模块分发、在运行时使用：网页的 3D 引擎是 `skinview3d.bundle.js.gz`，浏览器请求时直接发送压缩版；物品材质缓存按类别存成 `textures.zip`、`models.zip`、`items.zip`、`lang.zip` 几个压缩分段，不再展开成几千个小文件。

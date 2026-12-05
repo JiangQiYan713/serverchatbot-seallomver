@@ -62,16 +62,74 @@ public final class SkinRequests {
                 player.getUniqueId(), player.getName() == null ? Players.name(data) : player.getName()));
     }
 
-    public void apply(String requestId, JsonObject data) {
+    /** Runs {@code work} off the server thread when SkinsRestorer is enabled. */
+    private void libraryAsync(String requestId, boolean writing, WebRequestHandler.Action work) {
+        if (!skinsRestorer()) {
+            plugin.sendModuleResponse(requestId, null, "服务器没有安装 SkinsRestorer");
+            return;
+        }
+        if (writing && !plugin.bridgeConfig().website().skinLibrary()) {
+            plugin.sendModuleResponse(requestId, null, "该服务器的插件设置不允许网页修改皮肤库（website.skin-library: false）");
+            return;
+        }
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> handler.respond(requestId, () -> {
+            try {
+                return work.run();
+            } catch (ReflectiveOperationException | LinkageError | ClassCastException unsupported) {
+                throw new IllegalArgumentException("这个版本的 SkinsRestorer 不支持读取皮肤库（需要 15.x）");
+            }
+        }));
+    }
+
+    /** web.skin.library.list: every custom skin on this server. */
+    public void library(String requestId) {
+        libraryAsync(requestId, false, SkinsRestorerSkins::library);
+    }
+
+    /** web.skin.library.add: {name, png, variant}. */
+    public void addToLibrary(String requestId, JsonObject data) {
+        byte[] png = decodePng(requestId, data);
+        if (png == null) {
+            return;
+        }
+        boolean slim = "slim".equals(Players.string(data, "variant"));
+        String name = Players.string(data, "name").trim();
+        libraryAsync(requestId, true, () -> {
+            try {
+                return SkinsRestorerSkins.addToLibrary(name, png, slim);
+            } catch (IllegalArgumentException | ReflectiveOperationException | LinkageError rethrown) {
+                throw rethrown;
+            } catch (Exception error) {
+                String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                throw new IllegalArgumentException("SkinsRestorer 生成皮肤失败（MineSkin）：" + message);
+            }
+        });
+    }
+
+    /** web.skin.library.remove: {name}. */
+    public void removeFromLibrary(String requestId, JsonObject data) {
+        String name = Players.string(data, "name").trim();
+        libraryAsync(requestId, true, () -> SkinsRestorerSkins.removeFromLibrary(name));
+    }
+
+    private byte[] decodePng(String requestId, JsonObject data) {
         byte[] png;
         try {
             png = Base64.getDecoder().decode(Players.string(data, "png"));
         } catch (IllegalArgumentException error) {
             plugin.sendModuleResponse(requestId, null, "皮肤数据无效");
-            return;
+            return null;
         }
         if (png.length == 0 || png.length > 48 * 1024) {
             plugin.sendModuleResponse(requestId, null, "皮肤文件大小无效");
+            return null;
+        }
+        return png;
+    }
+
+    public void apply(String requestId, JsonObject data) {
+        byte[] png = decodePng(requestId, data);
+        if (png == null) {
             return;
         }
         boolean slim = "slim".equals(Players.string(data, "variant"));

@@ -8,7 +8,6 @@ from typing import Any
 
 from aiohttp import web
 
-from ..config.options import REQUIRED_PLUGINS
 from ..core.http import (
     ROLE_NAMES,
     ApiError,
@@ -26,7 +25,7 @@ class WidgetRoutes:
         # Unknown and forbidden widgets look the same to the browser.
         if widget is None or not allowed(widget, session.role):
             raise ApiError(404, "没有这个组件")
-        if widget.requires and not self._integrations().get(widget.requires):
+        if widget.id not in {w.id for w in self.visible_widgets(session.role)}:
             raise ApiError(404, "没有这个组件")
         handler = getattr(self, f"_widget_{widget.id}")
         return web.json_response(await handler(session))
@@ -101,7 +100,14 @@ class WidgetRoutes:
         }
 
     async def _widget_skin(self, session: Session) -> dict[str, Any]:
-        return {"name": session.name, **(await self._skin_library(session))}
+        return {"name": session.name, **(await self._skin_library(session)),
+                "serverLibrary": self.options.server_skin_library,
+                "skinServers": [{"id": s["serverId"], "name": s["displayName"]}
+                                for s in self.data_servers("SkinsRestorer")]}
+
+    async def _widget_css(self, session: Session) -> dict[str, Any]:
+        return {"maxBytes": self.options.max_css_bytes, "library": self.options.css_library,
+                "choice": self._css_choice(session.name)}
 
     def _inventory_servers(self) -> list[dict[str, Any]]:
         return [{"id": s["serverId"], "name": s["displayName"], "openInv": bool(s["integrations"].get("OpenInv"))}
@@ -116,9 +122,6 @@ class WidgetRoutes:
             online += [{"name": p["name"], "server": server["serverId"]} for p in (data or {}).get("players") or []]
         return {"online": online, "servers": self._inventory_servers()}
 
-    async def _widget_map(self, session: Session) -> dict[str, Any]:
-        return {"url": self.options.dynmap_url}
-
     async def _widget_online(self, session: Session) -> dict[str, Any]:
         servers = [{"id": server["serverId"], "name": server["displayName"], **(data or {"error": "无法连接"})}
                    for server, data in await self._overviews()]
@@ -126,17 +129,8 @@ class WidgetRoutes:
             raise ApiError(503, "MC 服务器当前没有连接")
         return {"servers": servers}
 
-    async def _widget_plugins(self, session: Session) -> dict[str, Any]:
-        return {"servers": [
-            {"name": s["displayName"], "serverId": s["serverId"], "plugin": s["pluginVersion"],
-             "platform": s["platform"], "integrations": s["integrations"],
-             "required": list(REQUIRED_PLUGINS)}
-            for s in self._servers()
-        ]}
-
     async def _widget_site(self, session: Session) -> dict[str, Any]:
         return {
-            "version": self.version,
             "uptimeSeconds": int(time.time() - self.started),
             "sessions": self.store.session_counts(),
             "recentLogins": [

@@ -267,3 +267,28 @@ def _paste_face(canvas: Any, texture: Any, origin: tuple[float, float],
     alpha = Image.composite(layer.getchannel("A"), Image.new("L", canvas.size, 0), mask)
     layer.putalpha(alpha)
     canvas.alpha_composite(layer)
+
+
+def render_head(skin_png: bytes) -> bytes | None:
+    """A player head icon from a skin (base layer, then the hat layer
+    drawn as a slightly larger box on top)."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(skin_png)) as opened:
+            skin = opened.convert("RGBA")
+    except Exception:  # noqa: BLE001 - not an image
+        return None
+    if skin.width < 64 or skin.height < 32:
+        return None
+    scale = skin.width // 64
+
+    def crop(x: int, y: int) -> Any:
+        return skin.crop((x * scale, y * scale, (x + 8) * scale, (y + 8) * scale))
+
+    icon = IconRenderer._box(crop(8, 0), crop(8, 8), crop(0, 8), 0, 8)
+    hat = IconRenderer._box(crop(40, 0), crop(40, 8), crop(32, 8), -0.5, 8.5)
+    icon.alpha_composite(hat)
+    buffer = io.BytesIO()
+    icon.save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()

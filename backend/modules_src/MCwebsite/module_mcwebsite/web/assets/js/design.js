@@ -1,0 +1,274 @@
+// 网页风格设计（编辑状态）：标签页的新建 / 改名 / 排序 / 隐藏，把组件放进当前标签页，
+// 在 10 列的正方形网格上拖动位置、拖动右下角改大小（拖动时才显示网格线），组件与网格线的间隙，
+// 主题，以及会话（第一行是“退出当前账号”）。点顶栏右上角按钮进入，再点一次保存并使用。
+"use strict";
+import { LOCAL_KEY, api, applyTheme, el, me, time } from "./core.js";
+import { SHARE_TAB, board, cardFrame, placeCard, renderTabsBar, shareVisible, view } from "./dashboard.js";
+import { COLUMNS, freeSpot, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
+
+let draft = null;
+let onFinish = null;
+
+export function isEditing() {
+  return view.editing;
+}
+
+export function startDesign(done) {
+  draft = structuredClone(me.settings);
+  onFinish = done;
+  view.editing = true;
+  document.body.classList.add("designing");
+  const button = document.getElementById("design");
+  button.textContent = "保存并使用";
+  button.classList.add("active");
+  draw();
+}
+
+export async function finishDesign(save) {
+  const button = document.getElementById("design");
+  if (save) {
+    button.disabled = true;
+    try {
+      if (me.canSync) {
+        me.settings = (await api("PUT", "/api/settings", draft)).settings;
+      } else {
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(draft));
+        me.settings = draft;
+      }
+    } catch (error) {
+      button.disabled = false;
+      const message = document.querySelector(".design-message");
+      if (message) message.textContent = "保存失败：" + error.message;
+      return;
+    }
+    button.disabled = false;
+  }
+  view.editing = false;
+  draft = null;
+  document.body.classList.remove("designing");
+  button.textContent = "网页风格设计";
+  button.classList.remove("active");
+  applyTheme(me.settings.theme);
+  if (onFinish) onFinish();
+}
+
+function activeTab() {
+  const layout = draft.layout;
+  let tab = layout.tabs.find((t) => t.id === view.tab);
+  if (!tab) {
+    tab = layout.tabs[0];
+    view.tab = tab ? tab.id : "";
+  }
+  return tab;
+}
+
+function pick(tabId) {
+  if (tabId === SHARE_TAB) return;
+  view.tab = tabId;
+  draw();
+}
+
+function draw() {
+  renderTabsBar(draft.layout, pick);
+  const tab = activeTab();
+  document.getElementById("app").replaceChildren(panel(tab), tab ? editBoard(tab) : el("p", { class: "muted", text: "先新建一个标签页。" }));
+}
+
+// ------------------------------------------------------------------ panel
+
+function section(title, ...children) {
+  return el("section", { class: "design-section" }, el("h3", { text: title }), ...children);
+}
+
+function tabRows() {
+  const layout = draft.layout;
+  const list = el("ul", { class: "tab-list" });
+  layout.tabs.forEach((tab, index) => {
+    const name = el("input", { value: tab.name, maxlength: "16", "aria-label": "标签页名称" });
+    name.addEventListener("change", () => { tab.name = name.value.trim().slice(0, 16) || "未命名"; draw(); });
+    const hidden = el("input", { type: "checkbox" });
+    hidden.checked = tab.hidden;
+    hidden.addEventListener("change", () => { tab.hidden = hidden.checked; draw(); });
+    const move = (delta) => () => {
+      const target = index + delta;
+      if (target < 0 || target >= layout.tabs.length) return;
+      [layout.tabs[index], layout.tabs[target]] = [layout.tabs[target], layout.tabs[index]];
+      draw();
+    };
+    list.append(el("li", { class: tab.id === view.tab ? "current" : "" },
+      el("button", { type: "button", class: "ghost small", text: "编辑", title: "在下方编辑这个标签页的组件", onclick: () => pick(tab.id) }),
+      name,
+      el("label", { class: "inline" }, hidden, "隐藏"),
+      el("span", { class: "muted small", text: `${tab.widgets.length} 个组件` }),
+      el("button", { type: "button", class: "ghost small", text: "←", "aria-label": "左移", onclick: move(-1) }),
+      el("button", { type: "button", class: "ghost small", text: "→", "aria-label": "右移", onclick: move(1) }),
+      el("button", {
+        type: "button", class: "ghost small danger", text: "删除", disabled: layout.tabs.length <= 1 ? "" : null,
+        onclick: () => {
+          if (tab.widgets.length && !confirm(`删除标签页“${tab.name}”？其中的 ${tab.widgets.length} 个组件会回到“未分配”。`)) return;
+          layout.tabs.splice(index, 1);
+          draw();
+        },
+      })));
+  });
+  if (me.share) {
+    const hidden = el("input", { type: "checkbox" });
+    hidden.checked = layout.share.hidden;
+    hidden.addEventListener("change", () => { layout.share.hidden = hidden.checked; draw(); });
+    list.append(el("li", { class: "fixed" }, el("span", { class: "badge", text: "固定在最后" }),
+      el("strong", { text: "文件分享" }), el("label", { class: "inline" }, hidden, "隐藏")));
+  }
+  const add = el("button", {
+    type: "button", class: "ghost", text: "＋ 新建标签页", disabled: layout.tabs.length >= 12 ? "" : null,
+    onclick: () => {
+      const id = newTabId(layout);
+      layout.tabs.push({ id, name: `标签页 ${layout.tabs.length + 1}`, hidden: false, widgets: [] });
+      view.tab = id;
+      draw();
+    },
+  });
+  return [list, add];
+}
+
+function palette(tab) {
+  const free = unassigned(draft.layout);
+  if (!tab) return el("p", { class: "muted", text: "先新建一个标签页。" });
+  if (!free.length) return el("p", { class: "muted", text: "所有组件都已经放进标签页了。移除某个组件后它会回到这里。" });
+  return el("div", { class: "chips" }, ...free.map((widget) => el("button", {
+    type: "button", class: "chip", title: widget.description,
+    text: `＋ ${widget.title}`,
+    onclick: () => {
+      const spot = freeSpot(tab.widgets, widget.w, widget.h);
+      tab.widgets.push({ id: widget.id, x: spot.x, y: spot.y, w: widget.w, h: widget.h, gap: null });
+      draw();
+    },
+  })));
+}
+
+function sessionsSection() {
+  const box = el("div", { class: "sessions" });
+  const logout = el("button", {
+    type: "button", class: "danger", text: "退出当前账号",
+    onclick: async () => { await api("POST", "/api/logout").catch(() => {}); location.hash = ""; location.reload(); },
+  });
+  box.append(el("div", { class: "session-row first" }, el("span", { text: `${me.name}（${me.roleName}）· 当前设备` }), logout));
+  if (me.guest) return box;
+  const list = el("div", { class: "muted small", text: "读取其它设备…" });
+  box.append(list);
+  api("GET", "/api/sessions").then((data) => {
+    const others = data.sessions.filter((s) => !s.current);
+    if (!others.length) { list.replaceChildren(el("p", { class: "muted small", text: "没有其它设备登录这个账号。" })); return; }
+    list.replaceChildren(...others.map((s) => el("div", { class: "session-row" },
+      el("span", { text: `${s.ip || "未知 IP"} · 登录于 ${time(s.created)} · 最近活动 ${time(s.lastSeen)}` }),
+      el("button", { type: "button", class: "ghost small", text: "退出该设备",
+        onclick: async () => { await api("DELETE", `/api/sessions/${s.id}`).catch((e) => alert(e.message)); draw(); } }))),
+    el("button", { type: "button", class: "ghost small", text: "退出其它全部设备",
+      onclick: async () => { await api("DELETE", "/api/sessions/others").catch((e) => alert(e.message)); draw(); } }));
+  }).catch((error) => list.replaceChildren(el("p", { class: "error", text: error.message })));
+  return box;
+}
+
+function panel(tab) {
+  const theme = el("select", {},
+    el("option", { value: "auto", text: "跟随系统" }), el("option", { value: "light", text: "浅色" }),
+    el("option", { value: "dark", text: "深色" }));
+  theme.value = draft.theme;
+  theme.addEventListener("change", () => { draft.theme = theme.value; applyTheme(draft.theme); });
+  const gap = el("input", { type: "checkbox" });
+  gap.checked = draft.layout.gap;
+  gap.addEventListener("change", () => { draft.layout.gap = gap.checked; draw(); });
+  return el("div", { class: "design-panel card" },
+    el("header", { class: "design-head" },
+      el("h2", { text: "网页风格设计" }),
+      el("span", { class: "muted small", text: me.canSync ? "保存后在你所有设备上同步；布局只属于你，不会分享给别人。" : "游客的设计只保存在这个浏览器里。" }),
+      el("span", { class: "row gap" },
+        el("button", { type: "button", class: "ghost", text: "放弃修改", onclick: () => finishDesign(false) }),
+        el("button", { type: "button", text: "保存并使用", onclick: () => finishDesign(true) }))),
+    el("p", { class: "error design-message", role: "alert" }),
+    el("div", { class: "design-grid" },
+      section("标签页", ...tabRows()),
+      section(tab ? `未分配的组件（点击放进“${tab.name}”）` : "未分配的组件", palette(tab),
+        el("p", { class: "muted small", text: "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。" })),
+      section("外观",
+        el("label", { class: "row" }, "主题", theme),
+        el("label", { class: "row" }, gap, "组件与网格线之间留出间隙（可在组件上单独设置）")),
+      section("会话", sessionsSection())));
+}
+
+// ------------------------------------------------------------------ board
+
+const GAP_STATES = [null, true, false];
+const GAP_TEXT = { null: "间隙：跟随全局", true: "间隙：留出", false: "间隙：贴紧" };
+
+function editBoard(tab) {
+  const known = new Map(me.widgets.map((w) => [w.id, w]));
+  tab.widgets = tab.widgets.filter((item) => known.has(item.id));
+  const grid = board(tab.widgets, 4);
+  grid.classList.add("editing");
+  const cards = new Map();
+  const refresh = () => {
+    for (const item of tab.widgets) placeCard(cards.get(item), item, draft.layout);
+    grid.style.setProperty("--rows", String(rows(tab.widgets) + 4));
+  };
+  for (const item of tab.widgets) {
+    const widget = known.get(item.id);
+    const { card, header, body } = cardFrame(widget, item, draft.layout);
+    cards.set(item, card);
+    const size = el("span", { class: "size-label", text: `${item.w}×${item.h}` });
+    const gapButton = el("button", { type: "button", class: "ghost small", text: GAP_TEXT[item.gap],
+      onclick: () => { item.gap = GAP_STATES[(GAP_STATES.indexOf(item.gap) + 1) % 3]; gapButton.textContent = GAP_TEXT[item.gap]; refresh(); } });
+    header.append(size, el("span", { class: "card-tools" }, gapButton,
+      el("button", { type: "button", class: "ghost small danger", text: "移除", title: "移出这个标签页（回到未分配）",
+        onclick: () => { tab.widgets.splice(tab.widgets.indexOf(item), 1); draw(); } })));
+    body.replaceChildren(el("p", { class: "muted small", text: widget.description }),
+      el("p", { class: "muted small", text: `最小 ${widget.minW}×${widget.minH} 格` }));
+    const handle = el("span", { class: "resize-handle", title: "拖动改变大小", "aria-hidden": "true" });
+    card.append(handle);
+    header.classList.add("drag-handle");
+    header.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return;
+      startDrag(event, grid, tab, item, "move", refresh, size);
+    });
+    handle.addEventListener("pointerdown", (event) => startDrag(event, grid, tab, item, "resize", refresh, size));
+    grid.append(card);
+  }
+  return grid;
+}
+
+function startDrag(event, grid, tab, item, mode, refresh, size) {
+  event.preventDefault();
+  const cell = grid.getBoundingClientRect().width / COLUMNS;
+  const info = widgetInfo(item.id);
+  const origin = { x: event.clientX, y: event.clientY };
+  const snapshot = tab.widgets.map((w) => ({ ...w }));
+  const start = { ...item };
+  grid.classList.add("lines");
+  grid.setPointerCapture(event.pointerId);
+  const move = (e) => {
+    const dx = Math.round((e.clientX - origin.x) / cell);
+    const dy = Math.round((e.clientY - origin.y) / cell);
+    // Start again from the snapshot each time, so pushed widgets spring back.
+    tab.widgets.forEach((w, i) => Object.assign(w, snapshot[i]));
+    if (mode === "move") {
+      item.x = Math.max(0, Math.min(COLUMNS - item.w, start.x + dx));
+      item.y = Math.max(0, start.y + dy);
+    } else {
+      item.w = Math.max(info.minW, Math.min(COLUMNS - item.x, start.w + dx));
+      item.h = Math.max(info.minH, start.h + dy);
+    }
+    resolve(tab.widgets, item);
+    size.textContent = `${item.w}×${item.h}`;
+    refresh();
+  };
+  const end = () => {
+    grid.classList.remove("lines");
+    grid.removeEventListener("pointermove", move);
+    grid.removeEventListener("pointerup", end);
+    grid.removeEventListener("pointercancel", end);
+  };
+  grid.addEventListener("pointermove", move);
+  grid.addEventListener("pointerup", end);
+  grid.addEventListener("pointercancel", end);
+}
+
+export { shareVisible };

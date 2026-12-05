@@ -197,3 +197,17 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.password.change` | `player`、`newPassword`、可选 `oldPassword` | `changed`；为 false 时 `reason`：`old_password` 或 `rule`（另有 `rule`，AuthMe 的提示键，如 `PASSWORD_UNSAFE`）。在异步线程执行 |
 | `web.files.list` | `player` | `uuid`、`world`、`files`：主世界的 playerdata / stats / advancements 文件 `{kind, name, path, size, modified}`（在线玩家先保存） |
 | `web.files.read` | `player`、`kind`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |
+
+## 1.4.0 新增
+
+- 物品 JSON（`web.inventory`）：`enchantmentsHidden`（游戏内隐藏的附魔）、`glint` 也来自附魔光效覆盖组件、`potion`（药水类型）、`effects`（`{id, amplifier, duration}`）、所有药水的 `color`（按效果混合，与游戏相同）、`headOwner` / `headSkin`（头颅皮肤，textures.minecraft.net 地址）、`contents`（潜影盒 / 收纳袋内容，只展开一层）、`slimefun`（物品 ID）、`backpack`（Slimefun 背包：`{size, id, contents}` 或 `{error}`）。
+- `hello.integrations` 增加 `Slimefun`。
+
+| `action` | `data` | 返回 |
+|---|---|---|
+| `web.plugins` | — | `server`、`minecraftVersion`、`plugins`：`{name, version, enabled, description, website, main, apiVersion, authors, depend, softDepend}`，可选 `dynmap`：`{enabled, configRead, webServer, port, bind}` |
+| `web.pack.list` | — | `packs`：`{id, path, source, size, modified, sha1}`（资源包插件生成的 zip 和 `website.resource-packs`） |
+| `web.pack.read` | `id`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |
+| `web.skin.library.list` | — | `skins`：`{name, url, variant}`（SkinsRestorer 自定义皮肤） |
+| `web.skin.library.add` | `name`（`[a-z0-9_-]{2,24}`）、`png`（base64）、`variant` | `name`、`url`、`variant`；名称已占用或材质与其它自定义皮肤相同时报错。`website.skin-library: false` 时拒绝 |
+| `web.skin.library.remove` | `name` | `name`、`removed` |

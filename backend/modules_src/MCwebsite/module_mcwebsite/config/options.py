@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,15 @@ class WebsiteOptions:
     share_enabled: bool = True
     share_max_bytes: int = 1024 * 1024 * 1024
     share_guest_download: bool = False
+    dynmap_embed: bool = True
+    css_library: bool = True
+    css_library_per_player: int = 5
+    server_skin_library: bool = True
+    server_packs: bool = True
+    plugins_check_latest: bool = True
+    plugins_cache_seconds: int = 12 * 3600
+    feedback_repository: str = "JiangQiYan713/serverchatbot-seallomver"
+    feedback_check_seconds: int = 30 * 60
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -96,6 +106,11 @@ class WebsiteOptions:
         password = _section(raw, "password")
         export = _section(raw, "export")
         share = _section(raw, "share")
+        plugins = _section(raw, "plugins")
+        feedback = _section(raw, "feedback")
+        repository = str(feedback.get("repository", "JiangQiYan713/serverchatbot-seallomver") or "").strip()
+        if repository and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+            raise ValueError("feedback.repository 必须是 GitHub 的 用户名/仓库名")
         data_servers = minecraft.get("data_servers") or []
         if not isinstance(data_servers, list):
             raise ValueError("minecraft.data_servers 必须是服务器 ID 列表")
@@ -166,4 +181,13 @@ class WebsiteOptions:
             share_enabled=_bool(share, "enabled", True, "share"),
             share_max_bytes=_int(share, "max_upload_mb", 1024, "share") * 1024 * 1024,
             share_guest_download=_bool(share, "allow_guest_download", False, "share"),
+            dynmap_embed=_bool(dynmap, "embed", True, "dynmap"),
+            css_library=_bool(custom, "public_library", True, "customization"),
+            css_library_per_player=_int(custom, "max_public_per_player", 5, "customization", low=0),
+            server_skin_library=_bool(skins, "server_library", True, "skins"),
+            server_packs=_bool(inventory, "server_packs", True, "inventory"),
+            plugins_check_latest=_bool(plugins, "check_latest", True, "plugins"),
+            plugins_cache_seconds=_int(plugins, "cache_hours", 12, "plugins") * 3600,
+            feedback_repository=repository,
+            feedback_check_seconds=_int(feedback, "check_minutes", 30, "feedback", low=0) * 60,
         )

@@ -68,6 +68,10 @@ class PluginServices:
             server = self.database.get_server(server_id)
             hello = self.server_hello.get(server_id, {})
             integrations = hello.get("integrations")
+            try:
+                address = str(self.servers[server_id].remote_address[0])
+            except (AttributeError, IndexError, TypeError):
+                address = ""
             result.append({
                 "serverId": server_id,
                 "displayName": server.display_name if server is not None else server_id,
@@ -75,6 +79,7 @@ class PluginServices:
                 "platform": str(hello.get("platform", "")),
                 "features": sorted(self._features(server_id)),
                 "integrations": dict(integrations) if isinstance(integrations, dict) else {},
+                "address": address,
             })
         return result
 

@@ -1,0 +1,130 @@
+"""The feedback widget: versions (for bug reports), a link to GitHub issues,
+and for OP / owner a notice when new issues were opened."""
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime
+from typing import Any
+
+from aiohttp import web
+
+from ..core.http import LOGGER
+from ..core.records import Session, rank
+
+TEMPLATE = "feedback.yml"
+NEW_ISSUE_GRACE = 7 * 86400  # never-seen accounts: issues of the last week count as new
+
+
+def _shell_version() -> str:
+    try:
+        from app import __version__
+    except ImportError:
+        return ""
+    return str(__version__)
+
+
+def _timestamp(text: str) -> float:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return 0.0
+
+
+class FeedbackRoutes:
+    """/api/widget/feedback and POST /api/feedback/seen."""
+
+    def _repository_links(self) -> dict[str, str]:
+        repo = self.options.feedback_repository
+        if not repo:
+            return {}
+        base = f"https://github.com/{repo}"
+        return {"repository": base, "newIssue": f"{base}/issues/new?template={TEMPLATE}", "issues": f"{base}/issues"}
+
+    def _feedback_seen(self, name: str) -> float:
+        seen = self.store.settings(name).get("feedbackSeen")
+        return float(seen) if isinstance(seen, (int, float)) else time.time() - NEW_ISSUE_GRACE
+
+    def refresh_issues(self) -> None:
+        """Starts a background refresh when the cached list is older than feedback.check_minutes."""
+        every = self.options.feedback_check_seconds
+        if not every or not self.options.feedback_repository or self._issue_task is not None:
+            return
+        if time.time() - self._issues.get("checked", 0) < every:
+            return
+        self._issue_task = asyncio.create_task(self._fetch_issues())
+        self._issue_task.add_done_callback(lambda _: setattr(self, "_issue_task", None))
+
+    async def _fetch_issues(self) -> None:
+        from app.updates.releases import fetch_github_json
+
+        url = (f"https://api.github.com/repos/{self.options.feedback_repository}/issues"
+               "?state=open&sort=created&direction=desc&per_page=30")
+        try:
+            data = await fetch_github_json(url, self.http)
+        except Exception as error:  # noqa: BLE001 - shown in the widget
+            self._issues = {**self._issues, "checked": time.time(), "error": str(error) or type(error).__name__}
+            LOGGER.info("读取 GitHub issue 失败：%s", self._issues["error"])
+            return
+        issues = []
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict) or "pull_request" in item:
+                continue
+            issues.append({
+                "number": item.get("number"), "title": str(item.get("title", ""))[:200],
+                "url": str(item.get("html_url", "")), "author": str((item.get("user") or {}).get("login", "")),
+                "created": _timestamp(str(item.get("created_at", ""))),
+                "labels": [str(label.get("name", "")) for label in item.get("labels") or [] if isinstance(label, dict)],
+                "comments": item.get("comments", 0),
+            })
+        self._issues = {"checked": time.time(), "items": issues, "error": ""}
+
+    def feedback_unread(self, session: Session) -> int:
+        if session.guest or rank(session.role) < rank("op"):
+            return 0
+        self.refresh_issues()
+        seen = self._feedback_seen(session.name)
+        return sum(1 for issue in self._issues.get("items", []) if issue["created"] > seen)
+
+    async def _widget_feedback(self, session: Session) -> dict[str, Any]:
+        servers = []
+        for server in self._servers():
+            entry = {"name": server["displayName"], "plugin": server.get("pluginVersion", ""),
+                     "platform": server.get("platform", "")}
+            try:
+                overview = await self._overview_data(server)
+            except Exception:  # noqa: BLE001 - versions are still useful without it
+                overview = None
+            if overview:
+                entry["minecraft"] = overview[1].get("minecraftVersion", "")
+            servers.append(entry)
+        result: dict[str, Any] = {
+            "versions": {"shell": _shell_version(), "website": self.version,
+                         "mcserver": self._mcserver_version()},
+            "servers": servers,
+            "links": self._repository_links(),
+        }
+        if rank(session.role) >= rank("op") and not session.guest:
+            self.refresh_issues()
+            seen = self._feedback_seen(session.name)
+            items = [{**issue, "new": issue["created"] > seen, "created": int(issue["created"] * 1000)}
+                     for issue in self._issues.get("items", [])]
+            result["issues"] = {
+                "items": items, "unread": sum(1 for i in items if i["new"]),
+                "checked": int(self._issues.get("checked", 0) * 1000), "error": self._issues.get("error", ""),
+                "enabled": bool(self.options.feedback_check_seconds and self.options.feedback_repository),
+            }
+        return result
+
+    def _mcserver_version(self) -> str:
+        api = self.minecraft()
+        module = getattr(api, "_module", None)
+        context = getattr(module, "context", None)
+        return str(getattr(context, "version", "") or "")
+
+    async def feedback_seen(self, request: web.Request) -> web.StreamResponse:
+        session = self._require(request, player=True)
+        settings = self.store.settings(session.name)
+        settings["feedbackSeen"] = time.time()
+        self.store.save_settings(session.name, settings)
+        return web.json_response({"ok": True})

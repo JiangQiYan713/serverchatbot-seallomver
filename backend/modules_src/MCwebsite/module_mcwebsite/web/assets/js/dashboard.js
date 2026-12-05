@@ -1,7 +1,12 @@
-// 首页：按设置里的顺序排列组件，每个组件从 /api/widget/<id> 取数据后交给 widgets/ 里对应的渲染函数。
+// 页面主体：顶栏的标签页（大类）与当前标签页的组件网格。
+// 只加载“已放进标签页 + 该标签页正在显示”的组件；每个组件加载时显示进度条。
 "use strict";
-import { TIER_NAMES, api, el, me } from "./core.js";
+import { TIER_NAMES, apiWithProgress, el, me, progressBar } from "./core.js";
+import { COLUMNS, rows } from "./layout.js";
 import { RENDERERS } from "./widgets/index.js";
+
+export const SHARE_TAB = "share";
+export const view = { tab: "", editing: false };
 
 export function renderAccount() {
   document.getElementById("account").hidden = false;
@@ -11,30 +16,108 @@ export function renderAccount() {
   badge.className = "badge " + me.role;
 }
 
-export function renderDashboard() {
-  const grid = el("div", { class: "grid" });
+export function shareVisible(layout) {
+  return Boolean(me.share) && !layout.share.hidden;
+}
+
+// The tab shown when the address names none (or a hidden / deleted one).
+export function currentTab(layout) {
+  const visible = layout.tabs.filter((t) => !t.hidden || view.editing);
+  if (view.tab === SHARE_TAB && shareVisible(layout) && !view.editing) return SHARE_TAB;
+  const found = visible.find((t) => t.id === view.tab);
+  if (found) return found.id;
+  if (visible.length) return visible[0].id;
+  return shareVisible(layout) && !view.editing ? SHARE_TAB : "";
+}
+
+export function renderTabsBar(layout, onPick) {
+  const bar = document.getElementById("tabs");
+  bar.hidden = false;
+  const active = currentTab(layout);
+  const buttons = layout.tabs.filter((t) => !t.hidden || view.editing).map((tab) => {
+    const unread = me.feedbackUnread && tab.widgets.some((w) => w.id === "feedback");
+    return el("button", {
+      type: "button", class: "tab-button" + (tab.id === active ? " active" : "") + (tab.hidden ? " hidden-tab" : ""),
+      title: tab.hidden ? "已隐藏（只在编辑时显示）" : tab.name, onclick: () => onPick(tab.id),
+    }, tab.name, unread ? el("span", { class: "dot", title: `${me.feedbackUnread} 个新反馈` }) : null);
+  });
+  if (shareVisible(layout) && !view.editing) {
+    buttons.push(el("button", {
+      type: "button", class: "tab-button share-tab" + (active === SHARE_TAB ? " active" : ""),
+      text: "文件分享", onclick: () => onPick(SHARE_TAB),
+    }));
+  }
+  bar.replaceChildren(...buttons);
+}
+
+// ------------------------------------------------------------------ board
+
+// Keeps --cell equal to one column's width, so cells stay square.
+const sizer = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const width = entry.contentRect.width;
+    if (width > 0) entry.target.style.setProperty("--cell", `${width / COLUMNS}px`);
+  }
+});
+
+export function placeCard(card, item, layout) {
+  card.style.gridColumn = `${item.x + 1} / span ${item.w}`;
+  card.style.gridRow = `${item.y + 1} / span ${item.h}`;
+  card.style.setProperty("--h", item.h);
+  card.style.order = String(item.y * COLUMNS + item.x);
+  const gap = item.gap === null || item.gap === undefined ? layout.gap : item.gap;
+  card.classList.toggle("no-gap", !gap);
+}
+
+export function board(items, extraRows = 0) {
+  const grid = el("div", { class: "board" });
+  grid.style.setProperty("--rows", String(Math.max(1, rows(items) + extraRows)));
+  sizer.observe(grid);
+  return grid;
+}
+
+export function cardFrame(widget, item, layout) {
+  const body = el("div", { class: "card-body" });
+  const header = el("header", { class: "card-head" }, el("h2", { text: widget.title }),
+    widget.tier !== "guest" && widget.tier !== "player" ? el("span", { class: "tier", text: TIER_NAMES[widget.tier] + " 组件" }) : null);
+  const card = el("article", { class: "card widget-" + widget.id, "data-widget": widget.id }, header, body);
+  placeCard(card, item, layout);
+  return { card, header, body };
+}
+
+export function renderBoard(layout, tabId) {
+  const tab = layout.tabs.find((t) => t.id === tabId);
+  const app = document.getElementById("app");
+  if (!tab) {
+    app.replaceChildren(el("p", { class: "muted center", text: "还没有可以显示的标签页。点右上角“网页风格设计”添加。" }));
+    return;
+  }
   const known = new Map(me.widgets.map((w) => [w.id, w]));
-  for (const item of me.settings.widgets) {
-    const widget = known.get(item.id);
-    if (!widget || !item.enabled) continue;
-    const body = el("div", {}, el("p", { class: "muted", text: "加载中…" }));
-    grid.append(el("article", { class: "card widget-" + widget.id },
-      el("header", {}, el("h2", { text: widget.title }),
-        widget.tier !== "guest" && widget.tier !== "player" ? el("span", { class: "tier", text: TIER_NAMES[widget.tier] + " 组件" }) : null),
-      body));
-    loadWidget(widget.id, body);
+  const items = tab.widgets.filter((item) => known.has(item.id));
+  if (!items.length) {
+    app.replaceChildren(el("p", { class: "muted center",
+      text: `“${tab.name}”里还没有组件。点右上角“网页风格设计”，把组件放进这个标签页。` }));
+    return;
   }
-  if (!grid.children.length) {
-    grid.append(el("p", { class: "muted", text: "没有启用任何组件，可以在“设置”里打开。" }));
+  const grid = board(items);
+  for (const item of items) {
+    const { card, body } = cardFrame(known.get(item.id), item, layout);
+    grid.append(card);
+    loadWidget(item.id, body);
   }
-  document.getElementById("app").replaceChildren(grid);
+  app.replaceChildren(grid);
 }
 
 export async function loadWidget(id, body) {
+  const progress = progressBar("请求数据…");
+  body.replaceChildren(progress.node);
   try {
-    const data = await api("GET", "/api/widget/" + encodeURIComponent(id));
-    body.replaceChildren(RENDERERS[id](data));
+    const data = await apiWithProgress("/api/widget/" + encodeURIComponent(id),
+      (fraction) => progress.set(fraction === null ? null : 0.2 + fraction * 0.7, "接收数据…"));
+    progress.set(0.95, "显示…");
+    body.replaceChildren(RENDERERS[id](data, { reload: () => loadWidget(id, body) }));
   } catch (error) {
-    body.replaceChildren(el("p", { class: "error", text: error.message }));
+    body.replaceChildren(el("p", { class: "error", text: error.message }),
+      el("button", { type: "button", class: "ghost", text: "重试", onclick: () => loadWidget(id, body) }));
   }
 }

@@ -126,7 +126,9 @@ public record BridgeConfig(
                         config.getString("binding.unbound-chat-hint", DEFAULT_UNBOUND_HINT)
                 ),
                 registrationSettings(config),
-                new WebsiteSettings(config.getBoolean("website.enabled", true))
+                new WebsiteSettings(config.getBoolean("website.enabled", true),
+                        List.copyOf(config.getStringList("website.resource-packs")),
+                        config.getBoolean("website.skin-library", true))
         );
     }
 
@@ -169,8 +171,13 @@ public record BridgeConfig(
     public record BindingSettings(String unboundText, String loadingText, String unboundChatHint) {
     }
 
-    /** Requests from the backend's module_MCwebsite (AuthMe login, player info). */
-    public record WebsiteSettings(boolean enabled) {
+    /**
+     * Requests from the backend's module_MCwebsite (AuthMe login, player info).
+     * {@code resourcePacks}: extra resource pack zips (paths below the server
+     * folder) the website may read to draw items; {@code skinLibrary}: whether
+     * the website may add / delete SkinsRestorer custom skins.
+     */
+    public record WebsiteSettings(boolean enabled, List<String> resourcePacks, boolean skinLibrary) {
     }
 
     /** /matrixreg: who may ask for a Matrix invite, and how often. */

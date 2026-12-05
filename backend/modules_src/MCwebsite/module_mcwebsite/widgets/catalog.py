@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.records import rank
+from .layout import normalise_layout
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,25 +16,43 @@ class Widget:
     tier: str               # guest / player / op / owner: lowest role that may see it
     requires: str = ""      # plugin that must be installed (integrations), if any
     description: str = ""
+    # Size on the page grid (cells; 10 per row): minimum and default.
+    min_w: int = 3
+    min_h: int = 2
+    w: int = 4
+    h: int = 3
 
 
 WIDGETS: tuple[Widget, ...] = (
-    Widget("server", "服务器概况", "guest", description="在线人数、版本"),
-    Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量"),
+    Widget("server", "服务器概况", "guest", description="在线人数、版本", min_w=3, min_h=2, w=4, h=3),
+    Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量",
+           min_w=3, min_h=3, w=4, h=5),
     Widget("skin", "皮肤", "player", requires="SkinsRestorer",
-           description="3D 皮肤预览、皮肤库（上传 / 多个副本 / 启用）"),
-    Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱（可切换服务器）"),
-    Widget("export", "数据导出", "player", description="打包下载自己的游戏数据（加密 zip）"),
-    Widget("security", "账号安全", "player", requires="AuthMe", description="修改 AuthMe 密码、我的敏感操作记录"),
-    Widget("map", "地图", "player", requires="dynmap", description="dynmap 网页地图"),
-    Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS"),
-    Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）"),
-    Widget("admin", "管理员", "op", requires="AuthMe", description="修改玩家密码、全部敏感操作记录"),
-    Widget("plugins", "插件检测", "op", description="各服务器已安装的联动插件"),
-    Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书"),
+           description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", min_w=3, min_h=4, w=4, h=5),
+    Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱、潜影盒与 Slimefun 背包内容",
+           min_w=4, min_h=4, w=5, h=5),
+    Widget("export", "数据导出", "player", description="打包下载自己的游戏数据（加密 zip）",
+           min_w=3, min_h=3, w=4, h=4),
+    Widget("security", "账号安全", "player", requires="AuthMe", description="修改 AuthMe 密码、我的敏感操作记录",
+           min_w=3, min_h=3, w=4, h=4),
+    Widget("css", "自定义 CSS", "player", description="我的 CSS、公共 CSS 库（浅色 / 深色 / 其它）",
+           min_w=3, min_h=3, w=5, h=5),
+    Widget("feedback", "用户反馈", "player", description="后台与插件版本、前往 GitHub 反馈问题",
+           min_w=3, min_h=2, w=4, h=3),
+    Widget("map", "地图", "player", requires="dynmap", description="嵌入 dynmap 网页地图（可拖动缩放）",
+           min_w=3, min_h=3, w=6, h=5),
+    Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
+    Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
+           min_w=4, min_h=4, w=5, h=6),
+    Widget("admin", "管理员", "op", requires="AuthMe", description="修改玩家密码、全部敏感操作记录",
+           min_w=3, min_h=3, w=5, h=5),
+    Widget("plugins", "插件检测", "op", description="全部插件的版本、启用状态、最新版本、与网页的关系",
+           min_w=4, min_h=3, w=6, h=6),
+    Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
 THEMES = ("auto", "light", "dark")
+POSES = ("stand", "idle", "walk", "run", "sneak", "sit", "lie", "wave", "fly")
 VIEWER_DEFAULTS: dict[str, Any] = {
     "background": "#2b3038",   # colour picked in the viewer's settings
     "brightness": 100,         # % applied to that colour, 0–200
@@ -43,8 +62,13 @@ VIEWER_DEFAULTS: dict[str, Any] = {
     "outerLayer": True,        # hat / jacket / sleeves / pants layer
     "model": "auto",           # auto (the copy's own) / classic / slim
     "rotate": True,
+    "rotateDirection": 1,      # 1 = anticlockwise seen from above, -1 = clockwise
+    "rotateSpeed": 60,         # %, 10–300
+    "pose": "idle",            # POSES
+    "animationSpeed": 100,     # %, 10–300
 }
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+CSS_CHOICE = re.compile(r"none|private|public:\d{1,9}")
 
 
 def normalise_viewer(raw: Any) -> dict[str, Any]:
@@ -53,7 +77,8 @@ def normalise_viewer(raw: Any) -> dict[str, Any]:
     if isinstance(raw.get("background"), str) and _COLOUR.fullmatch(raw["background"]):
         result["background"] = raw["background"].lower()
     for key, low, high in (("brightness", 0, 200), ("lightAzimuth", 0, 359),
-                           ("lightElevation", -90, 90), ("lightIntensity", 0, 300)):
+                           ("lightElevation", -90, 90), ("lightIntensity", 0, 300),
+                           ("rotateSpeed", 10, 300), ("animationSpeed", 10, 300)):
         value = raw.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             result[key] = int(min(high, max(low, value)))
@@ -62,6 +87,10 @@ def normalise_viewer(raw: Any) -> dict[str, Any]:
             result[key] = raw[key]
     if raw.get("model") in {"auto", "classic", "slim"}:
         result["model"] = raw["model"]
+    if raw.get("rotateDirection") in (1, -1):
+        result["rotateDirection"] = raw["rotateDirection"]
+    if raw.get("pose") in POSES:
+        result["pose"] = raw["pose"]
     return result
 
 
@@ -69,57 +98,70 @@ def allowed(widget: Widget, role: str) -> bool:
     return rank(role) >= rank(widget.tier)
 
 
-def available(role: str, integrations: dict[str, Any], dynmap_url: str) -> list[Widget]:
+def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: bool = True) -> list[Widget]:
     result = []
     for widget in WIDGETS:
         if not allowed(widget, role):
             continue
         if widget.requires and not integrations.get(widget.requires):
             continue
-        if widget.id == "map" and not dynmap_url:
+        if widget.id == "map" and not dynmap:
+            continue
+        if widget.id == "css" and not css:
             continue
         result.append(widget)
     return result
 
 
+def sizes(widgets: list[Widget]) -> dict[str, tuple[int, int, int, int]]:
+    return {w.id: (w.min_w, w.min_h, w.w, w.h) for w in widgets}
+
+
+def _css_choice(raw: Any) -> str:
+    return raw if isinstance(raw, str) and CSS_CHOICE.fullmatch(raw) else "private"
+
+
 def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
-    """Keeps only known widgets the role may see, in the saved order, and
-    appends newly available ones (enabled) at the end."""
+    """The settings the browser gets: theme, 3D viewer, page layout (only
+    widgets this role may see), which CSS is in use."""
     raw = raw if isinstance(raw, dict) else {}
-    visible_ids = [w.id for w in visible]
-    order: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in raw.get("widgets") or []:
-        if not isinstance(item, dict):
-            continue
-        widget_id = str(item.get("id", ""))
-        if widget_id in visible_ids and widget_id not in seen:
-            seen.add(widget_id)
-            order.append({"id": widget_id, "enabled": item.get("enabled") is not False})
-    for widget_id in visible_ids:
-        if widget_id not in seen:
-            order.append({"id": widget_id, "enabled": True})
+    hidden = [w for w in BY_ID if w not in {v.id for v in visible}]
+    layout = normalise_layout(raw.get("layout"), sizes(visible), keep_hidden=hidden)
+    for tab in layout["tabs"]:
+        tab["widgets"] = [item for item in tab["widgets"] if item["id"] not in hidden]
     theme = raw.get("theme") if raw.get("theme") in THEMES else "auto"
-    return {"widgets": order, "theme": theme, "viewer": normalise_viewer(raw.get("viewer"))}
+    return {"theme": theme, "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
+            "css": _css_choice(raw.get("css"))}
 
 
-def merge_saved(previous: Any, update: Any) -> dict[str, Any]:
-    """Saving from a lower role must not drop the settings of widgets that
-    only a higher role sees (e.g. an owner who lost OP for a while)."""
+def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, Any]:
+    """What gets stored. Saving from a lower role must not drop where the
+    widgets only a higher role sees were placed (e.g. an owner who lost OP
+    for a while): those placements are copied from the previous layout."""
     previous = previous if isinstance(previous, dict) else {}
     update = update if isinstance(update, dict) else {}
-    updated_ids = {str(item.get("id")) for item in update.get("widgets") or [] if isinstance(item, dict)}
-    kept = [
-        item for item in previous.get("widgets") or []
-        if isinstance(item, dict) and str(item.get("id")) in BY_ID and str(item.get("id")) not in updated_ids
-    ]
-    widgets = [
-        {"id": str(item.get("id")), "enabled": item.get("enabled") is not False}
-        for item in update.get("widgets") or []
-        if isinstance(item, dict) and str(item.get("id")) in BY_ID
-    ][: len(WIDGETS)]
+    visible_ids = {w.id for w in visible}
+    hidden = [w for w in BY_ID if w not in visible_ids]
+    raw_layout = update.get("layout") if isinstance(update.get("layout"), dict) else None
+    if raw_layout is None:
+        layout = previous.get("layout")
+    else:
+        raw_layout = {**raw_layout, "tabs": [dict(t) for t in raw_layout.get("tabs") or [] if isinstance(t, dict)]}
+        old = previous.get("layout") if isinstance(previous.get("layout"), dict) else {}
+        for old_tab in old.get("tabs") or []:
+            parked = [i for i in old_tab.get("widgets") or [] if isinstance(i, dict) and i.get("id") in hidden]
+            if not parked:
+                continue
+            target = next((t for t in raw_layout["tabs"] if t.get("id") == old_tab.get("id")), None)
+            if target is None and raw_layout["tabs"]:
+                target = raw_layout["tabs"][0]
+            if target is not None:
+                target["widgets"] = [*(target.get("widgets") or []), *parked]
+        layout = raw_layout
     return {
-        "widgets": widgets + kept,
         "theme": update.get("theme") if update.get("theme") in THEMES else previous.get("theme", "auto"),
         "viewer": normalise_viewer(update.get("viewer", previous.get("viewer"))),
+        "layout": normalise_layout(layout, sizes(visible), keep_hidden=hidden),
+        "css": _css_choice(update.get("css", previous.get("css"))),
+        **({"feedbackSeen": previous["feedbackSeen"]} if "feedbackSeen" in previous else {}),
     }

@@ -1,0 +1,47 @@
+name: 用户反馈 / Feedback
+description: 问题、建议或使用疑问（网页“用户反馈”组件的“前往反馈”会打开这里）
+title: "[反馈] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交后会由维护者评估。请尽量写清楚复现步骤，**不要**贴出密码、token、Matrix access token 等敏感信息。
+  - type: dropdown
+    id: type
+    attributes:
+      label: 反馈类型
+      options:
+        - 问题（Bug）
+        - 功能建议
+        - 使用疑问
+        - 其它
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: 版本
+      description: 网页“用户反馈”组件里点“复制版本信息”后直接粘贴；或者填写后台外壳、各模块、MC 插件与服务端的版本。
+      placeholder: |
+        后台外壳 1.4.0-beta.1
+        网页模块 1.4.0-beta.1
+        MCserver 模块 1.4.0-beta.1
+        生存服: 插件 1.4.0-beta.1 / Paper / MC 1.21.1
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 发生了什么？怎样复现？相关的后台日志或服务器日志（去掉敏感信息）。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望效果
+      description: 你希望它怎样工作？
+    validations:
+      required: true

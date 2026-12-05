@@ -9,7 +9,53 @@ from ..core.records import SKIN_FIELDS, VARIANTS
 
 
 class SkinStore:
-    """Skin library copies."""
+    """Skin library copies, and who uploaded which skin to a server's SkinsRestorer."""
+
+    TABLES = """
+    CREATE TABLE IF NOT EXISTS server_skins (
+        server TEXT NOT NULL,
+        name TEXT NOT NULL,
+        uploader TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        texture_url TEXT NOT NULL DEFAULT '',
+        created REAL NOT NULL,
+        delete_requested REAL NOT NULL DEFAULT 0,
+        delete_reason TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (server, name)
+    );
+    """
+
+    def server_skin_rows(self, server: str) -> dict[str, dict[str, Any]]:
+        rows = self._connection.execute("SELECT * FROM server_skins WHERE server = ?", (server,)).fetchall()
+        return {row["name"]: dict(row) for row in rows}
+
+    def add_server_skin(self, server: str, name: str, uploader: str, sha256: str, texture_url: str) -> None:
+        with self._connection:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO server_skins (server, name, uploader, sha256, texture_url, created) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (server, name, uploader.casefold(), sha256, texture_url, time.time()))
+
+    def request_server_skin_delete(self, server: str, name: str, reason: str) -> None:
+        with self._connection:
+            self._connection.execute(
+                "UPDATE server_skins SET delete_requested = ?, delete_reason = ? WHERE server = ? AND name = ?",
+                (time.time(), reason, server, name))
+
+    def clear_server_skin_request(self, server: str, name: str) -> None:
+        with self._connection:
+            self._connection.execute(
+                "UPDATE server_skins SET delete_requested = 0, delete_reason = '' WHERE server = ? AND name = ?",
+                (server, name))
+
+    def forget_server_skins(self, server: str, keep: set[str]) -> None:
+        """Drops records of skins no longer on the server."""
+        with self._connection:
+            for name in set(self.server_skin_rows(server)) - keep:
+                self._connection.execute("DELETE FROM server_skins WHERE server = ? AND name = ?", (server, name))
+
+    def pending_skin_requests(self) -> int:
+        row = self._connection.execute("SELECT COUNT(*) FROM server_skins WHERE delete_requested > 0").fetchone()
+        return int(row[0])
 
     def skin_library_initialized(self, name: str) -> bool:
         row = self._connection.execute(

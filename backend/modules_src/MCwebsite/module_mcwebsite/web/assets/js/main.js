@@ -1,9 +1,11 @@
-// 入口：读取 /api/me，显示登录页或首页，连接顶栏按钮。
+// 入口：读取 /api/me，显示登录页，或顶栏标签页 + 当前标签页的组件；“网页风格设计”按钮进入 / 退出编辑。
+// 地址栏 #tab=<id> 记住当前标签页，#share 是文件分享。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, me, setMe } from "./core.js";
-import { renderAccount, renderDashboard } from "./dashboard.js";
+import { SHARE_TAB, currentTab, renderAccount, renderBoard, renderTabsBar, view } from "./dashboard.js";
+import { finishDesign, isEditing, startDesign } from "./design.js";
+import { normaliseLocal } from "./layout.js";
 import { renderLogin, showMessage } from "./login.js";
-import { normaliseLocal, openSettings, setupCssControls } from "./settings.js";
 import { openShare } from "./share.js";
 
 export async function boot() {
@@ -21,31 +23,38 @@ export async function boot() {
     return;
   }
   if (me.guest) {
-    me.settings = normaliseLocal(JSON.parse(localStorage.getItem(LOCAL_KEY) || "null"));
+    me.settings = normaliseLocal(JSON.parse(localStorage.getItem(LOCAL_KEY) || "null"), me.settings);
   }
   applyTheme(me.settings.theme);
   renderAccount();
   route();
 }
 
+function tabFromHash() {
+  if (location.hash === "#share") return SHARE_TAB;
+  const match = /^#tab=([A-Za-z0-9_-]{1,16})$/.exec(location.hash);
+  return match ? match[1] : "";
+}
+
+function pick(tabId) {
+  const hash = tabId === SHARE_TAB ? "#share" : tabId ? `#tab=${tabId}` : "";
+  if (location.hash !== hash && (hash || location.hash)) location.hash = hash; else route();
+}
+
+function route() {
+  if (!me || !me.loggedIn || isEditing()) return;
+  const layout = me.settings.layout;
+  view.tab = tabFromHash();
+  view.tab = currentTab(layout);
+  renderTabsBar(layout, pick);
+  if (view.tab === SHARE_TAB) openShare(); else renderBoard(layout, view.tab);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("open-settings").addEventListener("click", openSettings);
-  document.getElementById("open-share").addEventListener("click", () => { location.hash = "#share"; });
-  document.getElementById("open-home").addEventListener("click", () => { location.hash = ""; });
   window.addEventListener("hashchange", route);
-  document.getElementById("logout").addEventListener("click", async () => {
-    await api("POST", "/api/logout").catch(() => {});
-    location.reload();
+  document.getElementById("design").addEventListener("click", () => {
+    if (isEditing()) finishDesign(true);
+    else startDesign(() => pick(view.tab));
   });
-  setupCssControls();
   boot();
 });
-
-// #share 显示文件分享页，其余显示首页。
-function route() {
-  if (!me || !me.loggedIn) return;
-  const sharing = location.hash === "#share" && me.share;
-  document.getElementById("open-share").hidden = !me.share || sharing;
-  document.getElementById("open-home").hidden = !sharing;
-  if (sharing) openShare(); else renderDashboard();
-}

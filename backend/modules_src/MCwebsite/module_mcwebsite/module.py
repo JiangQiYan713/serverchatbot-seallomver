@@ -72,6 +72,7 @@ class WebsiteModule(BridgeModule):
     async def stop(self) -> None:
         if self.app is not None:
             await self.app.exports.stop()
+            await self.app.close()
         if self.runner is not None:
             await self.runner.cleanup()
             self.runner = None
@@ -85,6 +86,8 @@ class WebsiteModule(BridgeModule):
             await asyncio.sleep(600)
             if self.store is not None:
                 self.store.purge()
+            if self.app is not None and self.store is not None:
+                self.app.purge_map_keys()
             if self.app is not None:
                 removed = self.app.exports.purge()
                 if removed:

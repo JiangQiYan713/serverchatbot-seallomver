@@ -1,17 +1,26 @@
-// 组件 id → 渲染函数。新增组件：在 widgets/ 下写渲染函数，再在这里登记。
+// 组件 id → 渲染函数 render(data, { reload })。新增组件：在 widgets/ 下写渲染函数，再在这里登记，
+// 并在后台 widgets/catalog.py 的 WIDGETS 里加上它（名称、权限、最小 / 默认格数）。
 "use strict";
-import { account, map, online, plugins, server, site } from "./basic.js";
+import { account, online, server, site } from "./basic.js";
+import { renderCss } from "./css.js";
 import { renderExport } from "./export.js";
+import { renderFeedback } from "./feedback.js";
 import { renderInventories, renderOwnInventory } from "./inventory.js";
+import { renderMap } from "./map.js";
+import { renderPlugins } from "./plugins.js";
 import { renderAdmin, renderSecurity } from "./security.js";
 import { renderSkinWidget } from "./skin.js";
 
 export const RENDERERS = {
-  server, account, map, online, plugins, site,
+  server, account, online, site,
+  map: renderMap,
+  plugins: renderPlugins,
   skin: renderSkinWidget,
   inventory: renderOwnInventory,
   inventories: renderInventories,
   export: renderExport,
   security: renderSecurity,
   admin: renderAdmin,
+  css: renderCss,
+  feedback: renderFeedback,
 };

@@ -7,13 +7,16 @@ import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 import dev.serverchatbot.matrixbridge.web.auth.AuthMeAccess;
 import dev.serverchatbot.matrixbridge.web.files.PlayerFiles;
 import dev.serverchatbot.matrixbridge.web.inventory.InventoryReader;
+import dev.serverchatbot.matrixbridge.web.pack.ResourcePacks;
 import dev.serverchatbot.matrixbridge.web.player.PlayerInfo;
+import dev.serverchatbot.matrixbridge.web.plugins.PluginReport;
 import dev.serverchatbot.matrixbridge.web.skin.SkinRequests;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Answers module_request messages from the backend's module_MCwebsite.
@@ -23,24 +26,29 @@ import java.util.UUID;
  *   <li>{@code player/}: web.player, web.overview;</li>
  *   <li>{@code inventory/}: web.inventory (OpenInv for offline players);</li>
  *   <li>{@code skin/}: web.skin.current, web.skin.apply (SkinsRestorer);</li>
- *   <li>{@code files/}: web.files.list, web.files.read (the player's own data files, for exports).</li>
+ *   <li>{@code files/}: web.files.list, web.files.read (the player's own data files, for exports);</li>
+ *   <li>{@code plugins/}: web.plugins (every plugin, version, enabled);</li>
+ *   <li>{@code pack/}: web.pack.list, web.pack.read (resource packs for item icons);</li>
+ *   <li>{@code skin/}: also web.skin.library.list / add / remove (SkinsRestorer custom skins).</li>
  * </ul>
  */
 public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
-            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv");
+            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
     private final InventoryReader inventories;
     private final SkinRequests skins;
+    private final ResourcePacks packs;
 
     public WebRequestHandler(MatrixBridgePlugin plugin) {
         this.plugin = plugin;
         this.players = new PlayerInfo(plugin);
         this.inventories = new InventoryReader(plugin);
         this.skins = new SkinRequests(plugin, this);
+        this.packs = new ResourcePacks(plugin);
     }
 
     public static JsonObject integrations() {
@@ -74,7 +82,13 @@ public final class WebRequestHandler {
             case "web.password.change" -> async(requestId, () -> AuthMeAccess.changePassword(data));
             case "web.player" -> sync(requestId, () -> players.player(data));
             case "web.overview" -> sync(requestId, players::overview);
-            case "web.inventory" -> sync(requestId, () -> inventories.read(data));
+            case "web.inventory" -> syncLater(requestId, () -> inventories.readWithBackpacks(data));
+            case "web.plugins" -> sync(requestId, PluginReport::report);
+            case "web.pack.list" -> async(requestId, () -> packs.list());
+            case "web.pack.read" -> async(requestId, () -> packs.read(data));
+            case "web.skin.library.list" -> skins.library(requestId);
+            case "web.skin.library.add" -> skins.addToLibrary(requestId, data);
+            case "web.skin.library.remove" -> skins.removeFromLibrary(requestId, data);
             case "web.skin.current" -> skins.current(requestId, data);
             case "web.skin.apply" -> skins.apply(requestId, data);
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
@@ -89,6 +103,33 @@ public final class WebRequestHandler {
 
     private interface FileAction {
         JsonObject run(UUID player) throws Exception;
+    }
+
+    public interface LaterAction {
+        CompletableFuture<JsonObject> run() throws Exception;
+    }
+
+    /** Starts on the server thread; answers when the future completes. */
+    private void syncLater(String requestId, LaterAction action) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            CompletableFuture<JsonObject> future;
+            try {
+                future = action.run();
+            } catch (Exception | LinkageError error) {
+                respond(requestId, () -> {
+                    throw error instanceof Exception exception ? exception : new IllegalStateException(error);
+                });
+                return;
+            }
+            future.whenComplete((value, failure) -> respond(requestId, () -> {
+                Throwable error = failure instanceof java.util.concurrent.CompletionException wrapped
+                        && wrapped.getCause() != null ? wrapped.getCause() : failure;
+                if (error != null) {
+                    throw error instanceof Exception exception ? exception : new IllegalStateException(error);
+                }
+                return value;
+            }));
+        });
     }
 
     private void sync(String requestId, Action action) {

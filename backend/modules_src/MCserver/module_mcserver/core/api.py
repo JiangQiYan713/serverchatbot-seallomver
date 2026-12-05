@@ -44,8 +44,9 @@ class MinecraftAPI:
     def servers(self) -> list[dict[str, Any]]:
         """Connected servers with what their plugin announced in hello:
         ``serverId``, ``displayName``, ``pluginVersion``, ``platform``,
-        ``features`` (list) and ``integrations`` (plugin name → version or
-        None when not installed)."""
+        ``features`` (list), ``integrations`` (plugin name → version or
+        None when not installed) and ``address`` (the IP the plugin connects
+        from; 1.4.0+)."""
         return self._module.connected_server_info()
 
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:

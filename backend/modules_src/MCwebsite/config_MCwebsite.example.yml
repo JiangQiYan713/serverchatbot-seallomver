@@ -13,7 +13,7 @@
 #         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 4
+config_version: 5
 
 site:
   # 网页标题
@@ -71,13 +71,23 @@ player_info:
       领地数: "%residence_user_amount%"
 
 dynmap:
-  # dynmap 网页地址。服务器装有 dynmap 且这里填写了地址时，显示“地图”组件。
+  # “地图”组件把 dynmap 网页嵌在组件里（可拖动、缩放、切换世界），由本网页转发，
+  # 所以浏览器不需要能直接访问 dynmap，HTTPS 页面里也能显示 http 的 dynmap。
+  # dynmap 网页地址（后台能访问到的地址，例如 http://127.0.0.1:8123）。
+  # 留空：使用插件报告的 dynmap 端口，主机取 MC 服务器连到后台时的 IP。
   url: ""
+  # false：不嵌入，只显示一个“打开 dynmap”的链接（需要 url，且玩家浏览器能直接访问）
+  embed: true
 
 customization:
   # 允许已登录玩家上传自定义 CSS 美化自己看到的网页（只对他自己生效）
   allow_custom_css: true
   max_css_kb: 64
+  # “自定义 CSS”组件里的公共 CSS 库：玩家可以把自己的 CSS 以不重复的名称、
+  # 浅色 / 深色 / 其它分类发布到库里，其他人可以直接选用。
+  public_library: true
+  # 每个玩家最多发布几份（OP / owner 不限）
+  max_public_per_player: 5
 
 skins:
   # 皮肤组件需要服务器安装 SkinsRestorer（15.9 或更新）。
@@ -93,6 +103,10 @@ skins:
   # 也可以用 ParseOther 扩展：%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%
   # （花括号里不要再写 %，PlaceholderAPI 2.11 会把 {%player_name%} 拆开导致 ParseOther 报错）。留空不显示。
   name_placeholder: "%skinsrestorer_skin_name%"
+  # “服务器皮肤库”：列出各服务器 SkinsRestorer 里保存的自定义皮肤（/skin <名称> 可用），
+  # 玩家可以存到自己的副本库，也可以把自己的副本以新名称上传（检查名称与内容不重复）。
+  # 玩家只能申请删除自己上传的皮肤，由 OP / owner 批准；OP / owner 可以直接删除任何皮肤。
+  server_library: true
 
 inventory:
   # “我的背包”（玩家）和“玩家背包”（OP / owner）组件。在线玩家直接读取；
@@ -105,6 +119,9 @@ inventory:
   resource_pack_url: ""
   # 资源包大小上限（MB）
   resource_pack_max_mb: 100
+  # 是否通过插件读取 MC 服务器上由插件生成 / 推送的资源包（ItemsAdder、Oraxen、Nexo、CraftEngine，
+  # 以及插件配置 website.resource-packs 里列出的 zip）。它们叠加在 server.properties 的资源包之上。
+  server_packs: true
 
 password:
   # 允许玩家在“账号安全”里用旧密码修改自己的 AuthMe 密码；OP / owner 在“管理员”组件里修改别人的密码
@@ -135,6 +152,20 @@ share:
   max_upload_mb: 1024
   # 是否允许游客浏览和下载
   allow_guest_download: false
+
+plugins:
+  # “插件检测”组件（只有 OP / owner 可见）列出每台服务器的全部插件，并尝试查询最新版本：
+  # 按 plugin.yml 的 website 识别 SpigotMC / Modrinth / Hangar / GitHub，识别不了再按名称搜索
+  # Modrinth 和 Hangar（走 config_console.yml 的线路检测）。false：不联网查询。
+  check_latest: true
+  # 查询结果缓存多少小时
+  cache_hours: 12
+
+feedback:
+  # “用户反馈”组件：显示后台和各服务器插件的版本，“前往反馈”按钮打开 GitHub 的 issue 提交页。
+  repository: "JiangQiYan713/serverchatbot-seallomver"
+  # OP / owner 打开网页时，多久查一次新的 issue（分钟；0 = 不查）
+  check_minutes: 30
 
 https:
   # 证书来源：

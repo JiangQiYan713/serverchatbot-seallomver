@@ -1,0 +1,114 @@
+"""The plugin check widget (OP / owner): every plugin on every server."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from aiohttp import web
+
+from ..core.http import ApiError
+from ..core.records import Session, rank
+from .catalog import CATEGORY_NAMES, classify, dynmap_addons
+from .latest import compare
+
+
+class PluginRoutes:
+    """/api/widget/plugins data and POST /api/plugins/check."""
+
+    async def server_plugins(self, server: dict[str, Any]) -> dict[str, Any]:
+        """web.plugins of one server (plugin 1.4.0+), cached briefly."""
+        cached = self._plugin_reports.get(server["serverId"])
+        if cached and asyncio.get_running_loop().time() - cached[0] < 30:
+            return cached[1]
+        try:
+            report = await self._request(server["serverId"], "web.plugins", {})
+        except ApiError as error:
+            message = error.message
+            if "未知请求" in message:
+                message = f"插件版本 {server.get('pluginVersion') or '?'} 过旧，列出全部插件需要 1.4.0+"
+            return {"error": message}
+        self._plugin_reports[server["serverId"]] = (asyncio.get_running_loop().time(), report)
+        return report
+
+    def _plugin_rows(self, report: dict[str, Any], placeholder_plugins: set[str]) -> list[dict[str, Any]]:
+        rows = []
+        for plugin in report.get("plugins") or []:
+            if not isinstance(plugin, dict):
+                continue
+            category, use = classify(plugin, placeholder_plugins)
+            latest = self.latest_versions.known(plugin) if self.options.plugins_check_latest else None
+            row = {
+                "name": plugin.get("name"), "version": plugin.get("version"),
+                "enabled": bool(plugin.get("enabled")), "category": category, "use": use,
+                "website": plugin.get("website") or "", "authors": plugin.get("authors") or [],
+                "description": plugin.get("description") or "",
+            }
+            if latest and latest.get("version"):
+                row["latest"] = {"version": latest["version"], "url": latest.get("url", ""),
+                                 "source": latest.get("source", ""), "prerelease": bool(latest.get("prerelease")),
+                                 "status": compare(str(plugin.get("version", "")), str(latest["version"]))}
+            elif latest and latest.get("error"):
+                row["latest"] = {"error": latest["error"]}
+            if self.options.plugins_check_latest and self.latest_versions.checking(plugin):
+                row["checking"] = True
+            rows.append(row)
+        order = {"required": 0, "optional": 1, "unrelated": 2}
+        rows.sort(key=lambda r: (order[r["category"]], str(r["name"]).casefold()))
+        return rows
+
+    async def _widget_plugins(self, session: Session) -> dict[str, Any]:
+        placeholder_plugins = set(self.options.integration_placeholders)
+        servers = self._servers()
+        reports = await asyncio.gather(*(self.server_plugins(s) for s in servers))
+        result = []
+        everything: list[dict[str, Any]] = []
+        for server, report in zip(servers, reports):
+            entry = {"id": server["serverId"], "name": server["displayName"],
+                     "plugin": server.get("pluginVersion", ""), "platform": server.get("platform", "")}
+            if "error" in report:
+                entry["error"] = report["error"]
+                entry["plugins"] = [
+                    {"name": name, "version": version or "", "enabled": bool(version),
+                     "category": classify({"name": name}, placeholder_plugins)[0],
+                     "use": classify({"name": name}, placeholder_plugins)[1]}
+                    for name, version in (server.get("integrations") or {}).items()
+                ]
+            else:
+                entry["minecraft"] = report.get("minecraftVersion", "")
+                entry["software"] = report.get("server", "")
+                entry["plugins"] = self._plugin_rows(report, placeholder_plugins)
+                everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
+                missing = [n for n in ("AuthMe", "PlaceholderAPI")
+                           if not any(p["name"] == n and p["enabled"] for p in entry["plugins"])]
+                entry["missingRequired"] = missing
+            result.append(entry)
+        checking = 0
+        if self.options.plugins_check_latest:
+            self.latest_versions.schedule(everything)
+            checking = sum(1 for p in everything if self.latest_versions.checking(p))
+        return {"servers": result, "categories": CATEGORY_NAMES, "checkLatest": self.options.plugins_check_latest,
+                "checking": checking}
+
+    async def check_plugins(self, request: web.Request) -> web.StreamResponse:
+        """Looks every plugin up again, ignoring the cache."""
+        session = await self._refresh_role(self._require(request, player=True))
+        if rank(session.role) < rank("op"):
+            raise ApiError(403, "只有 OP 和 owner 可以检查插件")
+        if not self.options.plugins_check_latest:
+            raise ApiError(403, "本站关闭了插件最新版本查询（plugins.check_latest）")
+        everything = []
+        for server in self._servers():
+            report = await self.server_plugins(server)
+            everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
+        started = self.latest_versions.schedule(everything, force=True)
+        return web.json_response({"ok": True, "started": started})
+
+    async def dynmap_info(self) -> dict[str, Any]:
+        """dynmap and its add-ons on each data server that has dynmap."""
+        result = []
+        for server in self.data_servers("dynmap"):
+            report = await self.server_plugins(server)
+            result.append({"id": server["serverId"], "name": server["displayName"],
+                           "dynmap": report.get("dynmap") or {},
+                           "addons": dynmap_addons([p for p in report.get("plugins") or [] if isinstance(p, dict)])})
+        return {"servers": result}
