@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.1 - 2026-12-06
+
+Fixes for the inventory view. Shell and plugin 1.4.1 (no shell code change
+besides the version), module MCwebsite 1.4.1 (works on shell 1.3.0-alpha.1);
+MCserver stays 1.4.0. No config changes. Vanilla textures are downloaded
+again once (banner textures are now kept).
+
+Website
+- Items sometimes showed their name ("吊扇", "舞萌"…) instead of an icon: the
+  page now keeps using the previous icon set while a changed one (a new or
+  daily re-downloaded pack, a changed plugin pack list) is prepared, keeps the
+  last plugin pack list when the server is busy, does not remember a failed
+  render, and falls back to the vanilla icon before the name.
+- Player heads are drawn as cubes (head and hat layer); they were a flat
+  slab that looked like the top layer only. Old 64×32 head textures with an
+  opaque hat area hide it, as the game does.
+- Banners: base colour and every pattern layer instead of oak planks; click
+  a banner for its recipe (crafting table, then one loom step per layer with
+  the dye, the pattern item when needed, and the banner after each step).
+- Glint follows the item's outline and is clearly visible; enchanted books
+  always shimmer, potions with effects too (as before 1.19.4).
+- Animated textures (.png.mcmeta) give animated icons (APNG), e.g. the
+  turning blades of Nyaawork's ceiling fan.
+
+Plugin
+- Item names also from the item_name component; banner patterns.
+- Slimefun backpacks: every known API shape is tried (`getAsync(ItemStack)`,
+  `getAsync(ItemStack, Consumer, boolean)`, `getAsync(ItemStack, Consumer)`,
+  `PlayerProfile.getBackpack`), and the error shown names the real cause.
+
 ## 1.4.0 - 2026-12-06
 
 Release. Everything from 1.4.0-beta.1, plus the changes below. Shell, plugin

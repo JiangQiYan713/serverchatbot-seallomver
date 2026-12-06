@@ -19,6 +19,10 @@ KEPT_ENTITY = (
 )
 
 
+# Banner cloth and pattern masks (textures/entity/banner/<pattern>.png).
+KEPT_ENTITY_PREFIXES = ("textures/entity/banner/", "textures/entity/banner_base.png")
+
+
 KEPT_LANGS = ("lang/en_us.json", "lang/zh_cn.json")
 
 
@@ -57,11 +61,12 @@ def _kept(ns: str, rest: str, *, only_minecraft: bool) -> bool:
     if rest in KEPT_LANGS:
         return True
     if only_minecraft:  # the client jar: only item / block assets and a few entity textures
-        return ns == "minecraft" and (rest.startswith(KEPT_KINDS) or rest in KEPT_ENTITY)
+        return ns == "minecraft" and (rest.startswith(KEPT_KINDS) or rest in KEPT_ENTITY
+                                      or rest.startswith(KEPT_ENTITY_PREFIXES))
     # A resource pack: every model, item definition and texture, wherever the
     # pack keeps them (furniture packs use folders such as textures/nw/ or
     # models/custom/, referenced as "minecraft:nw/…").
-    return rest.startswith(PACK_KINDS)
+    return rest.startswith(PACK_KINDS)  # includes textures/entity/banner/ of packs that restyle banners
 
 
 def overlay_entries(mcmeta: Any) -> list[dict[str, Any]]:
@@ -211,6 +216,8 @@ class AssetLayers:
                     archive = zipfile.ZipFile(path)
                     self._archives.append((archive, set(archive.namelist())))
         self._json: dict[str, Any] = {}
+        self.tick = 0                                   # game tick animated textures are drawn at
+        self.animated: dict[str, list[tuple[int, int]]] = {}
 
     def close(self) -> None:
         for archive, _ in self._archives:
@@ -238,6 +245,9 @@ class AssetLayers:
         return self._json[key]
 
     def texture(self, reference: str) -> Any:
+        """The texture as RGBA. Animated textures (a .png.mcmeta with
+        "animation") give the frame shown at ``self.tick`` and are noted in
+        ``self.animated`` (reference → timeline)."""
         from PIL import Image
 
         ns, path = _split(reference)
@@ -247,9 +257,48 @@ class AssetLayers:
         try:
             with Image.open(io.BytesIO(data)) as image:
                 image = image.convert("RGBA")
-        except Exception:
+        except Exception:  # noqa: BLE001 - not an image
             return None
         width, height = image.size
-        if height > width and width > 0:  # animated: first frame
-            image = image.crop((0, 0, width, width))
+        if height > width and width > 0:  # a strip of frames
+            count = height // width
+            timeline = self.animation(ns, path, count)
+            index = 0
+            if timeline:
+                self.animated[f"{ns}:{path}"] = timeline
+                index = frame_at(timeline, self.tick)
+            image = image.crop((0, index * width, width, (index + 1) * width))
         return image
+
+    def animation(self, ns: str, path: str, count: int) -> list[tuple[int, int]] | None:
+        """[(frame index, ticks)…] from textures/<path>.png.mcmeta."""
+        meta = self.json(ns, f"textures/{path}.png.mcmeta")
+        animation = meta.get("animation") if isinstance(meta, dict) else None
+        if not isinstance(animation, dict) or count < 2:
+            return None
+        default = animation.get("frametime", 1)
+        default = default if isinstance(default, int) and not isinstance(default, bool) and default > 0 else 1
+        frames = animation.get("frames")
+        timeline = []
+        for frame in frames if isinstance(frames, list) else range(count):
+            index, ticks = frame, default
+            if isinstance(frame, dict):
+                index, ticks = frame.get("index"), frame.get("time", default)
+            if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < count:
+                continue
+            if not isinstance(ticks, int) or isinstance(ticks, bool) or ticks <= 0:
+                ticks = default
+            timeline.append((index, min(ticks, 20 * 60)))
+            if len(timeline) >= 512:
+                break
+        return timeline if len(timeline) > 1 else None
+
+
+def frame_at(timeline: list[tuple[int, int]], tick: int) -> int:
+    period = sum(ticks for _, ticks in timeline)
+    tick %= period
+    for index, ticks in timeline:
+        if tick < ticks:
+            return index
+        tick -= ticks
+    return timeline[-1][0]

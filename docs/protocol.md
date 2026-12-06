@@ -232,7 +232,7 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 
 ## 1.4.0 additions
 
-- Item JSON (`web.inventory`): `enchantmentsHidden`, `glint` also from the glint override component, `potion` (type key), `effects` (`{id, amplifier, duration}`), `color` for every potion (mixed from the effects like the game), `headOwner` / `headSkin` (textures.minecraft.net URL), `contents` (shulker box / bundle, one level), `slimefun` (item id), `backpack` (`{size, id, contents}` or `{error}`, Slimefun backpacks).
+- Item JSON (`web.inventory`): `enchantmentsHidden`, `glint` also from the glint override component, `potion` (type key), `effects` (`{id, amplifier, duration}`), `color` for every potion (mixed from the effects like the game), `headOwner` / `headSkin` (textures.minecraft.net URL), `contents` (shulker box / bundle, one level), `slimefun` (item id), `backpack` (`{size, id, contents}` or `{error}`, Slimefun backpacks). Since 1.4.1: `name` also from the item_name component, `patterns` for banners (`[{pattern: "minecraft:creeper", color: "black"}]`), `color` for firework stars (average of their colours); a backpack `error` names the real cause.
 - `hello.integrations` also reports `Slimefun`.
 
 | `action` | `data` | Result |

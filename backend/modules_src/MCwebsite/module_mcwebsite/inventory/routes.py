@@ -21,9 +21,21 @@ from ..core.http import (
 from ..core.records import rank
 from .icons.download import ItemAssets, PackSource, remove_unused_packs, url_pack
 from .icons.layers import AssetError
-from .icons.render import render_head
+from .icons.render import DYE_COLORS, render_head
 
 PACK_LIST_TTL = 300
+POTIONS = {"minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion"}
+BANNER = re.compile(r"minecraft:([a-z_]+)_banner")
+PATTERN = re.compile(r"[a-z0-9_.-]{1,32}:[a-z0-9_/]{1,48}")
+BANNER_LAYER = re.compile(r"([a-z0-9_.-]{1,32}:[a-z0-9_/]{1,48})\.([a-z_]{1,16})")
+# Loom patterns that need a banner pattern item besides the dye.
+PATTERN_ITEMS = {
+    "flower": "minecraft:flower_banner_pattern", "creeper": "minecraft:creeper_banner_pattern",
+    "skull": "minecraft:skull_banner_pattern", "mojang": "minecraft:mojang_banner_pattern",
+    "globe": "minecraft:globe_banner_pattern", "piglin": "minecraft:piglin_banner_pattern",
+    "flow": "minecraft:flow_banner_pattern", "guster": "minecraft:guster_banner_pattern",
+    "bricks": "minecraft:field_masoned_banner_pattern", "curly_border": "minecraft:bordure_indented_banner_pattern",
+}
 PACK_CHUNK = 32 * 1024
 SHA1 = re.compile(r"[0-9a-f]{40}")
 SKIN_HASH = re.compile(r"[0-9a-f]{32,128}")
@@ -42,8 +54,10 @@ class InventoryRoutes:
             try:
                 listing = await self._request(server["serverId"], "web.pack.list", {}, timeout=120)
                 packs = [p for p in listing.get("packs") or [] if isinstance(p, dict)]
-            except ApiError:
-                packs = []  # plugin older than 1.4.0, or the server is busy
+            except ApiError as error:
+                # Plugin older than 1.4.0 (no such action), or the server is busy:
+                # keep the last listing, so the icon set does not change back and forth.
+                packs = cached[1] if cached is not None and error.status != 400 else []
             cached = self._pack_lists[server["serverId"]] = (time.time(), packs)
         result = []
         for pack in cached[1]:
@@ -96,10 +110,22 @@ class InventoryRoutes:
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
         assets.key = key
+        if assets.ready() and assets.game_version == version:
+            self._ready_sets[server["serverId"]] = key
+            return assets
+        # While a changed set (new pack, daily re-download, new version) is
+        # being prepared, keep showing the previous one of the same version.
+        previous = self.asset_sets.get(self._ready_sets.get(server["serverId"], ""))
+        if previous is not None and previous.ready() and previous.game_version == version:
+            return previous
         return assets
 
     async def _prepare_assets(self, assets: ItemAssets, version: str, packs: list[PackSource]) -> None:
         await assets.prepare(version, packs)
+        # Drop sets nothing points at any more (keep the newest set of each server).
+        keep = set(self._ready_sets.values()) | {assets.key}
+        for key in [k for k, a in self.asset_sets.items() if k not in keep and a is not assets and a.ready()]:
+            self.asset_sets.pop(key).close()
         used = {k for a in self.asset_sets.values() for k in a.pack_keys} | {p.key for p in packs}
         remove_unused_packs(assets.root, used)
 
@@ -135,6 +161,10 @@ class InventoryRoutes:
                     text += f"（{ticks // 1200}:{ticks // 20 % 60:02d}）"
                 effects.append(text)
             entry["effectNames"] = effects
+            entry.update(self._glint_default(item, effects))
+            banner = self._banner(item, name_of, assets)
+            if banner:
+                entry["banner"] = banner
             skin = str(item.get("headSkin", ""))
             entry.pop("headSkin", None)
             if TRUSTED_SKIN.fullmatch(skin):
@@ -150,6 +180,46 @@ class InventoryRoutes:
                     entry["backpack"]["contents"] = self._decorate(backpack["contents"], assets, 1)
             result.append(entry)
         return result
+
+    @staticmethod
+    def _glint_default(item: dict[str, Any], effects: list[str]) -> dict[str, Any]:
+        """Enchanted books always shimmer; potions with effects shimmer too
+        (as before 1.19.4), unless the item turns the glint off."""
+        if "glint" in item:
+            return {}
+        base = str(item["id"])
+        if base == "minecraft:enchanted_book":
+            return {"glint": True}
+        potion = str(item.get("potion", "")).split(":")[-1]
+        if base in POTIONS and (effects or potion not in {"", "water", "mundane", "thick", "awkward"}):
+            return {"glint": True}
+        return {}
+
+    @staticmethod
+    def _banner(item: dict[str, Any], name_of: Any, assets: ItemAssets | None) -> dict[str, Any] | None:
+        """A banner's base colour and layers, with what the recipe dialog
+        needs: the layer names the game shows and the items each step uses."""
+        match = BANNER.fullmatch(str(item["id"]))
+        if not match or match.group(1) not in DYE_COLORS:
+            return None
+        base = match.group(1)
+        item_name = assets.item_name if assets else (lambda i: i.split(":")[-1])
+        layers, names = [], {}
+        for layer in item.get("patterns") or []:
+            if not isinstance(layer, dict):
+                continue
+            pattern, colour = str(layer.get("pattern", "")), str(layer.get("color", ""))
+            if not PATTERN.fullmatch(pattern) or colour not in DYE_COLORS or len(layers) >= 16:
+                continue
+            path = pattern.split(":", 1)[1]
+            needs = PATTERN_ITEMS.get(path)
+            layers.append({"pattern": pattern, "color": colour, "needs": needs,
+                           "label": name_of(f"block.minecraft.banner.{path}.{colour}") or f"{path}（{colour}）"})
+            for used in filter(None, (f"minecraft:{colour}_dye", needs)):
+                names[used] = item_name(used)
+        for used in (f"minecraft:{base}_wool", "minecraft:stick", "minecraft:crafting_table", "minecraft:loom"):
+            names[used] = item_name(used)
+        return {"base": base, "layers": layers, "names": names}
 
     @staticmethod
     def _potion_label(item: dict[str, Any], name_of: Any) -> str | None:
@@ -203,10 +273,16 @@ class InventoryRoutes:
             color = int(request.query["color"]) if "color" in request.query else None
         except ValueError as error:
             raise ApiError(400, "物品无效") from error
+        banner = []
+        for layer in filter(None, request.query.get("banner", "").split(",")):
+            found = BANNER_LAYER.fullmatch(layer)
+            if not found or found.group(2) not in DYE_COLORS or len(banner) >= 16:
+                raise ApiError(400, "物品无效")
+            banner.append((found.group(1), found.group(2)))
         assets = self.asset_sets.get(request.query.get("set", ""))
         if assets is None or not assets.ready():
             raise ApiError(503, "物品材质还在准备中")
-        data = await asyncio.to_thread(assets.icon, item_id, cmd, model, color)
+        data = await asyncio.to_thread(assets.icon, item_id, cmd, model, color, tuple(banner))
         if data is None:
             raise ApiError(404, "没有这个物品的材质")
         return web.Response(body=data, content_type="image/png",

@@ -74,6 +74,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         self.exports = ExportQueue(self, data_dir / "exports")
         self._plugin_reports: dict[str, tuple[float, dict[str, Any]]] = {}
         self._pack_lists: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._ready_sets: dict[str, str] = {}   # server id → key of the last icon set that was ready
         self._map_keys: dict[str, str] = {}
         self._map_http: Any = None
         self._issues: dict[str, Any] = {}

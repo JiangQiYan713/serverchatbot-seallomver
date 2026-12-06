@@ -200,7 +200,7 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 
 ## 1.4.0 新增
 
-- 物品 JSON（`web.inventory`）：`enchantmentsHidden`（游戏内隐藏的附魔）、`glint` 也来自附魔光效覆盖组件、`potion`（药水类型）、`effects`（`{id, amplifier, duration}`）、所有药水的 `color`（按效果混合，与游戏相同）、`headOwner` / `headSkin`（头颅皮肤，textures.minecraft.net 地址）、`contents`（潜影盒 / 收纳袋内容，只展开一层）、`slimefun`（物品 ID）、`backpack`（Slimefun 背包：`{size, id, contents}` 或 `{error}`）。
+- 物品 JSON（`web.inventory`）：`enchantmentsHidden`（游戏内隐藏的附魔）、`glint` 也来自附魔光效覆盖组件、`potion`（药水类型）、`effects`（`{id, amplifier, duration}`）、所有药水的 `color`（按效果混合，与游戏相同）、`headOwner` / `headSkin`（头颅皮肤，textures.minecraft.net 地址）、`contents`（潜影盒 / 收纳袋内容，只展开一层）、`slimefun`（物品 ID）、`backpack`（Slimefun 背包：`{size, id, contents}` 或 `{error}`）。1.4.1 起：`name` 也取物品的 item_name 组件；旗帜有 `patterns`（`[{pattern: "minecraft:creeper", color: "black"}]`）；烟火之星的 `color`（各颜色的平均值）；背包的 `error` 写明具体原因。
 - `hello.integrations` 增加 `Slimefun`。
 
 | `action` | `data` | 返回 |

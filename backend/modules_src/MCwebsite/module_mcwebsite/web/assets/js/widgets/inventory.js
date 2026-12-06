@@ -15,13 +15,37 @@ const SHULKER = { white: "#e9ecec", orange: "#f07613", magenta: "#bd44b3", light
   lime: "#70b919", pink: "#ed8dac", gray: "#3e4447", light_gray: "#8e8e86", cyan: "#158991", purple: "#792aac",
   blue: "#35399d", brown: "#724728", green: "#546d1b", red: "#a12722", black: "#141519" };
 
-function iconUrl(item) {
-  if (item.skin) return "/api/icon?" + new URLSearchParams({ skin: item.skin });
+function bannerParam(layers) {
+  return layers.map((layer) => `${layer.pattern}.${layer.color}`).join(",");
+}
+
+// plain: only the item id (the vanilla look), used when the custom model fails.
+function iconUrl(item, plain = false) {
+  if (item.skin && !plain) return "/api/icon?" + new URLSearchParams({ skin: item.skin });
   const query = new URLSearchParams({ id: item.id, set: iconSet });
-  if (item.customModelData !== undefined) query.set("cmd", item.customModelData);
-  if (item.itemModel) query.set("model", item.itemModel);
-  if (item.color !== undefined) query.set("color", item.color);
+  if (!plain) {
+    if (item.customModelData !== undefined) query.set("cmd", item.customModelData);
+    if (item.itemModel) query.set("model", item.itemModel);
+    if (item.color !== undefined) query.set("color", item.color);
+    if (item.banner && item.banner.layers.length) query.set("banner", bannerParam(item.banner.layers));
+  }
   return "/api/icon?" + query;
+}
+
+// An <img> for an item: its own look, else the vanilla item, else the name.
+function itemIcon(item, onFail) {
+  const icon = el("img", { src: iconUrl(item), alt: item.label, loading: "lazy", draggable: "false" });
+  let triedPlain = false;
+  icon.onerror = () => {
+    const custom = item.skin || item.customModelData !== undefined || item.itemModel || item.banner;
+    if (custom && !triedPlain) {
+      triedPlain = true;
+      icon.src = iconUrl(item, true);
+      return;
+    }
+    onFail(icon);
+  };
+  return icon;
 }
 
 function showTooltip(item, anchor) {
@@ -37,6 +61,10 @@ function showTooltip(item, anchor) {
   if (item.headOwner) lines.push(el("span", { class: "muted", text: `头颅：${item.headOwner}` }));
   if (item.slimefun) lines.push(el("span", { class: "muted", text: `Slimefun：${item.slimefun}` }));
   if (hasContents(item)) lines.push(el("span", { class: "hint", text: "点击查看里面的物品" }));
+  if (item.banner) {
+    for (const layer of item.banner.layers) lines.push(el("span", { class: "ench", text: layer.label }));
+    lines.push(el("span", { class: "hint", text: "点击查看配方" }));
+  }
   for (const line of item.lore || []) lines.push(el("span", { class: "lore", text: line }));
   if (item.maxDamage) lines.push(el("span", { class: "muted", text: `耐久 ${item.maxDamage - (item.damage || 0)} / ${item.maxDamage}` }));
   lines.push(el("span", { class: "muted id", text: item.id + (item.customModelData !== undefined ? ` · CMD ${item.customModelData}` : "") }));
@@ -63,9 +91,16 @@ function slot(item, extraClass, placeholder) {
   }
   const fallback = el("span", { class: "slot-text", text: item.label.slice(0, 2) });
   if (iconsReady || item.skin) {
-    const icon = el("img", { src: iconUrl(item), alt: item.label, loading: "lazy", draggable: "false" });
-    icon.onerror = () => icon.replaceWith(fallback);
+    const icon = itemIcon(item, (img) => { img.replaceWith(fallback); cell.classList.remove("glint"); });
     cell.append(icon);
+    if (item.glint) {
+      // The glint follows the item's outline, like in game.
+      const shine = el("span", { class: "glint-layer", "aria-hidden": "true" });
+      const follow = () => shine.style.setProperty("--mask", `url("${icon.currentSrc || icon.src}")`);
+      icon.addEventListener("load", follow);
+      follow();
+      cell.append(shine);
+    }
   } else {
     cell.append(fallback);  // textures are still downloading
   }
@@ -78,10 +113,11 @@ function slot(item, extraClass, placeholder) {
     bar.firstChild.style.background = `hsl(${Math.round(left * 120)} 80% 45%)`;
     cell.append(bar);
   }
-  if (hasContents(item)) {
+  const open = hasContents(item) ? openContents : item.banner ? openBanner : null;
+  if (open) {
     cell.classList.add("container");
-    cell.addEventListener("click", () => { hideTooltip(); openContents(item); });
-    cell.addEventListener("keydown", (event) => { if (event.key === "Enter") openContents(item); });
+    cell.addEventListener("click", () => { hideTooltip(); open(item); });
+    cell.addEventListener("keydown", (event) => { if (event.key === "Enter") open(item); });
   }
   cell.tabIndex = 0;
   cell.addEventListener("mouseenter", () => showTooltip(item, cell));
@@ -113,6 +149,53 @@ function openContents(item) {
   body.append(el("div", { class: "inventory container-view" + (colour || item.id === "minecraft:shulker_box" ? " shulker" : "") },
     el("p", { class: "muted small", text: backpack ? `Slimefun 背包（${size} 格）` : isBundle ? `收纳袋（${bySlot.size} 种物品）` : "潜影盒" }),
     grid, !bySlot.size ? el("p", { class: "muted", text: "是空的。" }) : null));
+}
+
+// ------------------------------------------------------------- banner recipe
+
+function recipeSlot(id, names, extra = {}) {
+  if (!id) return el("div", { class: "slot" });
+  const item = { id, label: names[id] || id.split(":")[1], ...extra };
+  const cell = el("div", { class: "slot", title: item.label });
+  cell.append(iconsReady ? itemIcon(item, (img) => img.replaceWith(el("span", { class: "slot-text", text: item.label.slice(0, 2) })))
+    : el("span", { class: "slot-text", text: item.label.slice(0, 2) }));
+  return cell;
+}
+
+function bannerAt(item, count) {
+  return { id: item.id, label: item.label, banner: { ...item.banner, layers: item.banner.layers.slice(0, count) } };
+}
+
+function recipeStep(number, station, names, inputs, result, text) {
+  return el("li", { class: "recipe-step" },
+    el("div", { class: "recipe-title" }, el("span", { class: "badge", text: String(number) }), recipeSlot(station, names),
+      el("span", { text })),
+    el("div", { class: "recipe-row" }, inputs, el("span", { class: "recipe-arrow", text: "→" }), result));
+}
+
+function openBanner(item) {
+  const { body } = openDialog(`${item.label} · 配方`);
+  const { base, layers, names } = item.banner;
+  const wool = `minecraft:${base}_wool`;
+  const craft = el("div", { class: "craft-grid" },
+    ...[wool, wool, wool, wool, wool, wool, null, "minecraft:stick", null].map((id) => recipeSlot(id, names)));
+  const plainBanner = bannerAt(item, 0);
+  const steps = [recipeStep(1, "minecraft:crafting_table", names, craft,
+    recipeSlot(item.id, { [item.id]: item.label }, { banner: plainBanner.banner }), "工作台：6 个羊毛 + 1 根木棍")];
+  layers.forEach((layer, index) => {
+    const inputs = el("div", { class: "loom-inputs" },
+      recipeSlot(item.id, { [item.id]: item.label }, { banner: bannerAt(item, index).banner }),
+      recipeSlot(`minecraft:${layer.color}_dye`, names),
+      layer.needs ? recipeSlot(layer.needs, names) : el("span", { class: "muted small", text: "（不需要图案）" }));
+    steps.push(recipeStep(index + 2, "minecraft:loom", names, inputs,
+      recipeSlot(item.id, { [item.id]: item.label }, { banner: bannerAt(item, index + 1).banner }), `织布机：${layer.label}`));
+  });
+  const big = el("div", { class: "banner-preview" });
+  if (iconsReady) big.append(itemIcon(item, (img) => img.remove()));
+  body.append(el("div", { class: "banner-recipe" }, big,
+    el("ol", { class: "recipe-steps" }, ...steps),
+    layers.length > 6 ? el("p", { class: "muted small", text: `这面旗帜有 ${layers.length} 层图案，织布机最多只能加 6 层，多出的只能用命令得到。` }) : null,
+    !layers.length ? el("p", { class: "muted small", text: "没有图案的旗帜。" }) : null));
 }
 
 function slotGrid(bySlot, from, to, selected) {

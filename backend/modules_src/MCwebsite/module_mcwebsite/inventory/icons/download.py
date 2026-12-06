@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import shutil
+import threading
 import time
 import zipfile
 from collections import OrderedDict
@@ -50,6 +51,10 @@ COMPLETE = ".complete"
 # Packs extracted by 1.4.0-beta.1 kept only textures/item|block and no
 # overlays; a new marker makes them extract again.
 PACK_COMPLETE = ".complete-2"
+
+
+# Vanilla assets extracted before 1.4.1 have no banner textures.
+VANILLA_COMPLETE = ".complete-2"
 
 
 # Resource pack format of each release, for picking pack overlays when the
@@ -129,6 +134,7 @@ class ItemAssets:
         self._lock = asyncio.Lock()
         self._renderer: IconRenderer | None = None
         self._icons: OrderedDict[str, bytes | None] = OrderedDict()
+        self._render_lock = threading.Lock()
         self._names: dict[str, str] = {}
 
     # The download runs in the background; requests never wait for it.
@@ -175,10 +181,11 @@ class ItemAssets:
                 roots.extend(pack_roots(folder, self.pack_format))
         if vanilla is not None:
             roots.append(vanilla)
-        if self._renderer is not None:
-            self._renderer.layers.close()
-        self._renderer = IconRenderer(AssetLayers(roots))
-        self._icons.clear()
+        with self._render_lock:
+            if self._renderer is not None:
+                self._renderer.layers.close()
+            self._renderer = IconRenderer(AssetLayers(roots))
+            self._icons.clear()
         self._names = {}
         for lang in ("en_us", "zh_cn"):
             data = self._renderer.layers.read("minecraft", f"lang/{lang}.json")
@@ -186,6 +193,13 @@ class ItemAssets:
                 self._names.update(json.loads(data.decode("utf-8")) if data else {})
             except (UnicodeDecodeError, ValueError):
                 pass
+
+    def close(self) -> None:
+        with self._render_lock:
+            if self._renderer is not None:
+                self._renderer.layers.close()
+            self._renderer = None
+            self._icons.clear()
 
     def ready(self) -> bool:
         return self._renderer is not None
@@ -201,22 +215,30 @@ class ItemAssets:
         ns, path = _split(item_id)
         return self._names.get(f"item.{ns}.{path}") or self._names.get(f"block.{ns}.{path}") or path
 
-    def icon(self, item_id: str, cmd: float | None, item_model: str | None, color: int | None) -> bytes | None:
+    def icon(self, item_id: str, cmd: float | None, item_model: str | None, color: int | None,
+             banner: tuple[tuple[str, str], ...] = ()) -> bytes | None:
+        """Runs in worker threads: one render at a time (animated textures
+        set the layers' tick). A render that failed is not remembered, so the
+        next request tries again."""
         if self._renderer is None:
             return None
-        key = f"{item_id}|{cmd}|{item_model}|{color}"
-        if key in self._icons:
-            self._icons.move_to_end(key)
-            return self._icons[key]
-        try:
-            data = self._renderer.render(item_id, cmd, item_model, color)
-        except Exception:
-            LOGGER.exception("渲染物品图标 %s 失败", item_id)
-            data = None
-        self._icons[key] = data
-        while len(self._icons) > 2048:
-            self._icons.popitem(last=False)
-        return data
+        key = f"{item_id}|{cmd}|{item_model}|{color}|{banner}"
+        with self._render_lock:
+            if key in self._icons:
+                self._icons.move_to_end(key)
+                return self._icons[key]
+            renderer = self._renderer
+            if renderer is None:
+                return None
+            try:
+                data = renderer.render(item_id, cmd, item_model, color, list(banner))
+            except Exception:
+                LOGGER.exception("渲染物品图标 %s 失败", item_id)
+                return None
+            self._icons[key] = data
+            while len(self._icons) > 2048:
+                self._icons.popitem(last=False)
+            return data
 
     async def _get_json(self, url: str) -> Any:
         async def fetch(session: Any) -> Any:
@@ -246,7 +268,7 @@ class ItemAssets:
 
     async def _ensure_vanilla(self, version: str) -> None:
         target = self.root / f"vanilla-{version}"
-        if (target / COMPLETE).is_file() and (target / "textures.zip").is_file():
+        if (target / VANILLA_COMPLETE).is_file() and (target / "textures.zip").is_file():
             return
         self.status = f"正在下载 Minecraft {version} 原版材质"
         LOGGER.info("%s（只提取物品和方块的材质与模型）……", self.status)
@@ -278,7 +300,7 @@ class ItemAssets:
                     write_member(writers, temporary, "assets/minecraft/lang/zh_cn.json", lang)
                     for writer in writers.values():
                         writer.close()
-        (temporary / COMPLETE).write_text(str(time.time()), encoding="utf-8")
+        (temporary / VANILLA_COMPLETE).write_text(str(time.time()), encoding="utf-8")
         shutil.rmtree(target, ignore_errors=True)
         temporary.rename(target)
         LOGGER.info("Minecraft %s 原版材质已就绪（%d 个文件）", version, count)

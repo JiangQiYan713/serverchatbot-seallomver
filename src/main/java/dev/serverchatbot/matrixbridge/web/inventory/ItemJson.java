@@ -6,9 +6,11 @@ import org.bukkit.Color;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.ShulkerBox;
+import org.bukkit.block.banner.Pattern;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BannerMeta;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.Damageable;
@@ -81,6 +83,11 @@ public final class ItemJson {
         }
         if (meta.hasDisplayName()) {
             result.addProperty("name", clip(plain.apply(meta.getDisplayName())));
+        } else {
+            String itemName = itemName(meta);
+            if (itemName != null) {
+                result.addProperty("name", clip(plain.apply(itemName)));
+            }
         }
         if (meta.hasLore()) {
             JsonArray lore = new JsonArray();
@@ -138,6 +145,9 @@ public final class ItemJson {
         }
         if (meta instanceof SkullMeta skull) {
             skull(skull, result);
+        }
+        if (meta instanceof BannerMeta banner) {
+            banner(banner, result);
         }
         if (depth == 0) {
             JsonArray contents = contents(meta, plain);
@@ -260,6 +270,31 @@ public final class ItemJson {
             return meta.hasEnchantmentGlintOverride() ? meta.getEnchantmentGlintOverride() : null;
         } catch (RuntimeException | LinkageError older) {
             return null;
+        }
+    }
+
+    /** The item_name component (1.20.5+): the name plugins give items without italics. */
+    private static String itemName(ItemMeta meta) {
+        try {
+            return meta.hasItemName() ? meta.getItemName() : null;
+        } catch (RuntimeException | LinkageError older) {
+            return null;
+        }
+    }
+
+    /** Banner layers: [{"pattern": "minecraft:stripe_bottom", "color": "red"}…]. */
+    private static void banner(BannerMeta banner, JsonObject result) {
+        try {
+            JsonArray layers = new JsonArray();
+            for (Pattern pattern : banner.getPatterns()) {
+                JsonObject layer = new JsonObject();
+                layer.addProperty("pattern", pattern.getPattern().getKey().toString());
+                layer.addProperty("color", pattern.getColor().name().toLowerCase(java.util.Locale.ROOT));
+                layers.add(layer);
+            }
+            result.add("patterns", layers);
+        } catch (RuntimeException | LinkageError unsupported) {
+            // pattern registry changed on this server version: show the plain banner
         }
     }
 
