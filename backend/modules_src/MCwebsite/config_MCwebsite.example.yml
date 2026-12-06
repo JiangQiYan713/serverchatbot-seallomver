@@ -13,7 +13,7 @@
 #         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 6
+config_version: 7
 
 site:
   # 网页标题
@@ -103,10 +103,14 @@ skins:
   # 也可以用 ParseOther 扩展：%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%
   # （花括号里不要再写 %，PlaceholderAPI 2.11 会把 {%player_name%} 拆开导致 ParseOther 报错）。留空不显示。
   name_placeholder: "%skinsrestorer_skin_name%"
-  # “服务器皮肤库”：列出各服务器 SkinsRestorer 里保存的自定义皮肤（/skin <名称> 可用），
-  # 玩家可以存到自己的副本库，也可以把自己的副本以新名称上传（检查名称与内容不重复）。
+  # “皮肤库”（1.5 起保存在后台的 website.db，不再读取 SkinsRestorer 的存储）：玩家可以上传 PNG 皮肤
+  # 或自己的副本（名称与内容不能重复），下载任何皮肤或存到自己的副本库，再在副本库里选择应用到哪台服务器。
+  # 第一次启动时会通过 AuthMe 列出所有注册玩家，把 SkinsRestorer 里保存的每个人的皮肤导入皮肤库
+  # （也作为该玩家的第一个副本）；OP / owner 可以在皮肤库里重新导入。
   # 玩家只能申请删除自己上传的皮肤，由 OP / owner 批准；OP / owner 可以直接删除任何皮肤。
   server_library: true
+  # 每个玩家最多上传到皮肤库的皮肤数（OP / owner 不限；导入的不计）
+  library_per_player: 20
 
 inventory:
   # “我的背包”（玩家）和“玩家背包”（OP / owner）组件。在线玩家直接读取；
@@ -182,7 +186,9 @@ https:
   mode: "self_signed"
   # 证书包含的域名 / IP（self_signed、cloudflare_origin 使用；也会作为 MCWEB_HOSTNAMES 传给续期命令）
   hostnames:
+    - "127.0.0.1"
     - "localhost"
+    - "mc.test.example"
   files:
     # 相对路径基于 DataAndConfig/data_MCwebsite/
     cert: "certs/fullchain.pem"
@@ -195,7 +201,7 @@ https:
     # 证书有效期（天）：7 / 30 / 90 / 365 / 730 / 1095 / 5475
     validity_days: 5475
   # 剩余有效期少于这么多天时续期（self_signed / cloudflare_origin / renew.command）
-  renew_before_days: 30
+  renew_before_days: 10
   renew:
     # files 模式的续期命令，到期前由后台执行，结束后自动重新加载证书。
     # 示例脚本会复制到 DataAndConfig/data_MCwebsite/scripts/（先打开脚本填写域名和令牌）：

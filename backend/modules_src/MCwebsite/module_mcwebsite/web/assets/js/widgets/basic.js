@@ -1,6 +1,6 @@
 // 基础组件：服务器概况、账号信息（每台服务器一栏）、在线玩家、网站状态。
 "use strict";
-import { TIER_NAMES, el, kv, time, yesNo } from "../core.js";
+import { TIER_NAMES, api, el, kv, openDialog, time, yesNo } from "../core.js";
 
 export function server(data) {
   const box = el("div");
@@ -74,7 +74,89 @@ export function online(data) {
   return box;
 }
 
-export function site(data) {
+// ------------------------------------------------------------ HTTPS settings (owner)
+
+const MODE_NAMES = { self_signed: "自签名证书", files: "证书文件（Let's Encrypt 等）", cloudflare_origin: "Cloudflare Origin CA" };
+
+const MODE_HELP = {
+  self_signed: [
+    "后台自动生成证书，不需要任何配置。",
+    "浏览器会提示“不安全”，需要手动继续访问；适合测试或只在内网使用。",
+  ],
+  files: [
+    "使用你自己申请的证书文件，例如 acme.sh、Posh-ACME、win-acme、宝塔面板申请的 Let's Encrypt 证书。",
+    "把完整证书链（fullchain.pem）和私钥（privkey.pem）放进 DataAndConfig/data_MCwebsite/ 下，在下面填写相对路径。",
+    "自动续期：在 config_MCwebsite.yml 的 https.renew.command 里写续期命令（出于安全考虑，网页上不能设置要执行的命令）。示例脚本在 data_MCwebsite/scripts/。",
+  ],
+  cloudflare_origin: [
+    "1. 域名托管在 Cloudflare，网站用的域名（例如 mc.example.com）在 DNS 里开启代理（橙色云朵）。",
+    "2. Cloudflare 后台 → SSL/TLS → 概述，加密模式选“完全（严格）”（Full (strict)）。",
+    "3. 右上角头像 → 我的个人资料 → API 令牌 → 创建令牌 → 创建自定义令牌：权限选“区域 → SSL 和证书 → 编辑”（Zone / SSL and Certificates / Edit），区域资源选你的域名。复制生成的令牌填到下面。",
+    "4. 域名填网站用的域名，可以加通配符（例如 *.example.com）。",
+    "5. Cloudflare 只代理这些 HTTPS 端口：443、2053、2083、2087、2096、8443。网页端口不在其中时，需要在 Cloudflare 用“Origin Rules”改写目标端口，或把网页端口改成其中之一。",
+    "Origin CA 证书只有经过 Cloudflare 代理访问时浏览器才信任；直接用 IP 或端口访问会提示不安全。后台会在到期前自动续期。",
+  ],
+};
+
+function httpsForm(settings, done) {
+  const { body, close } = openDialog("HTTPS 证书设置", { wide: true });
+  const mode = el("select", {}, ...settings.modes.map((m) => el("option", { value: m, text: MODE_NAMES[m] || m })));
+  mode.value = settings.mode;
+  const hostnames = el("textarea", { rows: "3", placeholder: "每行一个域名或 IP，例如 mc.example.com" });
+  hostnames.value = settings.hostnames.join("\n");
+  const certFile = el("input", { value: settings.certFile, placeholder: "certs/fullchain.pem" });
+  const keyFile = el("input", { value: settings.keyFile, placeholder: "certs/privkey.pem" });
+  const token = el("input", { type: "password", autocomplete: "off",
+    placeholder: settings.tokenSet ? "已设置；留空表示不修改" : "粘贴 Cloudflare API 令牌" });
+  const validity = el("select", {}, ...settings.validityChoices.map((d) => el("option", { value: String(d), text: d >= 365 ? `${d} 天（约 ${Math.round(d / 365)} 年）` : `${d} 天` })));
+  validity.value = String(settings.validityDays);
+  const renewBefore = el("input", { type: "number", min: "1", max: "365", value: String(settings.renewBeforeDays) });
+  const proxy = el("input", { type: "checkbox" });
+  proxy.checked = settings.useRouteProxy;
+  const help = el("ul", { class: "help-list" });
+  const filesBox = el("div", { class: "stack" }, el("label", { class: "row" }, "证书文件", certFile), el("label", { class: "row" }, "私钥文件", keyFile),
+    el("p", { class: "muted small", text: settings.renewCommand ? "配置文件里已设置续期命令。" : "配置文件里没有设置续期命令：证书到期前需要你自己替换文件。" }));
+  const cloudBox = el("div", { class: "stack" }, el("label", { class: "row" }, "API 令牌", token), el("label", { class: "row" }, "证书有效期", validity),
+    el("label", { class: "row" }, proxy, "访问 Cloudflare 走后台“线路检测”选出的代理"));
+  const portNote = el("p", { class: "notice muted small" });
+  const message = el("p", { class: "error", role: "alert" });
+  const sync = () => {
+    help.replaceChildren(...MODE_HELP[mode.value].map((line) => el("li", { text: line })));
+    filesBox.hidden = mode.value !== "files";
+    cloudBox.hidden = mode.value !== "cloudflare_origin";
+    portNote.hidden = !(mode.value === "cloudflare_origin" && !settings.cloudflarePorts.includes(settings.port));
+    portNote.textContent = `当前网页端口是 ${settings.port}，Cloudflare 默认不代理这个端口（见第 5 条）。`;
+  };
+  mode.addEventListener("change", sync);
+  const save = el("button", { type: "button", text: "申请 / 检查证书并保存", onclick: async () => {
+    save.disabled = true;
+    message.className = "muted";
+    message.textContent = mode.value === "cloudflare_origin" ? "正在向 Cloudflare 申请证书…" : "正在生成 / 检查证书…";
+    try {
+      const result = await api("PUT", "/api/admin/https", {
+        mode: mode.value, hostnames: hostnames.value, certFile: certFile.value, keyFile: keyFile.value,
+        token: token.value, validityDays: Number(validity.value), renewBeforeDays: Number(renewBefore.value),
+        useRouteProxy: proxy.checked,
+      });
+      close();
+      done(result);
+    } catch (error) {
+      message.className = "error";
+      message.textContent = error.message;
+      save.disabled = false;
+    }
+  } });
+  sync();
+  body.append(el("div", { class: "stack" },
+    el("label", { class: "row" }, "证书方式", mode), help,
+    el("label", { class: "stack" }, el("span", { text: "域名 / IP" }), hostnames),
+    filesBox, cloudBox, portNote,
+    el("label", { class: "row" }, "剩余多少天时续期", renewBefore),
+    el("p", { class: "muted small", text: "保存时会先拿到新证书并检查能否使用；成功后才写入 config_MCwebsite.yml（原文件会备份到 config-backups），新连接立即使用新证书，不需要重启。失败时保持原来的设置。" }),
+    message, el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }), save)));
+}
+
+export function site(data, { reload } = {}) {
   const sessions = Object.entries(data.sessions).map(([role, n]) => `${TIER_NAMES[role] || role} ${n}`).join("，") || "无";
   const cert = data.https;
   const box = el("div", {}, kv([
@@ -90,6 +172,12 @@ export function site(data) {
     table.append(el("tr", {}, el("td", { class: "nowrap", text: when }), el("td", { text: item.account }),
       el("td", { text: item.ip }), el("td", {}, yesNo(item.ok, "成功", "失败"))));
   }
+  const status = el("p", { class: "muted small", role: "status" });
+  box.append(el("div", { class: "row gap" }, el("button", { type: "button", class: "ghost small", text: "修改证书设置", onclick: async () => {
+    try {
+      httpsForm(await api("GET", "/api/admin/https"), () => { if (reload) reload(); });
+    } catch (error) { status.textContent = error.message; }
+  } }), status));
   box.append(el("h3", { text: "最近登录", style: "margin-top:12px" }), table);
   return box;
 }

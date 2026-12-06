@@ -23,6 +23,7 @@ from ..css.routes import CssRoutes
 from ..export.queue import ExportQueue
 from ..export.routes import ExportRoutes
 from ..feedback.routes import FeedbackRoutes
+from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
 from ..map.routes import MapRoutes
@@ -44,7 +45,7 @@ from .security import WebSecurity
 
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
-             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes):
+             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -80,6 +81,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         self._issues: dict[str, Any] = {}
         self._issue_task: asyncio.Task[Any] | None = None
         self._texture_cache: OrderedDict[str, bytes] = OrderedDict()
+        self._import_task: asyncio.Task[Any] | None = None
         self.latest_versions = LatestVersions(http, data_dir / "cache" / "plugin-versions.json",
                                               options.plugins_cache_seconds, options.feedback_repository)
 
@@ -107,13 +109,17 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get(r"/api/css/library/{id:\d+}.css", self.css_library_file)
         app.router.add_patch(r"/api/css/library/{id:\d+}", self.edit_css_entry)
         app.router.add_delete(r"/api/css/library/{id:\d+}", self.delete_css_entry)
-        app.router.add_get("/api/server-skins", self.list_server_skins)
-        app.router.add_post("/api/server-skins", self.upload_server_skin)
-        app.router.add_post("/api/server-skins/save", self.save_server_skin)
-        app.router.add_post("/api/server-skins/delete", self.delete_server_skin)
-        app.router.add_post("/api/server-skins/reject", self.reject_server_skin_request)
-        app.router.add_get(r"/api/server-skins/texture/{hash:[0-9a-f]+}.png", self.server_skin_texture)
+        app.router.add_get("/api/skin-library", self.list_library)
+        app.router.add_post("/api/skin-library", self.upload_library)
+        app.router.add_post("/api/skin-library/from-copy", self.library_from_copy)
+        app.router.add_post("/api/skin-library/import", self.start_library_import)
+        app.router.add_get(r"/api/skin-library/{id:\d+}.png", self.library_file)
+        app.router.add_post(r"/api/skin-library/{id:\d+}/save", self.save_library)
+        app.router.add_post(r"/api/skin-library/{id:\d+}/delete", self.delete_library)
+        app.router.add_post(r"/api/skin-library/{id:\d+}/reject", self.reject_library_request)
         app.router.add_post("/api/plugins/check", self.check_plugins)
+        app.router.add_get("/api/admin/https", self.get_https)
+        app.router.add_put("/api/admin/https", self.put_https)
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
@@ -132,6 +138,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_delete("/api/audit", self.delete_audit)
         app.router.add_get("/api/exports", self.list_exports)
         app.router.add_post("/api/exports", self.create_export)
+        app.router.add_post("/api/exports/inspect", self.inspect_export)
         app.router.add_get("/api/exports/{id}/download", self.download_export)
         app.router.add_delete("/api/exports/{id}", self.delete_export)
         app.router.add_get("/api/share", self.list_share)
@@ -145,6 +152,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         return app
 
     async def close(self) -> None:
+        if self._import_task is not None:
+            self._import_task.cancel()
         if self._map_http is not None and not self._map_http.closed:
             await self._map_http.close()
         for task in list(self._tasks):

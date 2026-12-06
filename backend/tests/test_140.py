@@ -170,42 +170,6 @@ class Website140Test(WebsiteTest):
         self.assertEqual("", (await self.call("GET", "/api/css", session=alex))[1])
         await alex.close()
 
-    async def test_server_skin_library(self) -> None:
-        await self.login("steve", "pw-steve")
-        status, skin, _ = await self.call("GET", "/api/widget/skin")
-        self.assertEqual(200, status, skin)
-        self.assertTrue(skin["serverLibrary"])
-        self.assertEqual(["survival"], [s["id"] for s in skin["skinServers"]])
-        _, listing, _ = await self.call("GET", "/api/server-skins")
-        self.assertEqual([], listing["skins"])  # nothing is asked without ?servers=
-        _, listing, _ = await self.call("GET", "/api/server-skins?servers=survival")
-        self.assertEqual(["knight"], [s["name"] for s in listing["skins"]])
-
-        copy = skin["copies"][0]["id"]
-        self.assertEqual(400, (await self.call("POST", "/api/server-skins", {"copy": copy, "server": "survival", "name": "骑士"}))[0])
-        self.assertEqual(409, (await self.call("POST", "/api/server-skins", {"copy": copy, "server": "survival", "name": "KNIGHT"}))[0])
-        status, added, _ = await self.call("POST", "/api/server-skins", {"copy": copy, "server": "survival", "name": "Mine_1"})
-        self.assertEqual((200, "mine_1"), (status, added["name"]))
-        status, body, _ = await self.call("POST", "/api/server-skins", {"copy": copy, "server": "survival", "name": "again"})
-        self.assertEqual(409, status)  # same content
-        self.assertIn("mine_1", body["error"])
-
-        # Players only ask for deletion of their own skins.
-        self.assertEqual(403, (await self.call("POST", "/api/server-skins/delete", {"server": "survival", "name": "knight"}))[0])
-        _, asked, _ = await self.call("POST", "/api/server-skins/delete", {"server": "survival", "name": "mine_1", "reason": "不要了"})
-        self.assertTrue(asked["requested"])
-        self.assertIn("mine_1", self.minecraft.custom)
-
-        op = self.client()
-        await self.login("opal", "pw-opal", session=op)
-        _, listing, _ = await self.call("GET", "/api/server-skins?servers=survival", session=op)
-        mine = next(s for s in listing["skins"] if s["name"] == "mine_1")
-        self.assertEqual((True, "不要了", "steve", 1), (mine["deleteRequested"], mine["deleteReason"], mine["uploader"], listing["pending"]))
-        _, deleted, _ = await self.call("POST", "/api/server-skins/delete", {"server": "survival", "name": "mine_1"}, session=op)
-        self.assertTrue(deleted["deleted"])
-        self.assertNotIn("mine_1", self.minecraft.custom)
-        await op.close()
-
     async def test_plugin_widget_and_map(self) -> None:
         await self.login("opal", "pw-opal")
         _, data, _ = await self.call("GET", "/api/widget/plugins")

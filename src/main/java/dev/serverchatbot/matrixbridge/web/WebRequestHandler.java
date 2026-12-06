@@ -91,6 +91,8 @@ public final class WebRequestHandler {
             case "web.skin.library.remove" -> skins.removeFromLibrary(requestId, data);
             case "web.skin.current" -> skins.current(requestId, data);
             case "web.skin.apply" -> skins.apply(requestId, data);
+            case "web.skin.of" -> skins.of(requestId, data);
+            case "web.authme.names" -> async(requestId, () -> AuthMeAccess.names(data));
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);

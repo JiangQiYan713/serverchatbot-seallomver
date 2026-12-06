@@ -76,7 +76,8 @@ class SkinRoutes:
             "skinName": skin_name,
             "copies": [
                 {"id": c["id"], "label": c["label"], "variant": c["variant"], "active": c["active"],
-                 "created": int(c["created"] * 1000), "inGame": bool(c["texture_url"])}
+                 "created": int(c["created"] * 1000), "inGame": bool(c["texture_url"]),
+                 "signed": bool(c["texture_value"]), "servers": [x for x in c["servers"].split(",") if x]}
                 for c in copies
             ],
             "max": self.options.max_skin_copies,
@@ -162,23 +163,52 @@ class SkinRoutes:
         return web.json_response({"ok": True})
 
     async def activate_skin(self, request: web.Request) -> web.StreamResponse:
-        """Makes a copy the player's skin in game (SkinsRestorer + MineSkin)."""
+        """Makes a copy the player's skin in game on the chosen servers
+        ({servers: [ids]} or "all"; default: the skin server). The first
+        server has MineSkin sign the PNG unless the copy already carries a
+        texture Mojang signed; the others reuse that signature."""
         session = self._skin_session(request)
         skin_id = self._skin_id(request)
         found = self.store.skin_png(session.name, skin_id)
         if found is None:
             raise ApiError(404, "没有这个皮肤副本")
         png, variant = found
-        server = self._skin_server()
-        result = await self._request(
-            server["serverId"], "web.skin.apply",
-            {"player": session.name, "png": base64.b64encode(png).decode("ascii"), "variant": variant},
-            timeout=SKIN_APPLY_TIMEOUT,
-        )
-        url = str(result.get("url", ""))
+        data = await self._json(request) if request.can_read_body else {}
+        available = self.data_servers("SkinsRestorer")
+        wanted = data.get("servers")
+        if wanted == "all":
+            targets = available
+        elif isinstance(wanted, list) and wanted:
+            targets = [s for s in available if s["serverId"] in {str(w) for w in wanted}]
+            if not targets:
+                raise ApiError(404, "所选服务器没有连接，或没有安装 SkinsRestorer")
+        else:
+            targets = [self._skin_server()]
+        value, signature = self.store.skin_texture(session.name, skin_id)
+        results, applied, url, applied_now = [], [], "", False
+        for server in targets:
+            payload = {"player": session.name, "png": base64.b64encode(png).decode("ascii"), "variant": variant}
+            if value and signature:
+                payload.update(value=value, signature=signature)
+            try:
+                result = await self._request(server["serverId"], "web.skin.apply", payload, timeout=SKIN_APPLY_TIMEOUT)
+            except ApiError as error:
+                results.append({"server": server["serverId"], "name": server["displayName"], "ok": False,
+                                "error": error.message})
+                continue
+            value = str(result.get("value", "") or value)
+            signature = str(result.get("signature", "") or signature)
+            url = str(result.get("url", "")) or url
+            applied_now = applied_now or bool(result.get("appliedNow"))
+            applied.append(server["serverId"])
+            results.append({"server": server["serverId"], "name": server["displayName"], "ok": True,
+                            "appliedNow": bool(result.get("appliedNow"))})
+        if not applied:
+            raise ApiError(502, "；".join(f"{r['name']}：{r['error']}" for r in results) or "没有可用的服务器")
         self.store.activate_skin(session.name, skin_id, url if TRUSTED_SKIN.fullmatch(url) else "")
-        LOGGER.info("%s 通过网页更换了皮肤（副本 %d）", session.name, skin_id)
-        return web.json_response({"ok": True, "appliedNow": bool(result.get("appliedNow"))})
+        self.store.record_applied(session.name, skin_id, applied, value, signature)
+        LOGGER.info("%s 通过网页更换了皮肤（副本 %d，服务器 %s）", session.name, skin_id, "、".join(applied))
+        return web.json_response({"ok": True, "appliedNow": applied_now, "results": results})
 
     async def skin(self, request: web.Request) -> web.StreamResponse:
         session = self._skin_session(request)

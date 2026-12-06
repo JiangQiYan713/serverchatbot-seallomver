@@ -330,3 +330,25 @@ table.audit td, table.audit th { font-size: 13px; }
 .item-tooltip .effect { color: #5555ff; }
 .item-tooltip .hidden-ench { color: #777; }
 .item-tooltip .hint { color: #ffd23f; font-size: 12px; }
+.help-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
+/* 导出包解析：左边文件树，右边内容（NBT / JSON 树、表格、文本、图片） */
+.inspector { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 12px; min-height: 300px; }
+@media (max-width: 720px) { .inspector { grid-template-columns: 1fr; } }
+.inspector-content { min-width: 0; overflow: auto; max-height: 70vh; }
+.file-tree { max-height: 70vh; overflow: auto; border-right: 1px solid var(--border); padding-right: 6px; }
+.tree { font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tree-children { padding-left: 16px; border-left: 1px dotted var(--border); margin-left: 4px; }
+.tree-branch > summary { cursor: pointer; list-style: revert; white-space: nowrap; }
+.tree-leaf { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; flex-wrap: wrap; }
+.tree-key { font-weight: 600; }
+.tree-hint { color: var(--accent); font-family: system-ui, sans-serif; font-size: 12px; }
+.tree-value { word-break: break-all; }
+.tree-type { color: var(--muted); font-size: 11px; }
+.file-link { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 2px 4px; color: inherit;
+  font: inherit; cursor: pointer; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-link:hover, .file-link.active { background: var(--border); }
+.file-text { white-space: pre-wrap; word-break: break-all; font-size: 12px; max-height: 60vh; overflow: auto; }
+.file-image { max-width: 100%; image-rendering: pixelated; min-width: 128px; }
+.table-scroll { overflow: auto; max-height: 60vh; }
+.library-import { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

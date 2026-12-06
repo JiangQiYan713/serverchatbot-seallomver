@@ -302,11 +302,11 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 **皮肤**（需要 SkinsRestorer）：
 
 - 3D 模型显示，加载 3D 引擎和皮肤时有进度条；右上角 ⚙ 可以设置背景颜色和亮度、光照方向 / 角度 / 强度、是否显示外轮廓（外层）、手臂模型（跟随副本 / 经典 / 纤细）、动作（站立 / 呼吸 / 行走 / 奔跑 / 潜行 / 坐下 / 躺下 / 挥手 / 鞘翅飞行）和动作速度、自动旋转及方向和速度。设置随账号同步。
-- “副本库”和“服务器皮肤库”都是弹窗。
-- 第一次打开时，把 SkinsRestorer 当前给你的皮肤保存为第一个副本。之后可以上传 64×64 PNG 皮肤建立多个副本（默认最多 10 个，`skins.max_copies`），改名、切换手臂模型、删除。
-- “启用”某个副本：插件通过 SkinsRestorer 调用 MineSkin 为它生成 Mojang 签名，设为你的皮肤；在线时立即刷新，离线时下次进服生效。需要 MC 服务器能访问 MineSkin。
-- **服务器皮肤库**（`skins.server_library`）：选一台或多台服务器点“查询”，列出它们 SkinsRestorer 里保存的全部自定义皮肤（玩家在游戏里 `/skin <名称>` 使用），可按服务器筛选、按名称首字母排序、搜索、预览，并“存到副本库”（存进去后可以随意改名）。
-- 把自己的副本“上传到服务器”：先检查名称是否已被占用、内容是否与服务器上的皮肤相同，名称只能用 2–24 个英文字母、数字、`_`、`-`（SkinsRestorer 会转成小写并用作文件名和 `/skin` 参数，中文和空格不可靠）。上传后**玩家只能申请删除**自己上传的皮肤，由 OP / owner 批准或驳回；OP / owner 可以直接删除任何皮肤。插件 `website.skin-library: false` 可以禁止网页修改该服的皮肤库。
+- “副本库”和“皮肤库”都是弹窗。
+- 第一次打开时，把 SkinsRestorer 当前给你的皮肤保存为第一个副本。之后可以上传 64×64 PNG 皮肤建立多个副本（默认最多 10 个，`skins.max_copies`），改名、切换手臂模型、下载、删除。
+- **应用到服务器**：在副本库里选择要用这个皮肤的服务器（一台、几台或全部）。第一次应用时插件通过 SkinsRestorer 调用 MineSkin 生成 Mojang 签名，签名会和副本一起保存，之后应用到其他服务器时不再调用 MineSkin。在线时立即刷新，离线时下次进服生效。
+- **皮肤库**（1.5 起保存在后台的 website.db，`skins.server_library`）：所有玩家都能浏览、搜索、按名称或上传时间排序、预览、下载，或“存到副本库”。玩家可以上传 PNG 文件或自己的副本（名称 2–32 个字符，名称和内容都不能与已有的重复；每人最多 `skins.library_per_player` 个，默认 20）。**玩家只能申请删除**自己上传的皮肤，由 OP / owner 批准或驳回；OP / owner 可以直接删除任何皮肤。
+- 皮肤库第一次启动时会自动导入：通过认证服的 AuthMe 列出所有注册玩家，读取皮肤服 SkinsRestorer 里为每个人保存的皮肤（只用已保存的离线数据，不查询 Mojang），存进皮肤库，同时作为还没有副本的玩家的第一个副本。OP / owner 可以在皮肤库里点“从游戏服务器导入”重新导入，重复的会跳过。
 
 **背包**：
 
@@ -315,6 +315,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - 物品图标 = 原版材质 + 资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称）。资源包按顺序叠加：`server.properties` 的 `resource-pack`（或 `inventory.resource_pack_url`），再叠加插件生成的资源包——ItemsAdder、Oraxen、Nexo、CraftEngine、ModelEngine 的输出文件会自动找到，其它的写在插件配置 `website.resource-packs` 里（`inventory.server_packs` 控制是否读取）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。只修改部分物品的资源包（例如 Nyaawork 家具包）也能用：资源包里任何目录下的模型和材质都会读取（如 `textures/nw/`、`models/custom/`）；`pack.mcmeta` 的覆盖层（overlays）按服务器版本对应的资源包格式启用（1.21.4+ 用物品定义，旧版本用 CustomModelData 覆盖）；由多个方块元素组成的 3D 模型按游戏物品栏里的角度画出；资源包没改到的物品继续用原版材质。带动画的材质（`.png.mcmeta`，例如 Nyaawork 吊扇的扇叶）显示为动图；旗帜按底色和每层图案画出，点开可以看配方（工作台 + 每层一步织布机）；头颅画成完整的立方体（含外层）；附魔光效沿物品轮廓流动，附魔书和带效果的药水也有光效。由插件推送、`server.properties` 里没有的资源包，可以把下载地址写进 `inventory.extra_resource_packs`（没有 SHA-1 的网址每天重新下载一次）。下载都走后台的线路检测。
 
 **离线玩家的数据**：插件查找玩家的方式与 `/papi parse <玩家名>` 和 ParseOther 扩展完全相同（在线玩家，否则 `Bukkit.getOfflinePlayer(玩家名)`），所以网页显示的 UUID 与 `/papi parse <玩家名> %player_uuid%` 一致；即使 playerdata 里同一个名字有多个 UUID 的存档（换过正版 / 离线模式、接入群组服、导入旧存档），也不会取错。离线玩家的 PAPI 变量按离线玩家解析，结果与 `/papi parse` 相同；只认在线玩家的扩展再用 OpenInv 读取存档试一次，仍解析不了就显示原文。后台**不保存**玩家离线前的旧值（1.3.0 及以前的缓存表会在启动时删除）。皮肤组件会显示 SkinsRestorer 当前的皮肤名（`skins.name_placeholder`，默认 `%skinsrestorer_skin_name%`；旧版 SkinsRestorer 用 `%skinsrestorer_getSkinName%`，也可以写 ParseOther 的 `%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%`）。
+
+**HTTPS 证书**：owner 可以在“网站状态”组件里点“修改证书设置”，在网页上切换证书方式（自签名 / 证书文件 / Cloudflare Origin CA），修改域名、Cloudflare API 令牌、有效期等，每种方式都有操作说明（Cloudflare 令牌权限、SSL 模式、Cloudflare 支持的端口）。保存时先拿到新证书并检查能否使用，成功后才改写 `config_MCwebsite.yml` 的 `https` 部分（保留注释，原文件备份到 `config-backups`），新连接立即使用新证书，不需要重启。令牌保存在 `data_MCwebsite/certs/cloudflare-token.txt`，网页上不会再显示。续期命令 `https.renew.command` 会执行系统命令，只能在配置文件里设置。
 
 **多服务器（BungeeCord 等群组服）**：登录和 OP 判断只用一台**认证服务器**（`minecraft.server_id`，一般是装 AuthMe 的登录服）；账号信息里的变量、背包、数据导出从**数据服务器**读取（`minecraft.data_servers`，留空 = 所有已连接的服务器），网页上按服务器分栏或用下拉框切换。各子服可以装不同的联动插件（如只在生存服装 XConomy），某个插件只要有一台服务器装了，对应组件就会显示。皮肤用 `skins.server_id`（留空：认证服，没装 SkinsRestorer 就用第一台装了的）。
 
@@ -330,6 +332,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - 压缩包用 **AES-256** 加密，密码二选一：玩家的 AuthMe 密码（当场校验，只在内存里保存到打包完成），或网站生成、只显示一次的 16 位密码。请用 7-Zip / WinRAR / Bandizip 打开（Windows 资源管理器自带的解压不支持 AES）。
 - 包里的 `说明.txt` 和 `MANIFEST.json` 写明每个文件的来源（哪台服务器、插件的哪个请求或网站的哪张表、采集时间、SHA-256）。
 - 数据包放在 `DataAndConfig/data_MCwebsite/exports/`，可以随时重新下载，默认 `export.keep_hours: 6` 小时后自动删除。
+- **解析导出包**：上传自己的数据包并输入解压密码，网页把里面的文件按目录显示成树：`.dat` 等 NBT 存档解码成可展开的树状图（常见字段带中文说明，如 生命值、经验等级、背包），JSON 同样显示为树，CSV 显示为表格，文本和图片直接显示。不需要另外安装软件；上传的文件解析完立即删除（单个数据包最大 256 MB）。
 
 **文件分享**（最后一个标签页“文件分享”）：
 

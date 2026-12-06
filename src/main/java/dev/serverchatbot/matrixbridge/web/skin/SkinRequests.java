@@ -62,6 +62,57 @@ public final class SkinRequests {
                 player.getUniqueId(), player.getName() == null ? Players.name(data) : player.getName()));
     }
 
+    private static final int MAX_BATCH = 50;
+
+    /**
+     * web.skin.of: {names: [...]} → the skin SkinsRestorer has stored for
+     * each (no Mojang lookups), for filling the website's skin library.
+     */
+    public void of(String requestId, JsonObject data) {
+        if (!skinsRestorer()) {
+            plugin.sendModuleResponse(requestId, null, "服务器没有安装 SkinsRestorer");
+            return;
+        }
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (data.has("names") && data.get("names").isJsonArray()) {
+            for (JsonElement element : data.getAsJsonArray("names")) {
+                if (element.isJsonPrimitive() && names.size() < MAX_BATCH) {
+                    String name = element.getAsString().trim();
+                    if (name.matches("[A-Za-z0-9_]{1,16}")) {
+                        names.add(name);
+                    }
+                }
+            }
+        }
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            java.util.Map<String, java.util.UUID> ids = new java.util.LinkedHashMap<>();
+            for (String name : names) {
+                OfflinePlayer player = Players.find(name);
+                if (player != null && (player.isOnline() || player.hasPlayedBefore())) {
+                    ids.put(player.getName() == null ? name : player.getName(), player.getUniqueId());
+                }
+            }
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> handler.respond(requestId, () -> {
+                JsonArray skins = new JsonArray();
+                for (java.util.Map.Entry<String, java.util.UUID> entry : ids.entrySet()) {
+                    JsonObject one;
+                    try {
+                        one = SkinsRestorerSkins.stored(entry.getValue());
+                    } catch (Exception | LinkageError error) {
+                        one = new JsonObject();
+                        one.addProperty("found", false);
+                        one.addProperty("error", error.getClass().getSimpleName());
+                    }
+                    one.addProperty("name", entry.getKey());
+                    skins.add(one);
+                }
+                JsonObject result = new JsonObject();
+                result.add("skins", skins);
+                return result;
+            }));
+        });
+    }
+
     /** Runs {@code work} off the server thread when SkinsRestorer is enabled. */
     private void libraryAsync(String requestId, boolean writing, WebRequestHandler.Action work) {
         if (!skinsRestorer()) {
@@ -133,10 +184,12 @@ public final class SkinRequests {
             return;
         }
         boolean slim = "slim".equals(Players.string(data, "variant"));
+        String value = data.has("value") ? Players.string(data, "value") : "";
+        String signature = data.has("signature") ? Players.string(data, "signature") : "";
         withPlayerAsync(requestId, data, player -> {
             JsonObject result;
             try {
-                result = SkinsRestorerSkins.store(player.getUniqueId(), png, slim);
+                result = SkinsRestorerSkins.store(player.getUniqueId(), png, slim, value, signature);
             } catch (NoSuchMethodError tooOld) {
                 throw new IllegalArgumentException("SkinsRestorer 版本过旧，请更新到 15.9 或更新版本");
             } catch (Exception error) {

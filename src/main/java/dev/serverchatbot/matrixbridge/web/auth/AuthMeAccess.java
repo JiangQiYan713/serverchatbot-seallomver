@@ -43,6 +43,49 @@ public final class AuthMeAccess {
                 .invoke(api, name, password);
     }
 
+    /**
+     * web.authme.names: {offset, limit} → {total, names, source}. Every name
+     * registered in AuthMe (getRegisteredRealNames, else getRegisteredNames);
+     * without AuthMe, the players who have joined this server.
+     */
+    @SuppressWarnings("unchecked")
+    public static JsonObject names(JsonObject data) throws ReflectiveOperationException {
+        int offset = Math.max(0, data.has("offset") ? data.get("offset").getAsInt() : 0);
+        int limit = Math.max(1, Math.min(500, data.has("limit") ? data.get("limit").getAsInt() : 200));
+        java.util.List<String> all;
+        String source;
+        Plugin authMe = Bukkit.getPluginManager().getPlugin("AuthMe");
+        if (authMe != null && authMe.isEnabled()) {
+            Object api = api(authMe);
+            Method method;
+            try {
+                method = api.getClass().getMethod("getRegisteredRealNames");
+            } catch (NoSuchMethodException older) {
+                method = api.getClass().getMethod("getRegisteredNames");
+            }
+            all = new java.util.ArrayList<>((java.util.Collection<String>) method.invoke(api));
+            source = "authme";
+        } else {
+            all = new java.util.ArrayList<>();
+            for (org.bukkit.OfflinePlayer player : Bukkit.getOfflinePlayers()) {
+                if (player.getName() != null) {
+                    all.add(player.getName());
+                }
+            }
+            source = "players";
+        }
+        all.sort(String.CASE_INSENSITIVE_ORDER);
+        com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+        for (int i = offset; i < Math.min(all.size(), offset + limit); i++) {
+            names.add(all.get(i));
+        }
+        JsonObject result = new JsonObject();
+        result.addProperty("total", all.size());
+        result.add("names", names);
+        result.addProperty("source", source);
+        return result;
+    }
+
     public static JsonObject authenticate(JsonObject data) throws ReflectiveOperationException {
         String name = Players.name(data);
         Object api = api(authMe());

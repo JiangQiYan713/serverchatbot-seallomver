@@ -27,6 +27,11 @@ class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, Ex
             tables = table_owner.__dict__.get("TABLES")
             if tables:
                 self._connection.executescript(tables)
+        for table_owner in type(self).__mro__:  # columns added to existing tables
+            for table, column, ddl in table_owner.__dict__.get("COLUMNS", ()):
+                present = {row[1] for row in self._connection.execute(f"PRAGMA table_info({table})")}
+                if column not in present:
+                    self._connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         # 1.2 kept the last placeholder values of every player who visited the
         # site; values now come from PlaceholderAPI directly (see web.player).
         self._connection.execute("DROP TABLE IF EXISTS player_cache")

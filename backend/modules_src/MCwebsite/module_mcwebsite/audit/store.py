@@ -22,10 +22,12 @@ ACTIONS = {
     "audit.delete": "删除敏感操作记录",
     "css.publish": "发布公共 CSS",
     "css.delete": "删除公共 CSS",
-    "skin.library.add": "上传皮肤到服务器皮肤库",
-    "skin.library.request": "申请删除服务器皮肤",
-    "skin.library.delete": "删除服务器皮肤",
+    "skin.library.add": "上传皮肤到皮肤库",
+    "skin.library.request": "申请删除皮肤库里的皮肤",
+    "skin.library.delete": "删除皮肤库里的皮肤",
     "skin.library.reject": "驳回删除皮肤申请",
+    "skin.library.import": "从游戏服务器导入皮肤库",
+    "https.change": "修改 HTTPS 证书设置",
     "session.revoke": "退出其它设备的登录",
 }
 

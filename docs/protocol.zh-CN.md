@@ -183,7 +183,7 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.overview` | — | 新增 `onlineMode`，以及 server.properties 设置了资源包时的 `resourcePack`（`url`、`sha1`） |
 | `web.inventory` | `player` | `available`，不可用时有 `reason`；否则 `online`、`source`（`online` / `openinv`）、`selectedSlot`、`inventory` 和 `enderChest`：物品列表 `{slot, id, count, name?, lore?, enchantments? [{id, level}], glint?, damage?, maxDamage?, customModelData?, itemModel?, color?}`。玩家背包格位：0–8 快捷栏，9–35 背包，36–39 靴子 → 头盔，40 副手 |
 | `web.skin.current` | `player` | SkinsRestorer 当前给该玩家的皮肤：`found`、`url`（textures.minecraft.net）、`variant`（`classic` / `slim`）。在异步线程执行 |
-| `web.skin.apply` | `player`、`png`（base64，≤ 48 KB）、`variant` | 通过 SkinsRestorer 让 MineSkin 为 PNG 签名，保存为自定义皮肤并设为该玩家的皮肤（在线时立即刷新）：`skin`、`url`、`variant`、`appliedNow` |
+| `web.skin.apply` | `player`、`png`（base64，≤ 48 KB）、`variant` | 通过 SkinsRestorer 让 MineSkin 为 PNG 签名，保存为自定义皮肤并设为该玩家的皮肤（在线时立即刷新）：`skin`、`url`、`variant`、`appliedNow`。1.5.0 起双向带 `value` / `signature`：已有 Mojang 签名的材质不再经过 MineSkin |
 
 后端按 `unbound_players.send_join_quit`、`send_death`、`send_advancement`（默认 false）过滤未绑定玩家的 `player_join` / `player_quit`、`player_death`、`player_advancement`，与被丢弃的聊天一样照常回复 `ack`。
 
@@ -208,6 +208,8 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.plugins` | — | `server`、`minecraftVersion`、`plugins`：`{name, version, enabled, description, website, main, apiVersion, authors, depend, softDepend}`，可选 `dynmap`：`{enabled, configRead, webServer, port, bind}` |
 | `web.pack.list` | — | `packs`：`{id, path, source, size, modified, sha1}`（资源包插件生成的 zip 和 `website.resource-packs`） |
 | `web.pack.read` | `id`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |
-| `web.skin.library.list` | — | `skins`：`{name, url, variant}`（SkinsRestorer 自定义皮肤） |
+| `web.skin.of`（1.5.0） | `names`（≤ 50 个） | `skins`：`{name, found, skin, url, variant, value, signature}`，即 SkinsRestorer 为每个玩家保存的皮肤（不查询 Mojang）；用于填充网站皮肤库 |
+| `web.authme.names`（1.5.0） | `offset`、`limit`（≤ 500） | `total`、`names`、`source`（`authme`：AuthMe 注册名；没有 AuthMe 时为 `players`：进过服务器的玩家） |
+| `web.skin.library.list` | — | `skins`：`{name, url, variant}`（SkinsRestorer 自定义皮肤；1.5.0 起网站不再使用） |
 | `web.skin.library.add` | `name`（`[a-z0-9_-]{2,24}`）、`png`（base64）、`variant` | `name`、`url`、`variant`；名称已占用或材质与其它自定义皮肤相同时报错。`website.skin-library: false` 时拒绝 |
 | `web.skin.library.remove` | `name` | `name`、`removed` |

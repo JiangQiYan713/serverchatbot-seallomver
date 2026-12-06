@@ -173,13 +173,18 @@ def make_csr(hostnames: tuple[str, ...]) -> tuple[Any, str]:
 
 class CertManager:
     def __init__(self, options: HttpsOptions, data_dir: Path, http: RouteSessions):
-        self.options = options
         self.data_dir = data_dir
         self.http = http
         self.context: ssl.SSLContext | None = None
         self.last_error = ""
         self.last_renewal: datetime | None = None
-        certs = data_dir / "certs"
+        self.reconfigure(options)
+
+    def reconfigure(self, options: HttpsOptions) -> None:
+        """Switches to other settings (the website's HTTPS form); call
+        reload() afterwards so new connections use the new certificate."""
+        self.options = options
+        certs = self.data_dir / "certs"
         if options.mode == "self_signed":
             self.cert_path, self.key_path = certs / "self-signed.pem", certs / "self-signed.key"
         elif options.mode == "cloudflare_origin":

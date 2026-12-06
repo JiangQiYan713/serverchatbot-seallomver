@@ -286,7 +286,6 @@ function skinThumbnail(url) {
 }
 
 const copyUrl = (id) => `/api/skins/${id}.png`;
-const textureUrl = (hash) => `/api/server-skins/texture/${hash}.png`;
 
 function skinRow(url, title, badges, actions, current) {
   return el("li", { class: current ? "current" : "" }, skinThumbnail(url),
@@ -320,39 +319,64 @@ function openCopies(ctx) {
     }
   }
 
-  function toServer(copy) {
-    const { body: form, close } = openDialog(`上传“${copy.label}”到服务器皮肤库`);
-    const server = el("select", {}, ...ctx.data.skinServers.map((s) => el("option", { value: s.id, text: s.name })));
-    const name = el("input", { maxlength: "24", placeholder: "皮肤名称：2–24 个英文字母、数字、_ 或 -",
-      value: copy.label.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24) });
-    const note = el("p", { class: "muted small", text: "上传前会检查名称和皮肤内容是否与服务器上已有的重复。SkinsRestorer 会把名称转成小写，玩家在游戏里用 /skin <名称> 使用。上传后只能申请删除。" });
+  function toLibrary(copy) {
+    const { body: form, close } = openDialog(`上传“${copy.label}”到皮肤库`);
+    const name = el("input", { maxlength: "32", placeholder: "在皮肤库里的名称（2–32 个字符，不能重复）", value: copy.label });
     const error = el("p", { class: "error", role: "alert" });
-    form.append(el("div", { class: "stack" }, el("label", { class: "row" }, "服务器", server), name, note, error,
-      el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+    form.append(el("div", { class: "stack" }, name,
+      el("p", { class: "muted small", text: "皮肤库里的皮肤所有玩家都能看到、下载和存到自己的副本库。上传前会检查名称和内容是否重复；上传后只能申请删除。" }),
+      error, el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
         el("button", { type: "button", text: "上传", onclick: async (event) => {
-          if (!/^[a-z0-9_-]{2,24}$/.test(name.value.trim().toLowerCase())) { error.textContent = "名称只能用 2–24 个英文字母、数字、_ 或 -"; return; }
           event.target.disabled = true;
-          error.textContent = "正在通过 SkinsRestorer 生成签名皮肤（可能需要十几秒）…";
           try {
-            const result = await api("POST", "/api/server-skins", { copy: copy.id, server: server.value, name: name.value.trim() });
+            await api("POST", "/api/skin-library/from-copy", { copy: copy.id, name: name.value.trim() });
             close();
-            message.textContent = `已上传为 ${result.name}，可以在“服务器皮肤库”里看到。`;
+            message.textContent = `已上传到皮肤库：${name.value.trim()}`;
           } catch (problem) { error.textContent = problem.message; event.target.disabled = false; }
         } }))));
   }
 
+  // Apply a copy in game: on one server directly, or pick servers.
+  function apply(copy) {
+    const servers = ctx.data.skinServers;
+    const run = (chosen) => action(async () => {
+      message.textContent = copy.signed ? "正在应用皮肤…" : "正在通过 SkinsRestorer 生成签名皮肤并应用（可能需要十几秒）…";
+      const result = await api("POST", `/api/skins/${copy.id}/activate`, { servers: chosen });
+      ctx.preview(copyUrl(copy.id), copy.variant, `copy:${copy.id}`);
+      const failed = result.results.filter((r) => !r.ok);
+      const done = result.results.filter((r) => r.ok).map((r) => r.name).join("、");
+      message.textContent = `已应用到 ${done}` + (result.appliedNow ? "，游戏内已刷新。" : "，下次进入游戏时生效。")
+        + (failed.length ? ` 失败：${failed.map((r) => `${r.name}（${r.error}）`).join("；")}` : "");
+    });
+    if (servers.length <= 1) { run(servers.map((s) => s.id)); return; }
+    const { body: form, close } = openDialog(`把“${copy.label}”应用到…`);
+    const boxes = servers.map((s) => {
+      const box = el("input", { type: "checkbox", value: s.id });
+      box.checked = !copy.servers.length || copy.servers.includes(s.id);
+      return el("label", { class: "inline" }, box, s.name);
+    });
+    form.append(el("div", { class: "stack" }, el("p", { class: "muted small", text: "选择要使用这个皮肤的服务器（每台服务器的 SkinsRestorer 分别保存玩家的皮肤）。" }),
+      el("div", { class: "row gap wrap" }, ...boxes),
+      el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+        el("button", { type: "button", class: "ghost", text: "全部服务器", onclick: () => { close(); run("all"); } }),
+        el("button", { type: "button", text: "应用", onclick: () => {
+          const chosen = boxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value);
+          if (!chosen.length) return;
+          close(); run(chosen);
+        } }))));
+  }
+
   function draw() {
+    const serverName = (id) => (ctx.data.skinServers.find((s) => s.id === id) || {}).name || id;
     list.replaceChildren(...copies.map((copy) => skinRow(copyUrl(copy.id), copy.label,
       [variantBadge(copy.variant), copy.active ? el("span", { class: "badge owner", text: "使用中" }) : null,
+        copy.active && copy.servers.length && ctx.data.skinServers.length > 1
+          ? el("span", { class: "badge", text: copy.servers.map(serverName).join("、") }) : null,
         ctx.previewing === `copy:${copy.id}` && !copy.active ? el("span", { class: "badge op", text: "预览中" }) : null],
       [
         el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => { ctx.preview(copyUrl(copy.id), copy.variant, `copy:${copy.id}`); draw(); } }),
-        copy.active ? null : el("button", { type: "button", class: "small", text: "启用", onclick: () => action(async () => {
-          message.textContent = "正在通过 SkinsRestorer 生成并应用皮肤（可能需要十几秒）…";
-          const result = await api("POST", `/api/skins/${copy.id}/activate`);
-          ctx.preview(copyUrl(copy.id), copy.variant, `copy:${copy.id}`);
-          message.textContent = result.appliedNow ? "已启用，游戏内已刷新。" : "已启用，下次进入游戏时生效。";
-        }) }),
+        ctx.data.skinServers.length ? el("button", { type: "button", class: "small", text: ctx.data.skinServers.length > 1 ? "应用到服务器…" : "应用", onclick: () => apply(copy) }) : null,
+        el("a", { class: "button ghost small", href: copyUrl(copy.id), download: `${copy.label}.png`, text: "下载" }),
         el("button", { type: "button", class: "ghost small", text: "改名", onclick: () => {
           const label = prompt("新的名称", copy.label);
           if (label !== null) action(() => api("PATCH", `/api/skins/${copy.id}`, { label }));
@@ -360,8 +384,7 @@ function openCopies(ctx) {
         el("button", { type: "button", class: "ghost small", text: copy.variant === "slim" ? "改为经典" : "改为纤细",
           title: "切换手臂模型（启用后在游戏中生效）",
           onclick: () => action(() => api("PATCH", `/api/skins/${copy.id}`, { variant: copy.variant === "slim" ? "classic" : "slim" })) }),
-        ctx.data.serverLibrary && ctx.data.skinServers.length
-          ? el("button", { type: "button", class: "ghost small", text: "上传到服务器", onclick: () => toServer(copy) }) : null,
+        ctx.data.serverLibrary ? el("button", { type: "button", class: "ghost small", text: "上传到皮肤库", onclick: () => toLibrary(copy) }) : null,
         copy.active ? null : el("button", { type: "button", class: "ghost small danger", text: "删除",
           onclick: () => { if (confirm(`删除皮肤副本“${copy.label}”？`)) action(() => api("DELETE", `/api/skins/${copy.id}`)); } }),
       ], ctx.previewing === `copy:${copy.id}`)));
@@ -395,38 +418,34 @@ function openCopies(ctx) {
       action(async () => {
         await api("POST", "/api/skins" + query, chosen, "image/png");
         file.value = ""; label.value = "";
-      }, "已上传。点“启用”即可在游戏里使用。");
+      }, "已上传。点“应用”即可在游戏里使用。");
     } }));
   const full = el("p", { class: "muted", text: `最多保存 ${ctx.data.max} 个副本，删除一些后才能上传新的。` });
   body.append(message, list, upload, full);
   draw();
 }
 
-// ------------------------------------------------------------ server library
+// ------------------------------------------------------------ skin library (stored by the website)
 
-function openServerLibrary(ctx) {
-  const { body } = openDialog("服务器皮肤库", { wide: true, onClose: () => ctx.refresh() });
-  const servers = ctx.data.skinServers;
-  const checks = servers.map((s) => {
-    const box = el("input", { type: "checkbox", value: s.id });
-    box.checked = servers.length === 1 || s.id === servers[0].id;
-    return el("label", { class: "inline" }, box, s.name);
-  });
-  const message = el("p", { class: "muted", role: "status", text: "选择服务器后点“查询”。查询会读取所选服务器 SkinsRestorer 里保存的全部自定义皮肤。" });
+const libraryUrl = (id) => `/api/skin-library/${id}.png`;
+
+function openLibrary(ctx) {
+  const { body } = openDialog("皮肤库", { wide: true, onClose: () => ctx.refresh() });
+  const message = el("p", { class: "muted", role: "status", text: "读取皮肤库…" });
   const list = el("ul", { class: "skin-list" });
-  const filter = el("select", {}, el("option", { value: "", text: "全部服务器" }), ...servers.map((s) => el("option", { value: s.id, text: s.name })));
-  const sort = el("select", {}, el("option", { value: "asc", text: "名称 A→Z" }), el("option", { value: "desc", text: "名称 Z→A" }));
-  const search = el("input", { type: "search", placeholder: "按名称搜索" });
+  const sort = el("select", {}, el("option", { value: "asc", text: "名称 A→Z" }), el("option", { value: "desc", text: "名称 Z→A" }),
+    el("option", { value: "new", text: "最新上传" }));
+  const show = el("select", {}, el("option", { value: "", text: "全部" }), el("option", { value: "mine", text: "我上传的" }),
+    el("option", { value: "requested", text: "申请删除的" }));
+  const search = el("input", { type: "search", placeholder: "按名称或上传者搜索" });
+  const status = el("div", { class: "library-import" });
   let result = null;
 
-  async function query() {
-    const wanted = checks.map((label) => label.firstChild).filter((box) => box.checked).map((box) => box.value);
-    if (!wanted.length) { message.textContent = "请至少选择一台服务器"; return; }
-    message.textContent = "查询中…";
+  async function load(done) {
     try {
-      result = await api("GET", "/api/server-skins?servers=" + encodeURIComponent(wanted.join(",")));
-      message.textContent = `共 ${result.skins.length} 个皮肤` + (result.pending ? `，${result.pending} 个删除申请待处理` : "")
-        + (result.errors.length ? `；${result.errors.join("；")}` : "");
+      result = await api("GET", "/api/skin-library");
+      const quota = result.limit ? `，你已上传 ${result.uploaded} / ${result.limit}` : "";
+      message.textContent = done || `共 ${result.entries.length} 个皮肤${quota}` + (result.pending ? `，${result.pending} 个删除申请待处理` : "");
       draw();
     } catch (error) { message.textContent = error.message; }
   }
@@ -434,50 +453,87 @@ function openServerLibrary(ctx) {
   async function act(work, done) {
     try {
       await work();
-      if (done) message.textContent = done;
-      await query();
+      await load(done);
     } catch (error) { message.textContent = error.message; }
+  }
+
+  function importStatus() {
+    if (!result || !result.manager) return [];
+    const state = result.import;
+    const text = !state ? "还没有从游戏服务器导入过玩家皮肤。"
+      : state.status === "running" ? `正在导入：${state.players} 个玩家，已找到 ${state.found} 个皮肤…`
+        : state.status === "failed" ? `上次导入失败：${state.error}`
+          : `上次导入（${new Date(state.finished).toLocaleString()}）：${state.players} 个${state.source === "authme" ? " AuthMe 注册" : ""}玩家，`
+            + `${state.found} 个有 SkinsRestorer 皮肤，新增 ${state.added} 个皮肤、${state.copies} 个玩家副本。`;
+    return [el("span", { class: "muted small", text }), el("button", { type: "button", class: "ghost small", text: "从游戏服务器导入",
+      title: "通过 AuthMe 列出所有注册玩家，把 SkinsRestorer 保存的皮肤导入皮肤库（重复的会跳过）",
+      onclick: () => act(() => api("POST", "/api/skin-library/import"), "已开始导入，稍后刷新查看进度。") })];
   }
 
   function draw() {
     if (!result) return;
-    let skins = result.skins.filter((s) => !filter.value || s.server === filter.value);
+    status.replaceChildren(...importStatus());
+    let entries = result.entries;
+    if (show.value === "mine") entries = entries.filter((e) => e.mine);
+    if (show.value === "requested") entries = entries.filter((e) => e.deleteRequested);
     const needle = search.value.trim().toLowerCase();
-    if (needle) skins = skins.filter((s) => s.name.includes(needle));
-    skins.sort((a, b) => (sort.value === "desc" ? -1 : 1) * a.name.localeCompare(b.name) || a.serverName.localeCompare(b.serverName));
-    list.replaceChildren(...skins.map((skin) => {
-      const key = `server:${skin.server}:${skin.name}`;
-      const badges = [variantBadge(skin.variant), servers.length > 1 ? el("span", { class: "badge", text: skin.serverName }) : null,
-        skin.mine ? el("span", { class: "badge op", text: "我上传的" }) : null,
-        skin.uploader && !skin.mine && result.manager ? el("span", { class: "badge", text: `上传者 ${skin.uploader}` }) : null,
-        skin.deleteRequested ? el("span", { class: "badge warn", title: skin.deleteReason || "", text: "已申请删除" }) : null];
+    if (needle) entries = entries.filter((e) => e.name.toLowerCase().includes(needle) || e.uploader.includes(needle));
+    entries = [...entries].sort((a, b) => sort.value === "new" ? b.created - a.created
+      : (sort.value === "desc" ? -1 : 1) * a.name.localeCompare(b.name, "zh-CN"));
+    list.replaceChildren(...entries.slice(0, 300).map((entry) => {
+      const key = `library:${entry.id}`;
+      const badges = [variantBadge(entry.variant),
+        entry.mine ? el("span", { class: "badge op", text: "我上传的" }) : el("span", { class: "badge", text: entry.source === "import" ? `${entry.uploader} 的皮肤` : `上传者 ${entry.uploader}` }),
+        entry.deleteRequested ? el("span", { class: "badge warn", title: entry.deleteReason || "", text: "已申请删除" }) : null];
       const actions = [
-        skin.texture ? el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => { ctx.preview(textureUrl(skin.texture), skin.variant, key); draw(); } }) : null,
+        el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => { ctx.preview(libraryUrl(entry.id), entry.variant, key); draw(); } }),
+        el("a", { class: "button ghost small", href: `${libraryUrl(entry.id)}?download=1`, text: "下载" }),
         el("button", { type: "button", class: "small", text: "存到副本库", onclick: () => act(
-          () => api("POST", "/api/server-skins/save", { server: skin.server, name: skin.name }), `已把 ${skin.name} 存到你的副本库，可以在副本库里改名。`) }),
-        skin.canDelete ? el("button", { type: "button", class: "ghost small danger", text: skin.deleteRequested ? "批准删除" : "删除", onclick: () => {
-          if (confirm(`从 ${skin.serverName} 的 SkinsRestorer 删除皮肤 ${skin.name}？正在用它的玩家会恢复默认皮肤。`)) {
-            act(() => api("POST", "/api/server-skins/delete", { server: skin.server, name: skin.name }), `已删除 ${skin.name}。`);
-          }
+          () => api("POST", `/api/skin-library/${entry.id}/save`), `已把“${entry.name}”存到你的副本库，可以在副本库里应用到服务器。`) }),
+        entry.canDelete ? el("button", { type: "button", class: "ghost small danger", text: entry.deleteRequested ? "批准删除" : "删除", onclick: () => {
+          if (confirm(`从皮肤库删除“${entry.name}”？已经存到副本库的不受影响。`)) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, {}), `已删除“${entry.name}”。`);
         } }) : null,
-        skin.canDelete && skin.deleteRequested ? el("button", { type: "button", class: "ghost small", text: "驳回申请", onclick: () => act(
-          () => api("POST", "/api/server-skins/reject", { server: skin.server, name: skin.name }), "已驳回删除申请。") }) : null,
-        skin.canRequest && !skin.deleteRequested ? el("button", { type: "button", class: "ghost small danger", text: "申请删除", onclick: () => {
-          const reason = prompt(`申请删除 ${skin.name}，由 OP / owner 处理。原因（可选）：`, "");
-          if (reason !== null) act(() => api("POST", "/api/server-skins/delete", { server: skin.server, name: skin.name, reason }), "已提交删除申请。");
+        entry.canDelete && entry.deleteRequested ? el("button", { type: "button", class: "ghost small", text: "驳回申请", onclick: () => act(
+          () => api("POST", `/api/skin-library/${entry.id}/reject`, {}), "已驳回删除申请。") }) : null,
+        entry.canRequest && !entry.deleteRequested ? el("button", { type: "button", class: "ghost small danger", text: "申请删除", onclick: () => {
+          const reason = prompt(`申请删除“${entry.name}”，由 OP / owner 处理。原因（可选）：`, "");
+          if (reason !== null) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, { reason }), "已提交删除申请。");
         } }) : null,
       ];
-      return skinRow(skin.texture ? textureUrl(skin.texture) : "", skin.name, badges, actions, ctx.previewing === key);
+      return skinRow(libraryUrl(entry.id), entry.name, badges, actions, ctx.previewing === key);
     }));
-    if (!skins.length) list.append(el("li", { class: "muted", text: "没有符合条件的皮肤。" }));
+    if (!entries.length) list.append(el("li", { class: "muted", text: "没有符合条件的皮肤。" }));
+    else if (entries.length > 300) list.append(el("li", { class: "muted", text: `只显示前 300 个，请用搜索缩小范围（共 ${entries.length} 个）。` }));
   }
 
-  for (const control of [filter, sort]) control.addEventListener("change", draw);
+  const file = el("input", { type: "file", accept: "image/png" });
+  const name = el("input", { placeholder: "名称（2–32 个字符）", maxlength: "32" });
+  const variant = el("select", {}, el("option", { value: "classic", text: "经典手臂" }), el("option", { value: "slim", text: "纤细手臂" }));
+  file.addEventListener("change", async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    if (!name.value) name.value = chosen.name.replace(/\.png$/i, "").slice(0, 32);
+    try {
+      const bitmap = await createImageBitmap(chosen);
+      const canvas = el("canvas", { width: String(bitmap.width), height: String(bitmap.height) });
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      variant.value = guessSlim(canvas) ? "slim" : "classic";
+    } catch { /* the server reports what is wrong */ }
+  });
+  const upload = el("div", { class: "skin-upload" }, el("label", { class: "file", text: "选择 PNG 皮肤" }, file), name, variant,
+    el("button", { type: "button", text: "上传到皮肤库", onclick: () => {
+      const chosen = file.files[0];
+      if (!chosen) { message.textContent = "请先选择一个 64×64 的 PNG 皮肤文件"; return; }
+      act(async () => {
+        await api("POST", `/api/skin-library?name=${encodeURIComponent(name.value.trim())}&variant=${variant.value}`, chosen, "image/png");
+        file.value = ""; name.value = "";
+      }, "已上传到皮肤库。");
+    } }));
+  for (const control of [sort, show]) control.addEventListener("change", draw);
   search.addEventListener("input", draw);
-  body.append(
-    el("div", { class: "row gap" }, ...checks, el("button", { type: "button", text: "查询", onclick: query })),
-    el("div", { class: "row gap" }, servers.length > 1 ? filter : null, sort, search),
-    message, list);
+  body.append(status, el("div", { class: "row gap wrap" }, sort, show, search), message, list,
+    el("h3", { text: "上传皮肤文件" }), upload);
+  load();
 }
 
 // ------------------------------------------------------------ widget
@@ -497,8 +553,7 @@ export function renderSkinWidget(data) {
   const label = el("span", { class: "muted small" });
   const buttons = el("div", { class: "row gap" },
     el("button", { type: "button", text: "副本库", onclick: () => openCopies(ctx) }),
-    data.serverLibrary && data.skinServers.length
-      ? el("button", { type: "button", class: "ghost", text: "服务器皮肤库", onclick: () => openServerLibrary(ctx) }) : null,
+    data.serverLibrary ? el("button", { type: "button", class: "ghost", text: "皮肤库", onclick: () => openLibrary(ctx) }) : null,
     label);
   if (data.notice) message.textContent = data.notice;
   else if (data.skinName) message.textContent = `SkinsRestorer 当前皮肤：${data.skinName}`;

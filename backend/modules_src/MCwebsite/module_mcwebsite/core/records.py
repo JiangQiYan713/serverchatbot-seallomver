@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS skin_library (
 VARIANTS = ("classic", "slim")
 
 
-SKIN_FIELDS = "id, label, variant, sha256, created, active, texture_url"
+SKIN_FIELDS = "id, label, variant, sha256, created, active, texture_url, texture_value, texture_signature, servers"
 
 
 ROLES = ("guest", "player", "op", "owner")

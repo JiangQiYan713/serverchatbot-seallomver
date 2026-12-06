@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.5.0-beta.1 - 2026-12-06
+
+Pre-release (beta). Shell and plugin 1.5.0-beta.1 (no shell code change
+besides the version), module MCwebsite 1.5.0-beta.1 (works on shell
+1.3.0-alpha.1); MCserver stays 1.4.0. config_MCwebsite.yml config_version 7
+(adds `skins.library_per_player`; upgrades itself).
+
+Website
+- HTTPS from the website (owner, 网站状态 widget → 修改证书设置): self-signed,
+  certificate files or Cloudflare Origin CA, with the hostnames, Cloudflare
+  API token (stored in data_MCwebsite/certs/cloudflare-token.txt, never shown
+  again), validity, renew-before days and route proxy, and step-by-step
+  instructions for each mode (Cloudflare token permissions, SSL mode, proxied
+  ports). The new certificate is obtained and checked first; only then are
+  the `https` keys of config_MCwebsite.yml rewritten in place (comments kept,
+  backup in config-backups) and the running site switched to it without a
+  restart. `https.renew.command` cannot be set from the website.
+- Skin library stored by the website (website.db) instead of SkinsRestorer's
+  storage, which its public API cannot list and whose internals changed:
+  players upload PNG files or their copies (unique names and contents,
+  `skins.library_per_player`), download any entry, save it into their
+  copies; uploaders ask for deletion, OP / owner delete or reject.
+  The first start imports every AuthMe-registered player's skin that
+  SkinsRestorer has stored (no Mojang lookups) into the library, and as the
+  first copy of players who have none; OP / owner can import again.
+- Copies are applied to the servers the player picks (or all). The texture
+  Mojang signed is kept with the copy, so later applies skip MineSkin.
+- Data export: "解析导出包" uploads one's own package with its password and
+  shows every file as a tree: NBT (.dat) decoded with hints for common
+  player-file keys, JSON, CSV tables, text and images. Nothing is kept.
+
+Plugin
+- `web.skin.of`, `web.authme.names`; `web.skin.apply` takes and returns the
+  signed texture (`value` / `signature`).
+
 ## 1.4.1 - 2026-12-06
 
 Fixes for the inventory view. Shell and plugin 1.4.1 (no shell code change

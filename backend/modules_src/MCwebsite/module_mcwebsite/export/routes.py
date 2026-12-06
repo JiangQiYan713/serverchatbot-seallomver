@@ -1,6 +1,7 @@
 """/api/exports: request, follow, download and delete one's own data packages."""
 from __future__ import annotations
 
+import asyncio
 import secrets
 import time
 from typing import Any
@@ -11,7 +12,12 @@ from aiohttp import web
 from ..core.http import ApiError
 from ..core.records import Session
 from .collect import CONTENTS, FORMATS
+from .inspect import InspectError, inspect_package
 from .store import ACTIVE
+
+INSPECT_MAX_BYTES = 256 * 1024 * 1024
+INSPECT_CHUNK = 256 * 1024
+_INSPECTING = asyncio.Semaphore(2)  # unpacking is CPU / disk work: two at a time
 
 PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
 
@@ -131,3 +137,38 @@ class ExportRoutes:
         self.store.audit(session.name, session.role, "export.delete", target=session.name,
                          ip=self.client_ip(request), detail={"job": job["id"]})
         return web.json_response({"ok": True})
+
+    async def inspect_export(self, request: web.Request) -> web.StreamResponse:
+        """multipart {file, password}: a data package → its files, decoded
+        for the page's tree view. The upload is deleted right away."""
+        self._export_enabled()
+        self._require(request, player=True)
+        folder = self.exports.folder / "inspect"
+        folder.mkdir(parents=True, exist_ok=True)
+        temporary = folder / f"{secrets.token_hex(12)}.zip"
+        password = ""
+        size = 0
+        try:
+            reader = await request.multipart()
+            async for part in reader:
+                if part.name == "password":
+                    password = (await part.text())[:256]
+                elif part.name == "file" and size == 0:
+                    with temporary.open("wb") as output:
+                        while chunk := await part.read_chunk(INSPECT_CHUNK):
+                            size += len(chunk)
+                            if size > INSPECT_MAX_BYTES:
+                                raise ApiError(413, f"数据包不能超过 {INSPECT_MAX_BYTES // 1024 // 1024} MB")
+                            output.write(chunk)
+            if size == 0:
+                raise ApiError(400, "请选择数据包（.zip）")
+            if _INSPECTING.locked():
+                raise ApiError(429, "正在解析其他数据包，请稍后再试")
+            async with _INSPECTING:
+                try:
+                    result = await asyncio.to_thread(inspect_package, temporary, password)
+                except InspectError as error:
+                    raise ApiError(400, str(error)) from error
+        finally:
+            temporary.unlink(missing_ok=True)
+        return web.json_response(result, headers={"Cache-Control": "no-store"})

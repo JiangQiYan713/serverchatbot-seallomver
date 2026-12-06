@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 from aiohttp import web
@@ -12,7 +13,14 @@ from .bundled.sync import BUNDLED, sync_bundled
 from .config.options import WebsiteOptions
 from .core.app import WebApp
 from .core.store import WebStore
-from .https.certs import CertificateError, CertManager
+from .https.certs import CertificateError, CertManager, HttpsOptions
+from .https.editor import (
+    HttpsEditError,
+    current_settings,
+    plan_update,
+    save_token,
+    write_config,
+)
 from .inventory.icons.download import ItemAssets
 
 
@@ -25,6 +33,7 @@ class WebsiteModule(BridgeModule):
         self.runner: web.AppRunner | None = None
         self.app: WebApp | None = None
         self.error = ""
+        self._https_lock = asyncio.Lock()
         context.console_command("website", self._console, "website [status|renew]  网页模块状态 / 立即续期证书")
 
     def _minecraft(self) -> Any | None:
@@ -49,6 +58,7 @@ class WebsiteModule(BridgeModule):
             ),
             self._minecraft, self.context.http, self.certs.info, self.context.version,
         )
+        self.app.https_admin = self
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()
         site = web.TCPSite(self.runner, self.options.host, self.options.port, ssl_context=ssl_context)
@@ -61,6 +71,7 @@ class WebsiteModule(BridgeModule):
         self.app.exports.start()
         self.context.spawn(self.certs.renew_loop())
         self.context.spawn(self._purge_loop())
+        self.context.spawn(self.app.library_import_loop())
         if self._minecraft() is None:
             self.context.logger.warning("没有加载 module_MCserver：网页只能以游客身份进入。")
         self.context.logger.info(
@@ -79,6 +90,54 @@ class WebsiteModule(BridgeModule):
         if self.store is not None:
             self.store.close()
             self.store = None
+
+    # ------------------------------------------------------- HTTPS from the website
+
+    def https_settings(self) -> dict[str, Any]:
+        return {**current_settings(self.context.config.get("https"), self.options.https, self.options.port),
+                **self.certs.info()}
+
+    async def apply_https(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Obtains / checks the certificate for the new settings first; only
+        then rewrites config_MCwebsite.yml and switches the running site."""
+        async with self._https_lock:
+            raw_https = self.context.config.get("https")
+            new_raw, token = plan_update(data, raw_https, self.options.https)
+            trial_raw = {**new_raw, "cloudflare": dict(new_raw.get("cloudflare") or {})}
+            if token:
+                trial_raw["cloudflare"]["api_token"] = token
+            try:
+                options = HttpsOptions.from_config(trial_raw, self.context.data_dir, self.context.config_base)
+            except ValueError as error:
+                raise HttpsEditError(str(error)) from error
+            if self.context.config_path is None:
+                raise HttpsEditError("找不到 config_MCwebsite.yml，无法保存")
+            old = self.options.https
+            trial = CertManager(options, self.context.data_dir, self.context.http)
+            changed = (options.mode != old.mode or options.hostnames != old.hostnames or bool(token)
+                       or options.cloudflare_validity_days != old.cloudflare_validity_days)
+            if changed and options.mode != "files":
+                trial.meta_path.unlink(missing_ok=True)  # issue a new certificate for the new settings
+            try:
+                await trial.ensure()
+            except CertificateError as error:
+                raise HttpsEditError(f"证书没有生效，设置未保存：{error}") from error
+            if trial.last_error:  # renewal failed but an older certificate was still there
+                raise HttpsEditError(f"证书没有生效，设置未保存：{trial.last_error}")
+            if token:
+                path = save_token(self.context.data_dir, self.context.config_base, token)
+                new_raw["cloudflare"]["api_token"] = ""
+                new_raw["cloudflare"]["api_token_file"] = path
+            write_config(self.context.config_path, self.context.config_base / "config-backups", new_raw)
+            self.context.config["https"] = new_raw
+            self.options = replace(self.options, https=options)
+            if self.app is not None:
+                self.app.options = replace(self.app.options, https=options)
+            self.certs.reconfigure(options)
+            self.certs.last_error = ""
+            self.certs.reload()
+            self.context.logger.info("HTTPS 证书已改为 %s（%s），新连接立即使用", options.mode, "、".join(options.hostnames))
+            return self.https_settings()
 
     async def _purge_loop(self) -> None:
         """Expired sessions and login records; data packages past export.keep_hours."""

@@ -55,13 +55,44 @@ public final class SkinsRestorerSkins {
     }
 
     /**
-     * Has MineSkin sign the PNG, stores it as a SkinsRestorer custom skin and
-     * makes it the player's skin. Returns the texture URL Mojang assigned.
+     * The skin SkinsRestorer has stored for this player (set with /skin or
+     * by the website), without asking Mojang: {found, url, variant, value,
+     * signature, skin}. Players who never set one have found=false.
      */
-    public static JsonObject store(UUID id, byte[] png, boolean slim) throws Exception {
+    public static JsonObject stored(UUID id) throws Exception {
         SkinsRestorer api = api();
-        MineSkinResponse response = api.getMineSkinAPI().genSkin(png, slim ? SkinVariant.SLIM : SkinVariant.CLASSIC);
-        SkinProperty property = response.getProperty();
+        JsonObject result = new JsonObject();
+        Optional<SkinIdentifier> identifier = api.getPlayerStorage().getSkinIdOfPlayer(id);
+        Optional<SkinProperty> property = identifier.isEmpty() ? Optional.empty()
+                : api.getSkinStorage().getSkinDataByIdentifier(identifier.get());
+        if (property.isEmpty()) {
+            result.addProperty("found", false);
+            return result;
+        }
+        result.addProperty("found", true);
+        result.addProperty("skin", identifier.get().getIdentifier());
+        result.addProperty("url", PropertyUtils.getSkinTextureUrl(property.get()));
+        result.addProperty("variant", variant(PropertyUtils.getSkinVariant(property.get())));
+        result.addProperty("value", property.get().getValue());
+        result.addProperty("signature", property.get().getSignature());
+        return result;
+    }
+
+    /**
+     * Stores the skin as a SkinsRestorer custom skin and makes it the
+     * player's skin. A texture Mojang already signed (value + signature from
+     * an earlier upload) is used as it is; otherwise MineSkin signs the PNG.
+     * Returns the texture URL and the signed value for next time.
+     */
+    public static JsonObject store(UUID id, byte[] png, boolean slim, String value, String signature) throws Exception {
+        SkinsRestorer api = api();
+        SkinProperty property;
+        if (value != null && !value.isEmpty() && signature != null && !signature.isEmpty()) {
+            property = SkinProperty.of(value, signature);
+        } else {
+            MineSkinResponse response = api.getMineSkinAPI().genSkin(png, slim ? SkinVariant.SLIM : SkinVariant.CLASSIC);
+            property = response.getProperty();
+        }
         String skinName = "mcweb" + HexFormat.of().formatHex(java.security.MessageDigest
                 .getInstance("SHA-256").digest(png), 0, 8);
         api.getSkinStorage().setCustomSkinData(skinName, property);
@@ -70,6 +101,8 @@ public final class SkinsRestorerSkins {
         result.addProperty("skin", skinName);
         result.addProperty("url", PropertyUtils.getSkinTextureUrl(property));
         result.addProperty("variant", variant(PropertyUtils.getSkinVariant(property)));
+        result.addProperty("value", property.getValue());
+        result.addProperty("signature", property.getSignature());
         return result;
     }
 
