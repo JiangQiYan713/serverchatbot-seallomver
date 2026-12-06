@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.4.0 - 2026-12-06
+
+Release. Everything from 1.4.0-beta.1, plus the changes below. Shell, plugin
+and modules MCserver / MCwebsite 1.4.0 (the modules work on shell
+1.3.0-alpha.1; no shell code change besides the version).
+config_MCwebsite.yml config_version 6 (upgrades itself); plugin config
+unchanged (config-version 5).
+
+Website
+- Page design: while editing, every widget in the tab shows its real content
+  under a grey shade (the mouse cannot reach the widget), so a size can be
+  judged with what the widget actually shows. Widgets already loaded are
+  reused when entering / leaving the editor instead of loading again.
+- Inventory icons from resource packs that change only some items (furniture
+  packs such as Nyaawork):
+  - every texture / model / item definition of a pack is kept, wherever the
+    pack puts them (`textures/nw/…`, `models/custom/…`); before only
+    `item/` and `block/` folders were, so such models had no textures;
+  - pack.mcmeta overlays are applied by the server's resource pack format
+    (read from the client's version.json, or a table), so the 1.21.4+ item
+    definitions a pack keeps in an overlay are used on 1.21.4+ servers and
+    the CustomModelData overrides on older ones;
+  - models made of elements are drawn the way the game draws them in a slot:
+    every face of every element, element rotation, UV and face rotation, the
+    model's display.gui transform, the game's GUI shading, back to front.
+    Furniture, stairs, fences, anvils… now look like they do in game;
+  - item-definition tints (constant, dye, potion, firework, map colour,
+    custom_model_data defaults) and the game's own pre-1.21.4 tints
+    (firework star overlay, leather);
+  - items the packs do not change keep the vanilla textures.
+- `inventory.extra_resource_packs`: more pack URLs layered on top (for packs a
+  plugin pushes that server.properties does not list). Packs from a URL
+  without SHA-1 are downloaded again once a day. Packs extracted by
+  1.4.0-beta.1 are extracted again once.
+
+Plugin
+- Firework stars report their colour (the average of their colours).
+
 ## 1.4.0-beta.1 - 2026-12-05
 
 Pre-release (beta). Shell and plugin 1.4.0-beta.1 (no shell code change besides

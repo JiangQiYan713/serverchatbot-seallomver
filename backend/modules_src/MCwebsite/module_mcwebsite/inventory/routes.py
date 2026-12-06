@@ -75,7 +75,7 @@ class InventoryRoutes:
         """The icon set for one server's version and resource packs (servers of
         a network may differ); its download starts in the background.
         Packs: server.properties (or inventory.resource_pack_url) lowest,
-        then the packs plugins generate."""
+        then the packs plugins generate, then inventory.extra_resource_packs."""
         pack = overview.get("resourcePack") or {}
         url, sha1 = str(pack.get("url", "") or ""), str(pack.get("sha1", "") or "")
         override = self.options.resource_pack_url
@@ -84,12 +84,14 @@ class InventoryRoutes:
         elif override:
             url, sha1 = override, ""
         packs = ([url_pack(url, sha1)] if url else []) + await self._plugin_packs(server)
+        if override.casefold() != "none":
+            packs += [url_pack(extra, "") for extra in self.options.extra_pack_urls]
         version = str(overview.get("minecraftVersion", "") or "")
         key = hashlib.sha1("|".join([version, *(p.key for p in packs)]).encode()).hexdigest()[:12]
         assets = self.asset_sets.get(key)
         if assets is None:
             assets = self.asset_sets[key] = self.assets_factory()
-        if not assets.ready() or assets.version != version:
+        if not assets.ready() or assets.game_version != version:
             task = asyncio.create_task(self._prepare_assets(assets, version, packs))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)

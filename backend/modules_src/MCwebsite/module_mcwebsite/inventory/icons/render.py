@@ -4,8 +4,9 @@ from __future__ import annotations
 import io
 from typing import Any
 
+from .elements import FOLIAGE, render_elements
 from .layers import AssetLayers, _split
-from .resolve import MAX_MODEL_DEPTH, _pick_definition
+from .resolve import MAX_MODEL_DEPTH, pick_model, tint_color
 
 HEADS = {
     "player_head": "entity/player/wide/steve",
@@ -26,30 +27,33 @@ ICON_SIZE = 64
 LEATHER_DEFAULT = 0xA06540
 
 
-FOLIAGE_TINT = (0x79, 0xC0, 0x5A)
-
-
 class IconRenderer:
     def __init__(self, layers: AssetLayers):
         self.layers = layers
 
     def model_reference(self, item_id: str, cmd: float | None, item_model: str | None) -> str | None:
+        found = self.model_and_tints(item_id, cmd, item_model)
+        return found[0] if found else None
+
+    def model_and_tints(self, item_id: str, cmd: float | None, item_model: str | None) -> tuple[str, list[Any] | None] | None:
+        """The model an item shows and its tint sources (None = the game's
+        built-in tints of pre-1.21.4 versions)."""
         ns, name = _split(item_model or item_id)
         definition = self.layers.json(ns, f"items/{name}.json")
         if isinstance(definition, dict):
-            return _pick_definition(definition.get("model"), cmd)
+            return pick_model(definition.get("model"), cmd)
         reference = f"{ns}:item/{name}"
         model = self.layers.json(ns, f"models/item/{name}.json")
         if not isinstance(model, dict):
             # Some packs only have a block model for block items.
-            return f"{ns}:block/{name}" if self.layers.json(ns, f"models/block/{name}.json") else None
+            return (f"{ns}:block/{name}", None) if self.layers.json(ns, f"models/block/{name}.json") else None
         if cmd is not None:
             for override in model.get("overrides") or []:  # last match wins
                 predicate = (override or {}).get("predicate") or {}
-                value = predicate.get("custom_model_data")
+                value = predicate.get("custom_model_data") if isinstance(predicate, dict) else None
                 if isinstance(value, (int, float)) and value <= cmd and isinstance(override.get("model"), str):
                     reference = override["model"]
-        return reference
+        return reference, None
 
     def _chain(self, reference: str) -> list[tuple[str, dict[str, Any]]]:
         chain = []
@@ -71,16 +75,15 @@ class IconRenderer:
 
     def render(self, item_id: str, cmd: float | None = None, item_model: str | None = None,
                color: int | None = None) -> bytes | None:
-        reference = self.model_reference(item_id, cmd, item_model)
+        found = self.model_and_tints(item_id, cmd, item_model)
         image = None
         ns, name = _split(item_id)
         if ns == "minecraft" and not item_model and cmd is None:
             image = self._entity_item(name)
-        if image is None and reference:
-            image = self._render_model(reference, item_id, color)
+        if image is None and found:
+            image = self._render_model(found[0], item_id, color, found[1])
         if image is None:
             # Last resort: a texture named after the item.
-            _, name = _split(item_id)
             texture = self.layers.texture(f"minecraft:item/{name}") or self.layers.texture(f"minecraft:block/{name}")
             image = self._flat([texture]) if texture is not None else None
         if image is None:
@@ -89,20 +92,43 @@ class IconRenderer:
         image.save(buffer, "PNG", optimize=True)
         return buffer.getvalue()
 
-    def _render_model(self, reference: str, item_id: str, color: int | None) -> Any:
+    def _tints(self, item_id: str, color: int | None, sources: list[Any] | None) -> dict[int, int]:
+        """tintindex → RGB."""
+        if sources is not None:
+            result = {}
+            for index, source in enumerate(sources):
+                rgb = tint_color(source, color)
+                if rgb is not None:
+                    result[index] = rgb
+            return result
+        # Pre-1.21.4 the game tints these items itself.
+        _, name = _split(item_id)
+        if name == "firework_star":
+            return {1: color if color is not None else 0x8A8A8A}
+        if color is None and name.startswith("leather_"):
+            color = LEATHER_DEFAULT
+        return {0: color} if color is not None else {}
+
+    def _render_model(self, reference: str, item_id: str, color: int | None,
+                      tint_sources: list[Any] | None = None) -> Any:
         chain = self._chain(reference)
         if not chain:
             return None
         textures: dict[str, str] = {}
         elements = None
         generated = False
+        gui = None
         for name, model in chain:
             for key, value in (model.get("textures") or {}).items():
                 textures.setdefault(str(key), str(value))
             if elements is None and isinstance(model.get("elements"), list):
                 elements = model["elements"]
+            display = model.get("display")
+            if gui is None and isinstance(display, dict) and isinstance(display.get("gui"), dict):
+                gui = display["gui"]
             if name.endswith(("builtin/generated", "item/generated")):
                 generated = True
+                break
 
         def lookup(value: str | None, depth: int = 0) -> str | None:
             while value and value.startswith("#") and depth < 8:
@@ -110,19 +136,22 @@ class IconRenderer:
                 depth += 1
             return value
 
+        tints = self._tints(item_id, color, tint_sources)
         layers = [lookup(textures.get(f"layer{i}")) for i in range(5)]
         if generated or (elements is None and layers[0]):
-            images = [self.layers.texture(ref) for ref in layers if ref]
-            images = [image for image in images if image is not None]
-            if not images:
-                return None
-            if color is None and "leather_" in item_id:
-                color = LEATHER_DEFAULT
-            if color is not None and images:
-                images[0] = _tint(images[0], ((color >> 16) & 255, (color >> 8) & 255, color & 255))
-            return self._flat(images)
+            images = []
+            for index, ref in enumerate(layers):
+                image = self.layers.texture(ref) if ref else None
+                if image is None:
+                    continue
+                if index in tints:
+                    rgb = tints[index]
+                    image = _tint(image, ((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255))
+                images.append(image)
+            return self._flat(images) if images else None
         if elements:
-            return self._block(elements, lookup)
+            return render_elements(elements, lambda ref: self.layers.texture(lookup(ref) or ""), gui, tints,
+                                   FOLIAGE if tint_sources is None else None)
         particle = lookup(textures.get("particle"))
         texture = self.layers.texture(particle) if particle else None
         return self._flat([texture]) if texture is not None else None
@@ -164,34 +193,6 @@ class IconRenderer:
             canvas.alpha_composite(image.resize((ICON_SIZE, ICON_SIZE), Image.NEAREST))
         return canvas
 
-    def _block(self, elements: list[Any], lookup: Any) -> Any:
-
-        boxes = [e for e in elements if isinstance(e, dict) and isinstance(e.get("from"), list)]
-        if not boxes:
-            return None
-        low = min(float(e["from"][1]) for e in boxes)
-        high = max(float(e["to"][1]) for e in boxes)
-        main = max(boxes, key=lambda e: _volume(e))
-        faces = main.get("faces") or {}
-
-        def face(*names: str) -> Any:
-            for name in names:
-                info = faces.get(name)
-                if isinstance(info, dict):
-                    texture = self.layers.texture(lookup(info.get("texture")) or "")
-                    if texture is not None:
-                        if "tintindex" in info:
-                            texture = _tint(texture, FOLIAGE_TINT)
-                        return texture
-            return None
-
-        top = face("up", "north", "south")
-        left = face("south", "north", "west", "east")
-        right = face("east", "west", "south", "north")
-        if top is None and left is None:
-            return None
-        return self._box(top, left, right, low, high)
-
     @staticmethod
     def _box(top: Any, left: Any, right: Any, low: float, high: float) -> Any:
         """An isometric box: ``low``/``high`` are the model's y range (0–16)."""
@@ -213,14 +214,6 @@ class IconRenderer:
         if top is not None:
             _paste_face(canvas, top, l_, t, b)
         return canvas
-
-
-def _volume(element: dict[str, Any]) -> float:
-    try:
-        a, b = element["from"], element["to"]
-        return abs((b[0] - a[0]) * (b[1] - a[1]) * (b[2] - a[2]))
-    except (KeyError, TypeError, IndexError):
-        return 0.0
 
 
 def _tint(image: Any, rgb: tuple[int, int, int]) -> Any:

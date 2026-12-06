@@ -85,16 +85,40 @@ export function cardFrame(widget, item, layout) {
   return { card, header, body };
 }
 
+// Widget bodies already loaded, handed between the page and the design
+// editor so entering / leaving the editor (and redrawing it) does not load
+// every widget again. Filled while editing, emptied by the next normal render.
+const loaded = new Map();
+
+export function keepLoaded() {
+  for (const card of document.querySelectorAll("#app .board > .card")) {
+    const body = card.querySelector(".card-body");
+    if (body && !loaded.has(card.dataset.widget)) loaded.set(card.dataset.widget, body);
+  }
+}
+
+// The loaded body of a widget (reused when one is kept), loading it if not.
+export function widgetBody(id) {
+  const kept = loaded.get(id);
+  if (kept) return kept;
+  const body = el("div", { class: "card-body" });
+  loaded.set(id, body);
+  loadWidget(id, body);
+  return body;
+}
+
 export function renderBoard(layout, tabId) {
   const tab = layout.tabs.find((t) => t.id === tabId);
   const app = document.getElementById("app");
   if (!tab) {
+    loaded.clear();
     app.replaceChildren(el("p", { class: "muted center", text: "还没有可以显示的标签页。点右上角“网页风格设计”添加。" }));
     return;
   }
   const known = new Map(me.widgets.map((w) => [w.id, w]));
   const items = tab.widgets.filter((item) => known.has(item.id));
   if (!items.length) {
+    loaded.clear();
     app.replaceChildren(el("p", { class: "muted center",
       text: `“${tab.name}”里还没有组件。点右上角“网页风格设计”，把组件放进这个标签页。` }));
     return;
@@ -102,9 +126,11 @@ export function renderBoard(layout, tabId) {
   const grid = board(items);
   for (const item of items) {
     const { card, body } = cardFrame(known.get(item.id), item, layout);
+    const kept = loaded.get(item.id);
+    if (kept) { kept.inert = false; body.replaceWith(kept); } else loadWidget(item.id, body);
     grid.append(card);
-    loadWidget(item.id, body);
   }
+  loaded.clear();
   app.replaceChildren(grid);
 }
 

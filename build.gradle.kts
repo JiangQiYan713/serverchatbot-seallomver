@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "1.4.0-beta.1"
+version = "1.4.0"
 
 repositories {
     mavenCentral()
@@ -67,6 +67,7 @@ tasks {
 
     processResources {
         filteringCharset = "UTF-8"
+        inputs.property("version", project.version)  // rebuild plugin.yml when the version changes
         filesMatching("plugin.yml") {
             expand("version" to project.version)
         }

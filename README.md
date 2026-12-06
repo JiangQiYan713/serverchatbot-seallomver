@@ -289,7 +289,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - **网页风格设计**（顶栏右上角按钮，点一下进入编辑，再点“保存并使用”）：
   - 顶栏的**标签页**（大类）由每个人自己新建、命名、排序、隐藏，例如 首页 / 仪表盘 / 个人游戏信息 / 账号安全 / 管理运维；“文件分享”固定在最后，也可以隐藏。
   - 把组件放进当前标签页：每个组件只能放在一个标签页里，放好后它就不在“未分配”列表里了，移除后才回来。
-  - 页面是一行 10 格的正方形网格，只在拖动或改大小时显示网格线。拖动标题栏移动，拖动右下角改大小；每个组件有自己的最小格数，宽度最多 10 格，高度不限。组件不会重叠，挤到的组件自动往下让。可以全局或按组件设置“组件与网格线之间留间隙”。
+  - 页面是一行 10 格的正方形网格，只在拖动或改大小时显示网格线。拖动标题栏移动，拖动右下角改大小；编辑时组件照常显示真实内容，上面盖一层灰色蒙版（点不到组件），方便按实际内容判断尺寸；每个组件有自己的最小格数，宽度最多 10 格，高度不限。组件不会重叠，挤到的组件自动往下让。可以全局或按组件设置“组件与网格线之间留间隙”。
   - 手机上组件按位置顺序排成一列。布局随账号同步，只属于自己，不会分享给别人；游客的只存在浏览器里。
   - 默认只有“首页”标签页，里面只有“服务器概况”。只有放进标签页、并且正在显示该标签页的组件才会加载，每个组件加载时都有进度条。
   - 编辑面板里还有主题和**会话**：第一行“退出当前账号”，下面列出这个账号在其它设备上的登录，可以逐个或全部退出。
@@ -312,7 +312,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 - “我的背包”显示背包、盔甲、副手、快捷栏和末影箱，悬停查看名称、附魔（游戏里隐藏的附魔会标出来）、药水效果、耐久、描述。附魔物品、附魔书、带附魔光效组件的物品有光效；药水按效果显示颜色；**头颅**显示它自己的皮肤。在线玩家直接读取，离线玩家需要 OpenInv（不会让玩家上线，也不会触发上线事件）。
 - 点**潜影盒**（带颜色）、**收纳袋**或 **Slimefun 背包**（官方版和汉化版都支持，离线玩家也可以）查看里面的物品。
-- 物品图标 = 原版材质 + 资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称）。资源包按顺序叠加：`server.properties` 的 `resource-pack`（或 `inventory.resource_pack_url`），再叠加插件生成的资源包——ItemsAdder、Oraxen、Nexo、CraftEngine、ModelEngine 的输出文件会自动找到，其它的写在插件配置 `website.resource-packs` 里（`inventory.server_packs` 控制是否读取）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。下载都走后台的线路检测。
+- 物品图标 = 原版材质 + 资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称）。资源包按顺序叠加：`server.properties` 的 `resource-pack`（或 `inventory.resource_pack_url`），再叠加插件生成的资源包——ItemsAdder、Oraxen、Nexo、CraftEngine、ModelEngine 的输出文件会自动找到，其它的写在插件配置 `website.resource-packs` 里（`inventory.server_packs` 控制是否读取）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。只修改部分物品的资源包（例如 Nyaawork 家具包）也能用：资源包里任何目录下的模型和材质都会读取（如 `textures/nw/`、`models/custom/`）；`pack.mcmeta` 的覆盖层（overlays）按服务器版本对应的资源包格式启用（1.21.4+ 用物品定义，旧版本用 CustomModelData 覆盖）；由多个方块元素组成的 3D 模型按游戏物品栏里的角度画出；资源包没改到的物品继续用原版材质。由插件推送、`server.properties` 里没有的资源包，可以把下载地址写进 `inventory.extra_resource_packs`（没有 SHA-1 的网址每天重新下载一次）。下载都走后台的线路检测。
 
 **离线玩家的数据**：插件查找玩家的方式与 `/papi parse <玩家名>` 和 ParseOther 扩展完全相同（在线玩家，否则 `Bukkit.getOfflinePlayer(玩家名)`），所以网页显示的 UUID 与 `/papi parse <玩家名> %player_uuid%` 一致；即使 playerdata 里同一个名字有多个 UUID 的存档（换过正版 / 离线模式、接入群组服、导入旧存档），也不会取错。离线玩家的 PAPI 变量按离线玩家解析，结果与 `/papi parse` 相同；只认在线玩家的扩展再用 OpenInv 读取存档试一次，仍解析不了就显示原文。后台**不保存**玩家离线前的旧值（1.3.0 及以前的缓存表会在启动时删除）。皮肤组件会显示 SkinsRestorer 当前的皮肤名（`skins.name_placeholder`，默认 `%skinsrestorer_skin_name%`；旧版 SkinsRestorer 用 `%skinsrestorer_getSkinName%`，也可以写 ParseOther 的 `%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%`）。
 

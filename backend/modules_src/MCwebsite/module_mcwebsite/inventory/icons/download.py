@@ -18,7 +18,15 @@ import aiohttp
 
 from app.network import RouteSessions, read_limited
 
-from .layers import AssetError, AssetLayers, _split, extract_assets, write_member
+from .layers import (
+    AssetError,
+    AssetLayers,
+    _format_number,
+    _split,
+    extract_assets,
+    pack_roots,
+    write_member,
+)
 from .render import IconRenderer
 
 LOGGER = logging.getLogger("matrix_bridge.module.MCwebsite")
@@ -39,6 +47,51 @@ MAX_JSON_BYTES = 32 * 1024 * 1024
 COMPLETE = ".complete"
 
 
+# Packs extracted by 1.4.0-beta.1 kept only textures/item|block and no
+# overlays; a new marker makes them extract again.
+PACK_COMPLETE = ".complete-2"
+
+
+# Resource pack format of each release, for picking pack overlays when the
+# vanilla client (whose version.json says it) is not downloaded.
+PACK_FORMATS = {
+    "1.20": 15, "1.20.1": 15, "1.20.2": 18, "1.20.3": 22, "1.20.4": 22, "1.20.5": 32, "1.20.6": 32,
+    "1.21": 34, "1.21.1": 34, "1.21.2": 42, "1.21.3": 42, "1.21.4": 46, "1.21.5": 55, "1.21.6": 63,
+    "1.21.7": 64, "1.21.8": 64, "1.21.9": 69, "1.21.10": 69, "1.21.11": 75,
+}
+
+
+def pack_format_of(version: str, vanilla: Path | None) -> float | None:
+    """The resource pack format of ``version``: from the client's
+    version.json kept beside the vanilla assets, else the table above."""
+    if vanilla is not None:
+        try:
+            value = json.loads((vanilla / "pack-format.json").read_text(encoding="utf-8"))
+            if isinstance(value, (int, float)):
+                return float(value)
+        except (OSError, ValueError):
+            pass
+    known = PACK_FORMATS.get(version)
+    return float(known) if known is not None else None
+
+
+def client_pack_format(archive: zipfile.ZipFile) -> float | None:
+    """version.json "pack_version": {"resource": 46} or
+    {"resource_major": 69, "resource_minor": 0} (1.21.9+)."""
+    try:
+        info = json.loads(archive.read("version.json").decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, ValueError):
+        return None
+    pack = info.get("pack_version") if isinstance(info, dict) else None
+    if isinstance(pack, int):
+        return float(pack)
+    if not isinstance(pack, dict):
+        return None
+    if "resource_major" in pack:
+        return _format_number([pack.get("resource_major"), pack.get("resource_minor", 0)])
+    return _format_number(pack.get("resource"))
+
+
 @dataclass(frozen=True)
 class PackSource:
     """One resource pack: from a URL (server.properties / config), or read
@@ -50,8 +103,11 @@ class PackSource:
     fetch: Callable[[int], Awaitable[bytes]] | None = None  # (size limit) → zip bytes
 
 
-def url_pack(url: str, sha1: str) -> PackSource:
-    return PackSource(hashlib.sha1((url + "|" + sha1).encode()).hexdigest()[:16], url, url=url, sha1=sha1)
+def url_pack(url: str, sha1: str, now: float | None = None) -> PackSource:
+    """A pack from a URL. Without a SHA-1 nothing says when the file changes,
+    so it is downloaded again once a day."""
+    version = sha1 or f"day-{int((time.time() if now is None else now) // 86400)}"
+    return PackSource(hashlib.sha1((url + "|" + version).encode()).hexdigest()[:16], url, url=url, sha1=sha1)
 
 
 class ItemAssets:
@@ -62,7 +118,9 @@ class ItemAssets:
         self.http = http
         self.vanilla_enabled = vanilla
         self.pack_max_bytes = pack_max_bytes
-        self.version = ""
+        self.version = ""          # the vanilla assets downloaded ("" when vanilla is off)
+        self.game_version = ""     # the server's Minecraft version, for pack overlays
+        self.pack_format: float | None = None
         self.pack_keys: tuple[str, ...] = ()   # lowest first; later packs override earlier ones
         self.pack_labels: list[str] = []
         self.key = ""  # set by the web app: which (version, pack) this set is
@@ -79,7 +137,8 @@ class ItemAssets:
             return
         async with self._lock:
             try:
-                changed = False
+                changed = version != self.game_version
+                self.game_version = version
                 if self.vanilla_enabled and version and version != self.version:
                     await self._ensure_vanilla(version)
                     self.version = version
@@ -107,10 +166,15 @@ class ItemAssets:
                 LOGGER.warning("物品材质准备失败：%s", self.error)
 
     def _reset(self) -> None:
-        roots = [self.root / f"pack-{key}" for key in reversed(self.pack_keys)
-                 if (self.root / f"pack-{key}" / COMPLETE).is_file()]
-        if self.version:
-            roots.append(self.root / f"vanilla-{self.version}")
+        vanilla = self.root / f"vanilla-{self.version}" if self.version else None
+        self.pack_format = pack_format_of(self.version or self.game_version, vanilla)
+        roots = []
+        for key in reversed(self.pack_keys):
+            folder = self.root / f"pack-{key}"
+            if (folder / PACK_COMPLETE).is_file():
+                roots.extend(pack_roots(folder, self.pack_format))
+        if vanilla is not None:
+            roots.append(vanilla)
         if self._renderer is not None:
             self._renderer.layers.close()
         self._renderer = IconRenderer(AssetLayers(roots))
@@ -127,7 +191,7 @@ class ItemAssets:
         return self._renderer is not None
 
     def info(self) -> dict[str, Any]:
-        return {"status": self.status, "error": self.error, "version": self.version,
+        return {"status": self.status, "error": self.error, "version": self.version or self.game_version,
                 "resourcePack": bool(self.pack_labels), "packs": list(self.pack_labels)}
 
     def name(self, key: str) -> str | None:
@@ -199,6 +263,9 @@ class ItemAssets:
         shutil.rmtree(temporary, ignore_errors=True)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             count = await asyncio.to_thread(extract_assets, archive, temporary, only_minecraft=True)
+            pack_format = client_pack_format(archive)
+        if pack_format is not None:
+            (temporary / "pack-format.json").write_text(json.dumps(pack_format), encoding="utf-8")
         index_url = (details.get("assetIndex") or {}).get("url")
         if index_url:
             index = await self._get_json(index_url)
@@ -218,7 +285,7 @@ class ItemAssets:
 
     async def _ensure_pack(self, pack: PackSource) -> None:
         target = self.root / f"pack-{pack.key}"
-        if (target / COMPLETE).is_file() and any(target.glob("*.zip")):
+        if (target / PACK_COMPLETE).is_file():
             return
         self.status = f"正在下载资源包 {pack.label}"
         LOGGER.info("正在下载资源包 %s ……", pack.label)
@@ -235,7 +302,7 @@ class ItemAssets:
                 count = await asyncio.to_thread(extract_assets, archive, temporary, only_minecraft=False)
         except zipfile.BadZipFile as error:
             raise AssetError("资源包不是有效的 zip") from error
-        (temporary / COMPLETE).write_text(pack.label, encoding="utf-8")
+        (temporary / PACK_COMPLETE).write_text(pack.label, encoding="utf-8")
         shutil.rmtree(target, ignore_errors=True)
         temporary.rename(target)
         LOGGER.info("资源包 %s 已就绪（%d 个文件）", pack.label, count)

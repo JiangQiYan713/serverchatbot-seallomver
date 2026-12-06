@@ -13,7 +13,7 @@
 #         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
 
-config_version: 5
+config_version: 6
 
 site:
   # 网页标题
@@ -122,6 +122,10 @@ inventory:
   # 是否通过插件读取 MC 服务器上由插件生成 / 推送的资源包（ItemsAdder、Oraxen、Nexo、CraftEngine，
   # 以及插件配置 website.resource-packs 里列出的 zip）。它们叠加在 server.properties 的资源包之上。
   server_packs: true
+  # 额外的资源包下载地址（http/https 的 zip），按顺序叠加在上面两种之上（越靠后优先级越高）。
+  # 适用于由插件推送、server.properties 里没有的资源包；只修改部分物品的资源包也可以，没改到的物品用原版材质。
+  # 例如：["https://example.com/server-pack.zip"]
+  extra_resource_packs: []
 
 password:
   # 允许玩家在“账号安全”里用旧密码修改自己的 AuthMe 密码；OP / owner 在“管理员”组件里修改别人的密码

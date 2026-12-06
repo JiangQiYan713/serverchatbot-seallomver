@@ -3,7 +3,7 @@
 // 主题，以及会话（第一行是“退出当前账号”）。点顶栏右上角按钮进入，再点一次保存并使用。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, el, me, time } from "./core.js";
-import { SHARE_TAB, board, cardFrame, placeCard, renderTabsBar, shareVisible, view } from "./dashboard.js";
+import { SHARE_TAB, board, cardFrame, keepLoaded, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
 import { COLUMNS, freeSpot, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
 
 let draft = null;
@@ -16,6 +16,7 @@ export function isEditing() {
 export function startDesign(done) {
   draft = structuredClone(me.settings);
   onFinish = done;
+  keepLoaded();
   view.editing = true;
   document.body.classList.add("designing");
   const button = document.getElementById("design");
@@ -153,12 +154,12 @@ function sessionsSection() {
   });
   box.append(el("div", { class: "session-row first" }, el("span", { text: `${me.name}（${me.roleName}）· 当前设备` }), logout));
   if (me.guest) return box;
-  const list = el("div", { class: "muted small", text: "读取其它设备…" });
+  const list = el("div", { class: "muted small other-sessions", text: "读取其它设备…" });
   box.append(list);
   api("GET", "/api/sessions").then((data) => {
     const others = data.sessions.filter((s) => !s.current);
     if (!others.length) { list.replaceChildren(el("p", { class: "muted small", text: "没有其它设备登录这个账号。" })); return; }
-    list.replaceChildren(...others.map((s) => el("div", { class: "session-row" },
+    list.replaceChildren(el("p", { class: "muted small", text: `其它设备（${others.length}）` }), ...others.map((s) => el("div", { class: "session-row" },
       el("span", { text: `${s.ip || "未知 IP"} · 登录于 ${time(s.created)} · 最近活动 ${time(s.lastSeen)}` }),
       el("button", { type: "button", class: "ghost small", text: "退出该设备",
         onclick: async () => { await api("DELETE", `/api/sessions/${s.id}`).catch((e) => alert(e.message)); draw(); } }))),
@@ -220,8 +221,13 @@ function editBoard(tab) {
     header.append(size, el("span", { class: "card-tools" }, gapButton,
       el("button", { type: "button", class: "ghost small danger", text: "移除", title: "移出这个标签页（回到未分配）",
         onclick: () => { tab.widgets.splice(tab.widgets.indexOf(item), 1); draw(); } })));
-    body.replaceChildren(el("p", { class: "muted small", text: widget.description }),
-      el("p", { class: "muted small", text: `最小 ${widget.minW}×${widget.minH} 格` }));
+    // The real widget, under a grey shade the mouse cannot pass through, so
+    // the size can be judged with the actual content.
+    const live = widgetBody(item.id);
+    live.inert = true;
+    body.replaceWith(el("div", { class: "design-preview" }, live,
+      el("div", { class: "design-shade", title: widget.description },
+        el("span", { class: "design-shade-text", text: `${widget.description} · 最小 ${widget.minW}×${widget.minH} 格` }))));
     const handle = el("span", { class: "resize-handle", title: "拖动改变大小", "aria-hidden": "true" });
     card.append(handle);
     header.classList.add("drag-handle");

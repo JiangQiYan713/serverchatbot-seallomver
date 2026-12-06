@@ -13,6 +13,7 @@ import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.FireworkEffectMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -129,6 +130,8 @@ public final class ItemJson {
             color = leather.getColor();
         } else if (meta instanceof PotionMeta potion) {
             color = potion(potion, result);
+        } else if (meta instanceof FireworkEffectMeta star && star.hasEffect()) {
+            color = average(star.getEffect().getColors());
         }
         if (color != null) {
             result.addProperty("color", color.asRGB());
@@ -258,6 +261,23 @@ public final class ItemJson {
         } catch (RuntimeException | LinkageError older) {
             return null;
         }
+    }
+
+    /** The colour the game gives a firework star: the average of its colours. */
+    static Color average(List<Color> colors) {
+        if (colors == null || colors.isEmpty()) {
+            return null;
+        }
+        int red = 0;
+        int green = 0;
+        int blue = 0;
+        for (Color color : colors) {
+            red += color.getRed();
+            green += color.getGreen();
+            blue += color.getBlue();
+        }
+        int count = colors.size();
+        return Color.fromRGB(red / count, green / count, blue / count);
     }
 
     /** ItemMeta#getItemModel (the item_model component, 1.21.2+), by reflection. */

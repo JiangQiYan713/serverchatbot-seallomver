@@ -118,7 +118,6 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
   .board { display: flex; flex-direction: column; gap: 10px; }
   .board > .card { margin: 0; height: min(calc(var(--h) * 64px + 40px), 85vh); }
   .board > .card.no-gap { border-radius: var(--radius); }
-  .board.editing > .card { height: auto; }
 }
 
 /* 网页风格设计（编辑状态） */
@@ -138,6 +137,14 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .board.editing > .card { outline: 1px dashed var(--accent); }
 .board.editing .drag-handle { cursor: move; touch-action: none; user-select: none; }
 .board.editing .card-tools { display: flex; gap: 4px; margin-left: auto; }
+/* 编辑时组件照常显示内容，上面盖一层灰色蒙版（鼠标点不到组件），用来按真实内容判断尺寸 */
+.design-preview { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.design-preview > .card-body { overflow: hidden; }
+.design-shade { position: absolute; inset: -2px; background: rgba(110, 118, 128, 0.45); border-radius: 6px;
+  display: flex; align-items: flex-end; justify-content: center; padding: 6px; cursor: default; }
+.design-shade-text { font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.45); border-radius: 6px; padding: 2px 8px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resize-handle { z-index: 2; }
 .size-label { font-size: 12px; color: var(--muted); }
 .resize-handle { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
   background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-radius: 0 0 6px 0; }
@@ -145,6 +152,8 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .sessions { display: grid; gap: 6px; }
 .session-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px;
   border: 1px solid var(--border); border-radius: 8px; font-size: 13px; flex-wrap: wrap; }
+.other-sessions { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
+.other-sessions > p { margin: 0; }
 .session-row.first { border-color: var(--danger); }
 button.danger:not(.ghost) { background: var(--danger); border-color: var(--danger); color: #fff; }
 .big { font-size: 32px; font-weight: 600; line-height: 1.1; }

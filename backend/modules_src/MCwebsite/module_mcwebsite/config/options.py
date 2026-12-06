@@ -88,6 +88,7 @@ class WebsiteOptions:
     css_library_per_player: int = 5
     server_skin_library: bool = True
     server_packs: bool = True
+    extra_pack_urls: tuple[str, ...] = ()
     plugins_check_latest: bool = True
     plugins_cache_seconds: int = 12 * 3600
     feedback_repository: str = "JiangQiYan713/serverchatbot-seallomver"
@@ -118,6 +119,10 @@ class WebsiteOptions:
         pack_url = str(inventory.get("resource_pack_url", "") or "").strip()
         if pack_url and pack_url.casefold() != "none" and urlsplit(pack_url).scheme not in {"http", "https"}:
             raise ValueError("inventory.resource_pack_url 必须是 http(s) 网址、none 或留空")
+        extra_packs = inventory.get("extra_resource_packs") or []
+        if not isinstance(extra_packs, list) or len(extra_packs) > 10 or any(
+                not isinstance(u, str) or urlsplit(u.strip()).scheme not in {"http", "https"} for u in extra_packs):
+            raise ValueError("inventory.extra_resource_packs 必须是最多 10 个 http(s) 网址的列表")
 
         public_url = str(server.get("public_url", "") or "").strip().rstrip("/")
         origin = ""
@@ -186,6 +191,7 @@ class WebsiteOptions:
             css_library_per_player=_int(custom, "max_public_per_player", 5, "customization", low=0),
             server_skin_library=_bool(skins, "server_library", True, "skins"),
             server_packs=_bool(inventory, "server_packs", True, "inventory"),
+            extra_pack_urls=tuple(u.strip() for u in extra_packs),
             plugins_check_latest=_bool(plugins, "check_latest", True, "plugins"),
             plugins_cache_seconds=_int(plugins, "cache_hours", 12, "plugins") * 3600,
             feedback_repository=repository,

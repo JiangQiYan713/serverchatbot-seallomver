@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -49,43 +50,150 @@ def segment_of(rest: str) -> str:
     return rest.split("/", 1)[0]
 
 
+PACK_KINDS = ("textures/", "models/", "items/")
+
+
+def _kept(ns: str, rest: str, *, only_minecraft: bool) -> bool:
+    if rest in KEPT_LANGS:
+        return True
+    if only_minecraft:  # the client jar: only item / block assets and a few entity textures
+        return ns == "minecraft" and (rest.startswith(KEPT_KINDS) or rest in KEPT_ENTITY)
+    # A resource pack: every model, item definition and texture, wherever the
+    # pack keeps them (furniture packs use folders such as textures/nw/ or
+    # models/custom/, referenced as "minecraft:nw/…").
+    return rest.startswith(PACK_KINDS)
+
+
+def overlay_entries(mcmeta: Any) -> list[dict[str, Any]]:
+    """pack.mcmeta "overlays.entries", each {"directory", "low", "high"}
+    (pack format range, inclusive), in the order listed (later wins)."""
+    entries: list[dict[str, Any]] = []
+    overlays = mcmeta.get("overlays") if isinstance(mcmeta, dict) else None
+    listed = overlays.get("entries") if isinstance(overlays, dict) else None
+    for entry in listed if isinstance(listed, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("directory"), str):
+            continue
+        directory = entry["directory"]
+        if not OVERLAY_DIRECTORY.fullmatch(directory):
+            continue
+        low, high = _format_range(entry)
+        if low is None:
+            continue
+        entries.append({"directory": directory, "low": low, "high": high})
+    return entries
+
+
+OVERLAY_DIRECTORY = re.compile(r"[a-z0-9_.-]{1,64}")
+
+
+def _format_number(value: Any) -> float | None:
+    """A pack format: 46, or [69, 0] / 69.0 (major.minor, 1.21.9+)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, list) and value and all(isinstance(v, int) and not isinstance(v, bool) for v in value):
+        return float(value[0]) + (float(value[1]) / 1000 if len(value) > 1 else 0.0)
+    return None
+
+
+def _format_range(entry: dict[str, Any]) -> tuple[float | None, float | None]:
+    low = _format_number(entry.get("min_format"))
+    high = _format_number(entry.get("max_format"))
+    formats = entry.get("formats")
+    if isinstance(formats, dict):
+        low = low if low is not None else _format_number(formats.get("min_inclusive"))
+        high = high if high is not None else _format_number(formats.get("max_inclusive"))
+    elif isinstance(formats, list) and len(formats) == 2:
+        low = low if low is not None else _format_number(formats[0])
+        high = high if high is not None else _format_number(formats[1])
+    elif formats is not None:
+        single = _format_number(formats)
+        low = low if low is not None else single
+        high = high if high is not None else single
+    if low is None and high is not None:
+        low = 0.0
+    if low is not None and high is None:
+        high = low
+    return low, high
+
+
+def overlays_for(entries: list[dict[str, Any]], pack_format: float | None) -> list[str]:
+    """The overlay directories that apply to a game of ``pack_format``,
+    highest priority first."""
+    if pack_format is None:
+        return []
+    major = float(int(pack_format))
+    chosen = [e["directory"] for e in entries
+              if e["low"] is not None and int(e["low"]) <= major <= int(e["high"])]
+    return list(reversed(chosen))
+
+
 def extract_assets(archive: zipfile.ZipFile, target: Path, *, only_minecraft: bool) -> int:
-    """Copies assets/<ns>/{textures,models,items,lang} files out of a client
-    jar or resource pack zip into the segment archives in ``target``.
+    """Copies the assets a renderer needs out of a client jar or resource
+    pack zip into the segment archives in ``target``. A pack's overlay
+    folders (pack.mcmeta "overlays") go into ``target/overlays/<dir>/`` and
+    their format ranges into ``target/overlays.json``.
     Returns the number of files kept."""
     target.mkdir(parents=True, exist_ok=True)
-    writers: dict[str, zipfile.ZipFile] = {}
+    overlays: list[dict[str, Any]] = []
+    if not only_minecraft:
+        try:
+            overlays = overlay_entries(json.loads(archive.read("pack.mcmeta").decode("utf-8-sig")))
+        except (KeyError, UnicodeDecodeError, ValueError, zipfile.BadZipFile):
+            overlays = []
+    directories = {e["directory"] for e in overlays}
+    writers: dict[tuple[str, str], zipfile.ZipFile] = {}
     count = 0
     try:
         for info in archive.infolist():
             name = info.filename
-            if info.is_dir() or "\\" in name or not name.startswith("assets/"):
+            if info.is_dir() or "\\" in name:
                 continue
+            layer = ""
+            if not name.startswith("assets/"):
+                head, _, tail = name.partition("/")
+                if head not in directories or not tail.startswith("assets/"):
+                    continue
+                layer, name = head, tail
             parts = name.split("/", 2)
             if len(parts) < 3:
                 continue
             _, ns, rest = parts
-            if only_minecraft and ns != "minecraft":
-                continue
-            if not (rest.startswith(KEPT_KINDS) or rest in KEPT_LANGS or (ns == "minecraft" and rest in KEPT_ENTITY)):
+            if not _kept(ns, rest, only_minecraft=only_minecraft):
                 continue
             if not _safe_relative(name) or not rest.endswith((".png", ".json", ".mcmeta")):
                 continue
             if info.file_size > 4 * 1024 * 1024:
                 continue
-            write_member(writers, target, name, archive.read(info))
+            folder = target / "overlays" / layer if layer else target
+            write_member(writers, folder, name, archive.read(info), key=layer)
             count += 1
     finally:
         for writer in writers.values():
             writer.close()
+    if overlays:
+        (target / "overlays.json").write_text(json.dumps(overlays), encoding="utf-8")
     return count
 
 
-def write_member(writers: dict[str, zipfile.ZipFile], target: Path, name: str, data: bytes) -> None:
+def pack_roots(root: Path, pack_format: float | None) -> list[Path]:
+    """A pack's layer folders for a game of ``pack_format``: the overlays
+    that apply (highest priority first), then the pack itself."""
+    try:
+        entries = json.loads((root / "overlays.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        entries = []
+    roots = [root / "overlays" / d for d in overlays_for(entries if isinstance(entries, list) else [], pack_format)]
+    return [r for r in roots if r.is_dir()] + [root]
+
+
+def write_member(writers: dict[Any, zipfile.ZipFile], target: Path, name: str, data: bytes, key: str = "") -> None:
     segment = segment_of(name.split("/", 2)[2])
-    writer = writers.get(segment)
+    writer = writers.get((key, segment))
     if writer is None:
-        writer = writers[segment] = zipfile.ZipFile(target / f"{segment}.zip", "a")
+        target.mkdir(parents=True, exist_ok=True)
+        writer = writers[(key, segment)] = zipfile.ZipFile(target / f"{segment}.zip", "a")
     method = zipfile.ZIP_STORED if name.endswith(".png") else zipfile.ZIP_DEFLATED
     writer.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, compress_type=method, compresslevel=9)
 
