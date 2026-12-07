@@ -43,6 +43,8 @@ WIDGETS: tuple[Widget, ...] = (
            min_w=3, min_h=3, w=6, h=5),
     Widget("leaderboard", "排行榜", "guest", requires="ajLeaderboards",
            description="ajLeaderboards 的各个排行榜：前几名和我的名次", min_w=3, min_h=3, w=5, h=5),
+    Widget("birthday", "生日", "player", description="设置自己的生日；生日当天网页特效和游戏内祝福，最近过生日的玩家",
+           min_w=3, min_h=3, w=4, h=4),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
@@ -101,7 +103,7 @@ def allowed(widget: Widget, role: str) -> bool:
 
 
 def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: bool = True,
-              leaderboard: str | None = "guest") -> list[Widget]:
+              leaderboard: str | None = "guest", birthday: bool = True) -> list[Widget]:
     """``leaderboard``: lowest role that sees the leaderboard widget, None = turned off."""
     result = []
     for widget in WIDGETS:
@@ -114,6 +116,8 @@ def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: boo
         if widget.id == "map" and not dynmap:
             continue
         if widget.id == "css" and not css:
+            continue
+        if widget.id == "birthday" and not birthday:
             continue
         result.append(widget)
     return result

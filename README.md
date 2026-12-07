@@ -274,7 +274,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
   - Slimefun（官方版或汉化版）：背包里 Slimefun 背包的内容；
   - ItemsAdder / Oraxen / Nexo / CraftEngine 等：网页读取它们生成的资源包来画物品图标；
   - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）；
-  - ajLeaderboards（排行榜组件）。
+  - ajLeaderboards（排行榜组件）；
+  - ViaVersion / ViaBackwards / ViaRewind（服务器概况里列出可以进入的客户端版本范围），ProtocolSupport、Geyser / floodgate（只列出名称）。
 - “插件检测”组件（只有 OP / owner 可见）列出每台服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关），并按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查询最新版本（`plugins.check_latest`）。
 
 登录与权限：
@@ -282,7 +283,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 | 身份 | 怎么得到 | 能看到的组件 |
 |---|---|---|
 | 游客 | “以游客身份进入” | 服务器概况、排行榜（`leaderboards.guests`） |
-| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、自定义 CSS、用户反馈、地图；“文件分享”标签页 |
+| 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、自定义 CSS、用户反馈、地图、生日；“文件分享”标签页 |
 | OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、管理员（改密码、全部敏感操作记录）、插件检测；上传和管理分享文件 |
 | owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
 
@@ -294,7 +295,14 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
   - 手机上组件按位置顺序排成一列。布局随账号同步，只属于自己，不会分享给别人；游客的只存在浏览器里。
   - 默认只有“首页”标签页，里面只有“服务器概况”。只有放进标签页、并且正在显示该标签页的组件才会加载，每个组件加载时都有进度条。
   - 编辑面板里还有主题和**会话**：第一行“退出当前账号”，下面列出这个账号在其它设备上的登录，可以逐个或全部退出。
-- **自定义 CSS** 组件：自己的 CSS 只对自己生效；可以用不重复的名称、浅色 / 深色 / 其它分类发布到**公共 CSS 库**，其他人可以预览和选用（每人最多发布 `customization.max_public_per_player` 份，OP / owner 不限，作者和 OP / owner 可以修改或删除）。
+- **自定义 CSS** 组件：自己的 CSS 只对自己生效。
+  - 编辑区类似记事本 / Notepad++：行号、CSS 语法着色（注释、选择器、属性、值、数字、颜色等），底部显示行列号；配色来自 `--code-*` 变量，自定义 CSS 也能改编辑器的样子。编辑区显示**当前启用**的 CSS（选用了公共库的 CSS 时显示它的内容，修改后保存会成为自己的 CSS，不改动公共库）。
+  - “示例 CSS”按钮：列出网页所有可以改的变量和元素（颜色、圆角、字体、顶栏、按钮、弹窗、各组件），可以复制或直接放进编辑区。
+  - 可以用不重复的名称、浅色 / 深色 / 其它分类发布到**公共 CSS 库**，其他人可以预览和选用（每人最多发布 `customization.max_public_per_player` 份，OP / owner 不限，作者和 OP / owner 可以修改或删除）。公共库上方标出当前正在使用哪一份，正在使用的那份“使用”按钮变灰（“使用中”）。
+  - **审核**（`customization.review`，默认开启）：玩家发布的 CSS 要 OP / owner 点“通过”才进入公共库，审核前只有作者和 OP 能看到、选用；玩家替换已上架 CSS 的内容也要审核，通过前大家用的仍是原来的内容（OP 可以“预览修改”）。“驳回”会删除待审核的新 CSS，或丢弃待审核的修改。OP / owner 发布的不需要审核。
+- 所有弹窗的标题栏和筛选固定在上方，上传、保存等按钮固定在下方，只有中间内容滚动（例如皮肤库）。
+- **服务器概况**：装了 ViaVersion（以及 ViaBackwards / ViaRewind）的服务器，版本一栏同时显示原始版本和可以进入的客户端版本范围（例如 `1.21.1`，`兼容 1.7.2-1.7.5 – 26.3`），鼠标悬停显示跨版本插件和版本。
+- **生日** 组件（`birthdays.enabled`）：玩家设置自己的生日（月、日，绑定游戏名），可以随时修改或清除，可以选择是否公开；组件里列出未来 `birthdays.upcoming_days` 天内（默认 30）过生日的公开玩家。生日当天：打开网页时顶部出现祝福横幅和彩纸、烟花特效（每天一次，组件里可以“再放一次”）；进入任意一台服务器时收到标题和聊天祝福、粒子和音效（每台服务器每天一次，`birthdays.greet_in_game`），并向这台服务器的所有在线玩家广播（`birthdays.announce`）。文字可以在 `birthdays` 里修改（`{player}`、`&` 颜色代码）。2 月 29 日的生日在平年 2 月 28 日庆祝。需要 1.5.0-beta.3 或更新的插件。
 - **用户反馈** 组件：显示后台外壳、各模块和各服务器插件的版本（“复制版本信息”），“前往反馈”打开本仓库的 issue 模板（反馈类型 / 版本 / 问题描述 / 期望效果）。OP / owner 打开网页时会显示新的 issue（`feedback.check_minutes`），有新反馈时所在标签页会出现红点。
 - **地图** 组件：把 dynmap 网页嵌在组件里，可以拖动、缩放、切换世界，并列出 dynmap 联动插件。dynmap 页面经本网页转发，所以 HTTPS 页面里也能显示 http 的 dynmap，dynmap 端口也不必公开；它在沙箱里运行，碰不到本站的登录和接口。地址：`dynmap.url`，留空时使用插件报告的 dynmap 端口和 MC 服务器连接后台时的 IP。
 - 连续输错密码会按 IP 和账号限制（默认 15 分钟内 10 次 / 5 次）。密码只用于让插件调用 AuthMe 校验，后台不保存、不写日志；但它会经过后台和 MC 服之间的 WebSocket，两者不在同一台机器时请让 `bridge.url` 走 `wss://` 或内网 / VPN。插件 `website.enabled: false` 可以拒绝全部网页请求。
@@ -322,7 +330,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 **排行榜**（需要 ajLeaderboards，`leaderboards.enabled`）：
 
 - 列出服务器上 ajLeaderboards 已经创建的全部排行榜（`/ajlb add <变量>`），每个显示前 10 名（`leaderboards.top`，最多 20）和**我的名次、数值**；可以切换总榜 / 本小时 / 今天 / 本周 / 本月 / 今年，按名称筛选，多台服务器时用下拉框切换。
-- 常见变量自动起中文名（击杀、死亡、在线时长、余额、等级等），也可以在 `leaderboards.names` 里自己起名；`leaderboards.hidden` 里的排行榜不在网页上显示。
+- 排行榜的名称按这个顺序决定：OP / owner 在网页上点排行榜右上角“改名”起的名字（保存在 website.db，留空恢复自动名称）> `leaderboards.names` 里写的 > 常见变量的中文名（击杀、死亡、在线时长、余额、等级等）> ajLeaderboards 里的原名（`/ajlb add` 时的变量名，ajLeaderboards 自己没有“显示名称”设置）。`leaderboards.hidden` 里的排行榜不在网页上显示。
+- 每个排行榜卡片一样宽，至少能完整放下 16 个字符的玩家名和数值；组件太窄时可以左右滚动。
 - 游客也能看（看不到自己的名次），`leaderboards.guests: false` 时只有登录的玩家能看。结果缓存 `leaderboards.cache_seconds` 秒（默认 30），“刷新”按钮立即重新读取。
 - 插件直接读取 ajLeaderboards 的数据库（不在服务器主线程），不需要 Vault。
 

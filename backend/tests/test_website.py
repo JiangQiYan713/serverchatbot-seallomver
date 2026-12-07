@@ -200,7 +200,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
-        self.assertEqual(["server", "account", "skin", "inventory", "export", "security", "css", "feedback"],
+        self.assertEqual(["server", "account", "skin", "inventory", "export", "security", "css", "feedback", "birthday"],
                          ids)  # no dynmap
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")

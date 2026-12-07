@@ -5,6 +5,7 @@ import { LOCAL_KEY, api, applyTheme, me, setMe } from "./core.js";
 import { SHARE_TAB, currentTab, renderAccount, renderBoard, renderTabsBar, view } from "./dashboard.js";
 import { finishDesign, isEditing, startDesign } from "./design.js";
 import { normaliseLocal } from "./layout.js";
+import { celebrate } from "./effects.js";
 import { renderLogin, showMessage } from "./login.js";
 import { openShare } from "./share.js";
 
@@ -28,6 +29,7 @@ export async function boot() {
   applyTheme(me.settings.theme);
   renderAccount();
   route();
+  if (me.birthdayToday) celebrate(me.name);
 }
 
 function tabFromHash() {

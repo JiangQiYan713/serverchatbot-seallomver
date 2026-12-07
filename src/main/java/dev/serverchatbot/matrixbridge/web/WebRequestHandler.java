@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
  * Each action lives in a sub-package:
  * <ul>
  *   <li>{@code auth/}: web.auth, web.password.change (AuthMe);</li>
- *   <li>{@code player/}: web.player, web.overview;</li>
+ *   <li>{@code player/}: web.player, web.overview (with ViaVersion's client range), web.birthday;</li>
  *   <li>{@code inventory/}: web.inventory (OpenInv for offline players);</li>
  *   <li>{@code skin/}: web.skin.current, web.skin.apply (SkinsRestorer);</li>
  *   <li>{@code files/}: web.files.list, web.files.read (the player's own data files, for exports);</li>
@@ -37,7 +37,8 @@ import java.util.concurrent.CompletableFuture;
 public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
-            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards");
+            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards",
+            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
@@ -96,6 +97,7 @@ public final class WebRequestHandler {
             case "web.skin.of" -> skins.of(requestId, data);
             case "web.authme.names" -> async(requestId, () -> AuthMeAccess.names(data));
             case "web.leaderboards" -> leaderboards(requestId, data);
+            case "web.birthday" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.player.Birthday.greet(plugin, data));
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);

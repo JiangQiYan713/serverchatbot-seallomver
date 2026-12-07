@@ -12,9 +12,10 @@
 #   可选：SkinsRestorer（皮肤组件：3D 预览、皮肤库、上传并启用皮肤；离线服的皮肤只能靠它读取）、
 #         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
 #         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）、
-#         ajLeaderboards（排行榜组件）
+#         ajLeaderboards（排行榜组件）、
+#         ViaVersion / ViaBackwards / ViaRewind 等跨版本插件（服务器概况里的兼容客户端版本范围）
 
-config_version: 8
+config_version: 9
 
 site:
   # 网页标题
@@ -89,6 +90,9 @@ customization:
   public_library: true
   # 每个玩家最多发布几份（OP / owner 不限）
   max_public_per_player: 5
+  # 玩家发布的 CSS（以及对已上架 CSS 内容的修改）要 OP / owner 审核通过后才进入公共库；
+  # 审核前只有作者自己和 OP 能看到、选用。OP / owner 发布的不需要审核。
+  review: true
 
 skins:
   # 皮肤组件需要服务器安装 SkinsRestorer（15.9 或更新）。
@@ -189,6 +193,23 @@ leaderboards:
   names: {}
   # 结果缓存多少秒（同一台服务器、同一周期；“我的名次”按玩家分别缓存）
   cache_seconds: 30
+
+birthdays:
+  # “生日”组件：玩家在网页上设置自己的生日（月、日，绑定游戏名），可以随时修改或清除。
+  # 生日当天打开网页会有庆祝特效；进入任意一台服务器时收到游戏内祝福（每台服务器每天一次）。
+  # 需要 1.5.0-beta.3 或更新的 MC 插件。false：不提供这个组件
+  enabled: true
+  # 组件里列出未来多少天内过生日的玩家（只列出选择公开的玩家；0 = 只列出今天的）
+  upcoming_days: 30
+  # 生日当天给本人发标题和聊天消息，并放烟花粒子、播放音效
+  greet_in_game: true
+  # 同时向这台服务器的所有在线玩家广播
+  announce: true
+  # 文字里的 {player} 换成玩家名；可以用 & 颜色代码。游戏字体显示不了 🎂 这类 emoji，请用 ✿ ✦ ❤ 等符号
+  title: "&6生日快乐！"
+  subtitle: "&e{player}，祝你生日快乐"
+  message: "&d✿ {player}，今天是你的生日，祝你生日快乐！"
+  announce_message: "&e✦ 今天是 &6{player} &e的生日，大家一起祝 TA 生日快乐吧！"
 
 feedback:
   # “用户反馈”组件：显示后台和各服务器插件的版本，“前往反馈”按钮打开 GitHub 的 issue 提交页。

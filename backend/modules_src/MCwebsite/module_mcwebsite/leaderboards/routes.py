@@ -34,7 +34,11 @@ KNOWN_BOARDS = {
 }
 
 
-def board_label(board: str, names: dict[str, str]) -> str:
+def board_label(board: str, names: dict[str, str], web_names: dict[str, str] | None = None) -> str:
+    """Name an OP gave on the website > leaderboards.names in the config >
+    built-in names of common placeholders > the board's own name."""
+    if web_names and board.casefold() in web_names:
+        return web_names[board.casefold()]
     if board in names:
         return names[board]
     key = board.lower()
@@ -61,7 +65,24 @@ class LeaderboardRoutes:
         if not servers:
             raise ApiError(503, f"没有已连接的服务器装有 {PLUGIN}")
         return {"servers": servers, "types": TYPES, "top": self.options.leaderboards_top,
-                "signedIn": rank(session.role) >= rank("player"), "name": session.name}
+                "signedIn": rank(session.role) >= rank("player"), "name": session.name,
+                "canRename": rank(session.role) >= rank("op")}
+
+    async def rename_leaderboard(self, request: web.Request) -> web.StreamResponse:
+        """OP: {"board": "...", "label": "..."}; an empty label goes back to the automatic name."""
+        session = await self._refresh_role(self._require(request, player=True))
+        if rank(session.role) < rank("op") or self.leaderboard_tier() is None:
+            raise ApiError(403, "只有 OP / owner 可以修改排行榜名称")
+        data = await self._json(request)
+        board = str(data.get("board", "")).strip()
+        label = " ".join(str(data.get("label", "")).split())[:40]
+        if not board or len(board) > 100:
+            raise ApiError(400, "排行榜名称无效")
+        self.store.set_leaderboard_name(board, label)
+        self.store.audit(session.name, session.role, "leaderboard.rename", ip=self.client_ip(request),
+                         detail={"board": board, "label": label})
+        return web.json_response({"ok": True, "label": board_label(board, dict(self.options.leaderboards_names),
+                                                                    self.store.leaderboard_names())})
 
     async def leaderboards(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request))
@@ -90,6 +111,7 @@ class LeaderboardRoutes:
 
     def _leaderboard_view(self, server: dict[str, Any], data: dict[str, Any], cached_at: float) -> dict[str, Any]:
         names = dict(self.options.leaderboards_names)
+        web_names = self.store.leaderboard_names()
         hidden = {name.casefold() for name in self.options.leaderboards_hidden}
         boards = []
         for board in data.get("boards") or []:
@@ -97,7 +119,7 @@ class LeaderboardRoutes:
                 continue
             name = str(board.get("board", ""))
             boards.append({
-                "board": name, "label": board_label(name, names),
+                "board": name, "label": board_label(name, names, web_names),
                 "top": [self._leaderboard_row(row) for row in board.get("top") or [] if isinstance(row, dict)],
                 "me": self._leaderboard_row(board["me"]) if isinstance(board.get("me"), dict) else None,
                 "error": str(board.get("error", "")) or None,

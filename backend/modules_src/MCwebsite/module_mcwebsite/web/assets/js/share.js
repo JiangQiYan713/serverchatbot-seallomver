@@ -1,7 +1,7 @@
 // 文件分享页（顶栏“文件分享”）：搜索、标签树、上传者 / 后缀筛选、排序、列表 / 平铺；
 // OP 和 owner 可以上传、修改、删除文件和标签。
 "use strict";
-import { api, el, size, time } from "./core.js";
+import { api, el, openDialog, size, time } from "./core.js";
 
 const VIEW_KEY = "mcweb-share-view";
 const ICONS = { zip: "🗜", rar: "🗜", "7z": "🗜", jar: "☕", exe: "⚙", msi: "⚙", png: "🖼", jpg: "🖼", jpeg: "🖼",
@@ -73,7 +73,7 @@ function gridView(data, reload) {
 }
 
 function openEditor(data, reload, file) {
-  const dialog = el("dialog", { class: "share-dialog" });
+  const { dialog, body, foot } = openDialog(file ? "编辑文件" : "上传文件");
   const title = el("input", { placeholder: "标题（默认取文件名）", maxlength: "120", value: file ? file.title : "" });
   const description = el("textarea", { rows: "3", placeholder: "描述（必填）：用途、简介、使用方法…", maxlength: "2000" });
   description.value = file ? file.description : "";
@@ -119,14 +119,11 @@ function openEditor(data, reload, file) {
     request.onerror = () => { save.disabled = false; message.textContent = "网络错误，上传失败"; };
     request.send(form);
   });
-  dialog.append(el("h2", { text: file ? "编辑文件" : "上传文件" }), el("div", { class: "stack" },
+  body.append(el("div", { class: "stack" },
     file ? null : input, title, description, version, tag, datalist,
     el("p", { class: "muted small", text: "标签名全站唯一，用 / 表示上下级；文件会保存在 share/ 下同名的文件夹里。" }),
-    bar, message, el("div", { class: "row end gap" },
-      el("button", { type: "button", class: "ghost", text: "取消", onclick: () => dialog.close() }), save)));
-  dialog.addEventListener("close", () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
+    bar, message));
+  foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: () => dialog.close() }), save);
 }
 
 export async function openShare() {

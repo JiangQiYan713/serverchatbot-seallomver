@@ -2,6 +2,18 @@
 "use strict";
 import { TIER_NAMES, api, el, kv, openDialog, time, yesNo } from "../core.js";
 
+// 版本：服务器本身的版本；装了 ViaVersion 等跨版本插件时再列出可以进入的客户端版本范围。
+function versionCell(s) {
+  const cross = s.crossVersion;
+  if (!cross) return el("span", { text: s.version });
+  const names = Object.entries(cross.plugins).map(([name, version]) => `${name} ${version}`).join("\n");
+  const range = cross.min && cross.max ? (cross.min === cross.max ? cross.min : `${cross.min} – ${cross.max}`) : "";
+  return el("span", { class: "version-cell" },
+    el("span", { text: s.version, title: "服务器原始版本" }),
+    range ? el("span", { class: "muted small", title: names, text: `兼容 ${range}` })
+      : el("span", { class: "muted small", title: cross.error || names, text: `跨版本：${Object.keys(cross.plugins).join("、")}` }));
+}
+
 export function server(data) {
   const box = el("div");
   if (!data.servers.length) {
@@ -12,7 +24,7 @@ export function server(data) {
   const table = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "在线" }), el("th", { text: "版本" })));
   for (const s of data.servers) {
     table.append(el("tr", {}, el("td", { text: s.name }),
-      el("td", { text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", { text: s.version })));
+      el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", {}, versionCell(s))));
   }
   box.append(table);
   return box;
@@ -99,7 +111,7 @@ const MODE_HELP = {
 };
 
 function httpsForm(settings, done) {
-  const { body, close } = openDialog("HTTPS 证书设置", { wide: true });
+  const { body, foot, close } = openDialog("HTTPS 证书设置", { wide: true });
   const mode = el("select", {}, ...settings.modes.map((m) => el("option", { value: m, text: MODE_NAMES[m] || m })));
   mode.value = settings.mode;
   const hostnames = el("textarea", { rows: "3", placeholder: "每行一个域名或 IP，例如 mc.example.com" });
@@ -153,7 +165,8 @@ function httpsForm(settings, done) {
     filesBox, cloudBox, portNote,
     el("label", { class: "row" }, "剩余多少天时续期", renewBefore),
     el("p", { class: "muted small", text: "保存时会先拿到新证书并检查能否使用；成功后才写入 config_MCwebsite.yml（原文件会备份到 config-backups），新连接立即使用新证书，不需要重启。失败时保持原来的设置。" }),
-    message, el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }), save)));
+    message));
+  foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: close }), save);
 }
 
 export function site(data, { reload } = {}) {

@@ -133,17 +133,20 @@ export async function apiWithProgress(path, onProgress) {
 
 // ------------------------------------------------------------------ dialogs
 
-// A modal window; returns { dialog, body, close }. Closed dialogs remove themselves.
+// A modal window; returns { dialog, tools, body, foot, close }. Closed dialogs remove themselves.
+// 顶栏（标题和 tools 里的筛选、状态）固定在上面，foot 里的按钮固定在下面，只有 body 滚动。
 export function openDialog(title, { wide = false, onClose } = {}) {
   const body = el("div", { class: "dialog-body" });
+  const tools = el("div", { class: "dialog-tools" });
+  const foot = el("footer", { class: "dialog-foot" });
   const close = el("button", { type: "button", class: "ghost dialog-close", text: "×", "aria-label": "关闭" });
   const dialog = el("dialog", { class: "panel-dialog" + (wide ? " wide" : "") },
-    el("header", { class: "dialog-head" }, el("h2", { text: title }), close), body);
+    el("header", { class: "dialog-head" }, el("h2", { text: title }), close), tools, body, foot);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { dialog.remove(); if (onClose) onClose(); });
   document.body.append(dialog);
   dialog.showModal();
-  return { dialog, body, close: () => dialog.close() };
+  return { dialog, tools, body, foot, close: () => dialog.close() };
 }
 
 export function roman(level) {

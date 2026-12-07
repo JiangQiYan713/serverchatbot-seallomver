@@ -5,10 +5,12 @@ import sqlite3
 from pathlib import Path
 
 from ..audit.store import AuditStore
+from ..birthdays.store import BirthdayStore
 from ..auth.logins import LoginStore
 from ..auth.sessions import SessionStore
 from ..css.store import CssStore
 from ..export.store import ExportStore
+from ..leaderboards.store import LeaderboardStore
 from ..settings.accounts import AccountStore
 from ..share.store import ShareStore
 from ..skins.store import SkinStore
@@ -16,7 +18,8 @@ from .records import SCHEMA
 
 
 class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, ExportStore,
-               ShareStore, CssStore):
+               ShareStore, CssStore, LeaderboardStore,
+               BirthdayStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(path)

@@ -1,14 +1,15 @@
 """1.5.0-beta.2: the leaderboard widget (ajLeaderboards), library entries
 that already are one of my copies, the leaderboards config section."""
+# ruff: noqa: I001
 import unittest
 from dataclasses import replace
 from pathlib import Path
 
+import tests.support  # noqa: F401 - puts the module sources on sys.path (before module_mcwebsite)
 from module_mcwebsite.config.options import WebsiteOptions
 from module_mcwebsite.leaderboards.routes import board_label
 from module_mcwebsite.widgets.catalog import available
 
-import tests.support  # noqa: F401 - puts the module sources on sys.path
 from app.config.settings import load_yaml
 from tests.test_140 import png
 from tests.test_website import FakeMinecraft, WebsiteTest
@@ -30,7 +31,7 @@ BOARDS = {
 class OptionsTest(unittest.TestCase):
     def test_example_has_the_leaderboards_section(self) -> None:
         raw = load_yaml(EXAMPLE)
-        self.assertEqual(8, raw["config_version"])
+        self.assertGreaterEqual(raw["config_version"], 8)
         options = WebsiteOptions.from_config(raw, Path("/tmp/d"), Path("/tmp"))
         self.assertTrue(options.leaderboards_enabled)
         self.assertEqual(10, options.leaderboards_top)

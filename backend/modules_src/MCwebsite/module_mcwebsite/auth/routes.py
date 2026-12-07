@@ -106,6 +106,7 @@ class AuthRoutes:
             "settings": normalise_settings(saved, visible),
             "canSync": not session.guest,
             "feedbackUnread": self.feedback_unread(session),
+            "birthdayToday": not session.guest and self.is_birthday(session.name),
             "share": self.options.share_enabled and (not session.guest or self.options.share_guest_download),
             "customCss": (
                 {"allowed": self.options.allow_css, "maxBytes": self.options.max_css_bytes,

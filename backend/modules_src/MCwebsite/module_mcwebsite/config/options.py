@@ -86,6 +86,7 @@ class WebsiteOptions:
     dynmap_embed: bool = True
     css_library: bool = True
     css_library_per_player: int = 5
+    css_library_review: bool = True
     server_skin_library: bool = True
     library_per_player: int = 20
     server_packs: bool = True
@@ -100,6 +101,14 @@ class WebsiteOptions:
     leaderboards_hidden: tuple[str, ...] = ()
     leaderboards_names: tuple[tuple[str, str], ...] = ()
     leaderboards_cache_seconds: int = 30
+    birthdays_enabled: bool = True
+    birthdays_upcoming_days: int = 30
+    birthdays_greet: bool = True
+    birthdays_announce: bool = True
+    birthdays_title: str = "&6生日快乐！"
+    birthdays_subtitle: str = "&e{player}，祝你生日快乐"
+    birthdays_message: str = "&d✿ {player}，今天是你的生日，祝你生日快乐！"
+    birthdays_announce_message: str = "&e✦ 今天是 &6{player} &e的生日，大家一起祝 TA 生日快乐吧！"
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -117,6 +126,7 @@ class WebsiteOptions:
         plugins = _section(raw, "plugins")
         feedback = _section(raw, "feedback")
         boards = _section(raw, "leaderboards")
+        birthdays = _section(raw, "birthdays")
         hidden = boards.get("hidden") or []
         if not isinstance(hidden, list):
             raise ValueError("leaderboards.hidden 必须是排行榜名称列表")
@@ -203,6 +213,7 @@ class WebsiteOptions:
             dynmap_embed=_bool(dynmap, "embed", True, "dynmap"),
             css_library=_bool(custom, "public_library", True, "customization"),
             css_library_per_player=_int(custom, "max_public_per_player", 5, "customization", low=0),
+            css_library_review=_bool(custom, "review", True, "customization"),
             server_skin_library=_bool(skins, "server_library", True, "skins"),
             library_per_player=_int(skins, "library_per_player", 20, "skins"),
             server_packs=_bool(inventory, "server_packs", True, "inventory"),
@@ -217,4 +228,12 @@ class WebsiteOptions:
             leaderboards_hidden=tuple(str(b).strip() for b in hidden[:200] if str(b).strip()),
             leaderboards_names=tuple((str(k)[:100], str(v)[:40]) for k, v in list(board_names.items())[:200]),
             leaderboards_cache_seconds=_int(boards, "cache_seconds", 30, "leaderboards", low=0),
+            birthdays_enabled=_bool(birthdays, "enabled", True, "birthdays"),
+            birthdays_upcoming_days=min(_int(birthdays, "upcoming_days", 30, "birthdays", low=0), 366),
+            birthdays_greet=_bool(birthdays, "greet_in_game", True, "birthdays"),
+            birthdays_announce=_bool(birthdays, "announce", True, "birthdays"),
+            birthdays_title=str(birthdays.get("title", cls.birthdays_title))[:100],
+            birthdays_subtitle=str(birthdays.get("subtitle", cls.birthdays_subtitle))[:100],
+            birthdays_message=str(birthdays.get("message", cls.birthdays_message))[:300],
+            birthdays_announce_message=str(birthdays.get("announce_message", cls.birthdays_announce_message))[:300],
         )

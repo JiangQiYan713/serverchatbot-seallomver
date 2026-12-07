@@ -2,6 +2,7 @@
 // 并在后台 widgets/catalog.py 的 WIDGETS 里加上它（名称、权限、最小 / 默认格数）。
 "use strict";
 import { account, online, server, site } from "./basic.js";
+import { renderBirthday } from "./birthday.js";
 import { renderCss } from "./css.js";
 import { renderExport } from "./export.js";
 import { renderFeedback } from "./feedback.js";
@@ -25,4 +26,5 @@ export const RENDERERS = {
   css: renderCss,
   feedback: renderFeedback,
   leaderboard: renderLeaderboard,
+  birthday: renderBirthday,
 };

@@ -16,6 +16,20 @@ from ..core.records import Session
 from ..widgets.catalog import BY_ID, allowed
 
 
+def _cross_version(raw: Any) -> dict[str, Any] | None:
+    """ViaVersion & co.: the client versions that can join besides the server's own."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("plugins"), dict):
+        return None
+    plugins = {str(k)[:40]: str(v)[:40] for k, v in list(raw["plugins"].items())[:10]}
+    result: dict[str, Any] = {"plugins": plugins}
+    for key in ("min", "max"):
+        if raw.get(key):
+            result[key] = str(raw[key])[:40]
+    if raw.get("error"):
+        result["error"] = str(raw["error"])[:200]
+    return result
+
+
 class WidgetRoutes:
     """/api/widget/{id}: the data behind each dashboard widget."""
 
@@ -50,6 +64,7 @@ class WidgetRoutes:
                 "id": server["serverId"], "name": server["displayName"], "reachable": data is not None,
                 "onlineCount": (data or {}).get("onlineCount", 0), "maxPlayers": (data or {}).get("maxPlayers", 0),
                 "version": (data or {}).get("minecraftVersion", ""),
+                "crossVersion": _cross_version((data or {}).get("crossVersion")),
             })
         return {"servers": servers, "total": sum(s["onlineCount"] for s in servers)}
 

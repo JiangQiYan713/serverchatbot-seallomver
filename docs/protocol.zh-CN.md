@@ -211,6 +211,8 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `web.skin.of`（1.5.0） | `names`（≤ 50 个） | `skins`：`{name, found, skin, url, variant, value, signature}`，即 SkinsRestorer 为每个玩家保存的皮肤（不查询 Mojang）；用于填充网站皮肤库 |
 | `web.authme.names`（1.5.0） | `offset`、`limit`（≤ 500） | `total`、`names`、`source`（`authme`：AuthMe 注册名；没有 AuthMe 时为 `players`：进过服务器的玩家） |
 | `web.leaderboards`（1.5.0） | `player`（可为空：游客）、`type`（`alltime` / `hourly` / `daily` / `weekly` / `monthly` / `yearly`）、`top`（≤ 20） | `plugin`、`type`、`total`、`boards`：`{board, top: [{position, name, uuid, score, pretty, formatted, time}], me, error}`；读取 ajLeaderboards 的全部排行榜（不在主线程） |
+| `web.birthday`（1.5.0-beta.3） | `player`、`title`、`subtitle`、`message`、`announce`（`&` 颜色代码；空 = 不发送） | `online`：是否已向玩家发送祝福（标题、消息、粒子、音效；`announce` 发给全部在线玩家） |
+| `web.overview`（1.5.0-beta.3） | — | 装了跨版本插件时新增 `crossVersion`：`plugins`（名称 → 版本）、`min`、`max`、`versions`（ViaVersion 支持的客户端版本）、`error` |
 | `web.skin.library.list` | — | `skins`：`{name, url, variant}`（SkinsRestorer 自定义皮肤；1.5.0 起网站不再使用） |
 | `web.skin.library.add` | `name`（`[a-z0-9_-]{2,24}`）、`png`（base64）、`variant` | `name`、`url`、`variant`；名称已占用或材质与其它自定义皮肤相同时报错。`website.skin-library: false` 时拒绝 |
 | `web.skin.library.remove` | `name` | `name`、`removed` |

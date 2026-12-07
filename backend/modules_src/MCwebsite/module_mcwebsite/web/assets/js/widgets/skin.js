@@ -340,13 +340,14 @@ const variantBadge = (variant) => el("span", { class: "badge", text: variant ===
 // ------------------------------------------------------------ my copies
 
 function openCopies(ctx) {
-  const { body } = openDialog("皮肤副本库", { wide: true, onClose: () => ctx.refresh() });
+  const { body, tools, foot } = openDialog("皮肤副本库", { wide: true, onClose: () => ctx.refresh() });
   const message = el("p", { class: "muted", role: "status" });
   const list = el("ul", { class: "skin-list" });
   let copies = ctx.copies;
 
   async function action(work, done) {
-    for (const button of body.querySelectorAll("button")) button.disabled = true;
+    const buttons = [...body.querySelectorAll("button"), ...foot.querySelectorAll("button")];
+    for (const button of buttons) button.disabled = true;
     message.textContent = "";
     try {
       await work();
@@ -356,18 +357,19 @@ function openCopies(ctx) {
     } catch (error) {
       message.textContent = error.message;
     } finally {
-      for (const button of body.querySelectorAll("button")) button.disabled = false;
+      for (const button of buttons) button.disabled = false;
       draw();
     }
   }
 
   function toLibrary(copy) {
-    const { body: form, close } = openDialog(`上传“${copy.label}”到皮肤库`);
+    const { body: form, foot: formFoot, close } = openDialog(`上传“${copy.label}”到皮肤库`);
     const name = el("input", { maxlength: "32", placeholder: "在皮肤库里的名称（2–32 个字符，不能重复）", value: copy.label });
     const error = el("p", { class: "error", role: "alert" });
     form.append(el("div", { class: "stack" }, name,
       el("p", { class: "muted small", text: "皮肤库里的皮肤所有玩家都能看到、下载和存到自己的副本库。上传前会检查名称和内容是否重复；上传后只能申请删除。" }),
-      error, el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+      error));
+    formFoot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
         el("button", { type: "button", text: "上传", onclick: async (event) => {
           event.target.disabled = true;
           try {
@@ -375,7 +377,7 @@ function openCopies(ctx) {
             close();
             message.textContent = `已上传到皮肤库：${name.value.trim()}`;
           } catch (problem) { error.textContent = problem.message; event.target.disabled = false; }
-        } }))));
+        } }));
   }
 
   // Apply a copy in game: on one server directly, or pick servers.
@@ -391,21 +393,21 @@ function openCopies(ctx) {
         + (failed.length ? ` 失败：${failed.map((r) => `${r.name}（${r.error}）`).join("；")}` : "");
     });
     if (servers.length <= 1) { run(servers.map((s) => s.id)); return; }
-    const { body: form, close } = openDialog(`把“${copy.label}”应用到…`);
+    const { body: form, foot: formFoot, close } = openDialog(`把“${copy.label}”应用到…`);
     const boxes = servers.map((s) => {
       const box = el("input", { type: "checkbox", value: s.id });
       box.checked = !copy.servers.length || copy.servers.includes(s.id);
       return el("label", { class: "inline" }, box, s.name);
     });
     form.append(el("div", { class: "stack" }, el("p", { class: "muted small", text: "选择要使用这个皮肤的服务器（每台服务器的 SkinsRestorer 分别保存玩家的皮肤）。" }),
-      el("div", { class: "row gap wrap" }, ...boxes),
-      el("div", { class: "row end gap" }, el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+      el("div", { class: "row gap wrap" }, ...boxes)));
+    formFoot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
         el("button", { type: "button", class: "ghost", text: "全部服务器", onclick: () => { close(); run("all"); } }),
         el("button", { type: "button", text: "应用", onclick: () => {
           const chosen = boxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value);
           if (!chosen.length) return;
           close(); run(chosen);
-        } }))));
+        } }));
   }
 
   function draw() {
@@ -463,7 +465,9 @@ function openCopies(ctx) {
       }, "已上传。点“应用”即可在游戏里使用。");
     } }));
   const full = el("p", { class: "muted", text: `最多保存 ${ctx.data.max} 个副本，删除一些后才能上传新的。` });
-  body.append(message, list, upload, full);
+  tools.append(message);
+  body.append(list);
+  foot.append(upload, full);
   draw();
 }
 
@@ -472,7 +476,7 @@ function openCopies(ctx) {
 const libraryUrl = (id) => `/api/skin-library/${id}.png`;
 
 function openLibrary(ctx) {
-  const { body } = openDialog("皮肤库", { wide: true, onClose: () => ctx.refresh() });
+  const { body, tools, foot } = openDialog("皮肤库", { wide: true, onClose: () => ctx.refresh() });
   const message = el("p", { class: "muted", role: "status", text: "读取皮肤库…" });
   const list = el("ul", { class: "skin-list tiles" });
   const sort = el("select", {}, el("option", { value: "asc", text: "名称 A→Z" }), el("option", { value: "desc", text: "名称 Z→A" }),
@@ -575,8 +579,9 @@ function openLibrary(ctx) {
     } }));
   for (const control of [sort, show]) control.addEventListener("change", draw);
   search.addEventListener("input", draw);
-  body.append(status, el("div", { class: "row gap wrap" }, sort, show, search), message, list,
-    el("h3", { text: "上传皮肤文件" }), upload);
+  tools.append(status, el("div", { class: "row gap wrap" }, sort, show, search), message);
+  body.append(list);
+  foot.append(upload);
   load();
 }
 

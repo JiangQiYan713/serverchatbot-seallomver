@@ -20,6 +20,14 @@ OPTIONAL = {
     "ModelEngine": "物品图标（读取它生成的资源包）",
     "Residence": "账号信息里的领地变量",
     "XConomy": "账号信息里的余额变量",
+    "ajLeaderboards": "排行榜组件",
+    "ViaVersion": "服务器概况里的兼容客户端版本范围",
+    "ViaBackwards": "服务器概况里的兼容客户端版本范围（更旧的客户端）",
+    "ViaRewind": "服务器概况里的兼容客户端版本范围（1.7–1.8 客户端）",
+    "ViaRewind-Legacy-Support": "服务器概况里的跨版本信息",
+    "ProtocolSupport": "服务器概况里的跨版本信息",
+    "Geyser-Spigot": "服务器概况里的跨版本信息（基岩版）",
+    "floodgate": "服务器概况里的跨版本信息（基岩版）",
 }
 CATEGORY_NAMES = {"required": "网页必选", "optional": "网页可选", "unrelated": "与网页无关"}
 

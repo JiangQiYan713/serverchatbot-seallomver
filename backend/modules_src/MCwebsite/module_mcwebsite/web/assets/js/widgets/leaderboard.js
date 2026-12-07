@@ -11,7 +11,7 @@ function rankRow(row, mine) {
     el("span", { class: "lb-value", text: row.value, title: row.time || "" }));
 }
 
-function boardCard(board, data, me) {
+function boardCard(board, data, me, onRename) {
   const mineName = (me || "").toLowerCase();
   const list = el("ol", { class: "lb-list" }, ...board.top.map((row) => rankRow(row, mineName && row.name.toLowerCase() === mineName)));
   let footer = null;
@@ -22,9 +22,13 @@ function boardCard(board, data, me) {
         el("strong", { text: `第 ${board.me.position} 名` }), el("span", { class: "lb-value", text: board.me.value }))
       : el("div", { class: "lb-me muted", text: "我还没有上榜" });
   }
+  const rename = data.canRename ? el("button", { type: "button", class: "ghost small lb-rename", text: "改名",
+    title: "修改这个排行榜在网页上显示的名称（留空恢复自动名称）", onclick: () => onRename(board) }) : null;
   return el("section", { class: "lb-card" },
-    el("h3", { class: "lb-title", title: board.board },
-      el("span", { text: board.label }), board.label !== board.board ? el("span", { class: "muted small", text: board.board }) : null),
+    el("div", { class: "lb-head" },
+      el("h3", { class: "lb-title", title: board.board },
+        el("span", { text: board.label }), board.label !== board.board ? el("span", { class: "muted small", text: board.board }) : null),
+      rename),
     board.top.length ? list : el("p", { class: "muted small", text: "还没有数据。" }), footer);
 }
 
@@ -40,9 +44,20 @@ export function renderLeaderboard(data) {
     if (!last) return;
     const needle = search.value.trim().toLowerCase();
     const boards = last.boards.filter((b) => !needle || b.label.toLowerCase().includes(needle) || b.board.toLowerCase().includes(needle));
-    result.replaceChildren(...boards.map((board) => boardCard(board, data, data.name)));
+    result.replaceChildren(...boards.map((board) => boardCard(board, data, data.name, rename)));
     if (!last.boards.length) result.append(el("p", { class: "muted", text: "这台服务器还没有排行榜（用 /ajlb add <变量> 添加）。" }));
     else if (!boards.length) result.append(el("p", { class: "muted", text: "没有符合条件的排行榜。" }));
+  }
+
+  // 排行榜的名称：OP 在这里改的 > 配置文件 leaderboards.names > 常见变量的中文名 > ajLeaderboards 里的原名
+  async function rename(board) {
+    const label = prompt(`“${board.board}”在网页上显示的名称（留空恢复自动名称）：`, board.label === board.board ? "" : board.label);
+    if (label === null) return;
+    try {
+      const result = await api("PUT", "/api/leaderboards/names", { board: board.board, label });
+      for (const b of last.boards) if (b.board === board.board) b.label = result.label;
+      draw();
+    } catch (error) { status.textContent = error.message; }
   }
 
   async function load(refresh = false) {

@@ -72,6 +72,7 @@ class WebsiteModule(BridgeModule):
         self.context.spawn(self.certs.renew_loop())
         self.context.spawn(self._purge_loop())
         self.context.spawn(self.app.library_import_loop())
+        self.context.spawn(self.app.birthday_loop())
         if self._minecraft() is None:
             self.context.logger.warning("没有加载 module_MCserver：网页只能以游客身份进入。")
         self.context.logger.info(

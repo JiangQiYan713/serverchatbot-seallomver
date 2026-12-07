@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.5.0-beta.3 - 2026-12-07
+
+Pre-release (beta). Shell and plugin 1.5.0-beta.3 (no shell code change
+besides the version), module MCwebsite 1.5.0-beta.3 (works on shell
+1.3.0-alpha.1); MCserver stays 1.4.0. config_MCwebsite.yml config_version 9
+(adds `customization.review` and the `birthdays` section; upgrades itself).
+
+Website
+- Birthday widget: set, change or clear one's birthday (month and day, bound
+  to the game name, public or not) and see who has a birthday in the next
+  `birthdays.upcoming_days` days. On the day: a banner with confetti and
+  fireworks on the page (once a day, "再放一次" in the widget), and in game a
+  title, chat greeting, particles and sound on every server the player is on,
+  announced to everyone there (once per server and day; `birthdays.*`).
+  29 February is celebrated on 28 February in other years.
+- Custom CSS: a Notepad++-like editor (line numbers, CSS highlighting with
+  `--code-*` colours, line / column), showing the stylesheet in use (also a
+  public one); a "示例 CSS" dialog with every variable and element of the
+  site, to copy or put into the editor; the library says which entry is in
+  use and greys out its "使用" button instead of hiding it.
+- CSS library review (`customization.review`, on by default): players'
+  entries, and their new content for listed entries, wait for an OP / owner
+  ("通过" / "驳回"; "预览修改"); until then only the author and OPs see them.
+- Leaderboards: OPs rename boards on the page (stored in website.db, before
+  `leaderboards.names`); every board card is the same width and fits a
+  16-character name and the value.
+- Server overview: with ViaVersion (+ ViaBackwards / ViaRewind) the version
+  column shows the client range that can join; ProtocolSupport and Geyser /
+  floodgate are named.
+- Dialogs: title and filters stay on top, buttons at the bottom (skin
+  library upload, forms), only the middle scrolls.
+- Wider custom fonts: buttons, chips, badges and headers no longer wrap a
+  few characters; share tiles and the tag tree wrap long names inside.
+- Plugin detection: ajLeaderboards, ViaVersion, ViaBackwards, ViaRewind,
+  ProtocolSupport, Geyser and floodgate count as optional for the website.
+
+Plugin
+- `web.birthday` (title, message, particles, sound; announcement).
+- `web.overview` adds `crossVersion` (ViaVersion's supported client versions
+  by reflection; the other cross-version plugins by name).
+- plugin.yml soft-depends on ViaVersion, ViaBackwards, ViaRewind,
+  ProtocolSupport and Geyser-Spigot.
+
 ## 1.5.0-beta.2 - 2026-12-07
 
 Pre-release (beta). Shell and plugin 1.5.0-beta.2 (no shell code change

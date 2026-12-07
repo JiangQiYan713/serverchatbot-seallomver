@@ -1,0 +1,170 @@
+/* ================================================================
+   示例 CSS：网页里所有可以修改的变量和主要元素
+   ----------------------------------------------------------------
+   · 只对你自己看到的网页生效；保存前可以先用“预览”试效果。
+   · 最简单的改法是只改第 1 部分的变量（颜色、圆角、间距、字体），
+     全站都会跟着变；需要更细致时再改后面各部分的选择器。
+   · 下面的值就是网页默认的样子。用注释符号包起来的段落不会生效，
+     去掉段落前后的注释符号后再改。
+   ================================================================ */
+
+/* ---------- 1. 全局变量（浅色主题；最常改的部分） ---------- */
+:root {
+  --bg: #f4f5f7;            /* 页面背景 */
+  --card: #ffffff;          /* 组件卡片、弹窗、输入框背景 */
+  --text: #1d2129;          /* 文字 */
+  --muted: #6b7280;         /* 次要文字（说明、时间等） */
+  --border: #e3e5e8;        /* 边框、分隔线 */
+  --accent: #3b82f6;        /* 主题色：按钮、选中的标签、链接 */
+  --accent-text: #ffffff;   /* 主题色上面的文字 */
+  --danger: #dc2626;        /* 删除、错误 */
+  --ok: #16a34a;            /* 成功、在线 */
+  --radius: 10px;           /* 卡片和弹窗的圆角 */
+  --gap: 16px;              /* 大块之间的间距 */
+  --cell-gap: 6px;          /* 组件与网格线之间的间隙 */
+  --grid-line: rgb(59 130 246 / .25);  /* 网页风格设计时的网格线 */
+  --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;  /* 字体 */
+
+  /* CSS 编辑区（本组件）的配色 */
+  --code-bg: var(--card);
+  --code-text: var(--text);
+  --code-gutter-bg: var(--bg);
+  --code-gutter-text: var(--muted);
+  --code-font: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  --code-comment: #008000;  /* 注释 */
+  --code-selector: #0000ff; /* .类名 #id */
+  --code-tag: #800000;      /* 元素名 body、button */
+  --code-pseudo: #8000ff;   /* :hover ::before */
+  --code-property: #b5651d; /* 属性名 color */
+  --code-value: #0451a5;    /* 值 auto、solid */
+  --code-number: #ff4500;   /* 数字和单位 12px */
+  --code-color: #c71585;    /* 颜色 #fff */
+  --code-string: #808080;   /* 字符串 "…" */
+  --code-atrule: #af00db;   /* @media @keyframes */
+  --code-variable: #267f99; /* --变量 */
+  --code-important: #dc2626;/* !important */
+  --code-punct: var(--muted);
+}
+
+/* ---------- 2. 深色主题（主题选“深色”或跟随系统时） ---------- */
+/*
+:root[data-theme="dark"] {
+  --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] { --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038; }
+}
+*/
+
+/* ---------- 3. 页面整体 ---------- */
+/*
+body { font-size: 15px; line-height: 1.5; background: var(--bg); }
+body { background: url("https://example.com/bg.png") center / cover fixed; }   背景图片
+main { max-width: 1440px; }                                                     内容区最大宽度
+a { color: var(--accent); }
+h2 { font-size: 18px; }  h3 { font-size: 15px; }
+*/
+
+/* ---------- 4. 顶栏 ---------- */
+/*
+.topbar { background: var(--card); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 600; }                       左上角的网站标题
+.tab-button { }                                    标签页按钮
+.tab-button.active { background: var(--accent); }  当前标签页
+.tab-button.share-tab { }                          “文件分享”
+.design-button { }                                 “网页风格设计”
+.account .badge { }                                右上角的身份标记
+*/
+
+/* ---------- 5. 按钮、输入框、标记 ---------- */
+/*
+button { border-radius: 8px; padding: 6px 14px; }
+button.ghost { background: transparent; }          次要按钮
+button.small { font-size: 13px; }
+button.danger { color: var(--danger); }            删除类按钮
+button:disabled { opacity: .5; }                   不可用（如“使用中”“已在副本库”）
+input, select, textarea { border-radius: 8px; }
+.chip, .chip.active { }                            圆角筛选按钮
+.badge { border-radius: 999px; }                   小标记
+.badge.owner, .badge.op, .badge.warn { }
+.notice { }                                        提示框
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+*/
+
+/* ---------- 6. 组件卡片和网格 ---------- */
+/*
+.card { background: var(--card); border-radius: var(--radius); box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
+.card-head h2 { font-size: 16px; }                 组件标题
+.card-body { }                                     组件内容（内容多时在这里滚动）
+table, th, td { }                                  组件里的表格
+dl.kv dt, dl.kv dd { }                             “名称：值”列表（账号信息等）
+*/
+
+/* ---------- 7. 弹窗 ---------- */
+/*
+dialog { border-radius: var(--radius); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }  弹窗后面的遮罩
+.dialog-head { }                                   弹窗顶栏（固定在上方）
+.dialog-tools { }                                  顶栏下的筛选、状态（固定）
+.dialog-body { }                                   中间内容（滚动）
+.dialog-foot { }                                   底部按钮栏（固定在下方）
+*/
+
+/* ---------- 8. 服务器概况、在线玩家 ---------- */
+/*
+.big { font-size: 32px; }                          在线人数大字
+.version-cell .small { }                           跨版本插件的兼容版本范围
+*/
+
+/* ---------- 9. 皮肤 ---------- */
+/*
+.skin3d { background: #2b3038; border-radius: 8px; }   3D 预览区
+.skin-list.tiles { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }  皮肤库平铺
+.skin-list li { }                                  副本库、皮肤库里的一项
+.skin-list li.current { border-color: var(--accent); }
+*/
+
+/* ---------- 10. 背包 ---------- */
+/*
+.inv-panel { background: #c6c6c6; }                背包底色（游戏界面的灰色）
+.slot { background: #8b8b8b; }                     物品格
+.slot .count { color: #fff; }                      数量
+.item-tooltip { background: rgb(16 0 16 / .94); border-color: #2a0a5e; }  物品悬停说明
+.item-tooltip .lore { color: #aa00aa; }
+*/
+
+/* ---------- 11. 排行榜 ---------- */
+/*
+.lb-card { }                                       每个排行榜
+.lb-row.gold .lb-pos { background: #f5c542; }      第 1 名
+.lb-row.silver .lb-pos { background: #c9ced6; }    第 2 名
+.lb-row.bronze .lb-pos { background: #d79a63; }    第 3 名
+.lb-row.mine { }                                   我自己那一行
+.lb-me { }                                         “我的名次”
+*/
+
+/* ---------- 12. 生日 ---------- */
+/*
+.birthday-today { }                                生日当天组件里的祝福
+.birthday-banner { }                               生日当天页面顶部的横幅
+.birthday-list li { }                              最近过生日的玩家
+*/
+
+/* ---------- 13. 自定义 CSS 组件 ---------- */
+/*
+.code-editor { border-radius: 8px; }               编辑区外框
+.code-gutter { }                                   行号
+.code-status { }                                   底部的行、列信息
+.css-list li.current { border-color: var(--accent); }   公共库里正在使用的
+.css-list li.pending { border-style: dashed; }     待审核
+*/
+
+/* ---------- 14. 文件分享、数据导出、插件检测 ---------- */
+/*
+.share-card { }                                    文件分享平铺时的一张卡片
+.share-icon { font-size: 32px; }
+.job-list li { }                                   数据导出任务
+.plugin-table td { }                               插件列表
+.tree-key, .tree-value { }                         数据包解析里的 NBT / JSON 树
+*/

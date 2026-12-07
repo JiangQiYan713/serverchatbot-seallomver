@@ -125,6 +125,10 @@ public final class PlayerInfo {
         result.addProperty("onlineCount", players.size());
         result.addProperty("maxPlayers", Bukkit.getMaxPlayers());
         result.addProperty("minecraftVersion", plugin.platform().minecraftVersion());
+        JsonObject cross = CrossVersion.read();
+        if (cross != null) {
+            result.add("crossVersion", cross);
+        }
         Double tps = plugin.platform().tps();
         Double mspt = plugin.platform().mspt();
         if (tps != null) {

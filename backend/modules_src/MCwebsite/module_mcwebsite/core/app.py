@@ -16,6 +16,7 @@ from app.network import RouteSessions
 from ..audit.routes import AuditRoutes
 from ..auth.access import SessionAccess
 from ..auth.password import PasswordRoutes
+from ..birthdays.routes import BirthdayRoutes
 from ..auth.routes import AuthRoutes, SessionRoutes
 from ..config.options import WebsiteOptions
 from ..core.store import WebStore
@@ -47,7 +48,7 @@ from .security import WebSecurity
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes):
+             LeaderboardRoutes, BirthdayRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -112,6 +113,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get(r"/api/css/library/{id:\d+}.css", self.css_library_file)
         app.router.add_patch(r"/api/css/library/{id:\d+}", self.edit_css_entry)
         app.router.add_delete(r"/api/css/library/{id:\d+}", self.delete_css_entry)
+        app.router.add_post(r"/api/css/library/{id:\d+}/review", self.review_css_entry)
         app.router.add_get("/api/skin-library", self.list_library)
         app.router.add_post("/api/skin-library", self.upload_library)
         app.router.add_post("/api/skin-library/from-copy", self.library_from_copy)
@@ -125,6 +127,9 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_put("/api/admin/https", self.put_https)
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
         app.router.add_get("/api/leaderboards", self.leaderboards)
+        app.router.add_put("/api/leaderboards/names", self.rename_leaderboard)
+        app.router.add_put("/api/birthday", self.set_birthday)
+        app.router.add_delete("/api/birthday", self.delete_birthday)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_get("/api/skin.png", self.skin)
