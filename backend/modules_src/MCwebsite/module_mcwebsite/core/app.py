@@ -26,6 +26,7 @@ from ..feedback.routes import FeedbackRoutes
 from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
+from ..leaderboards.routes import LeaderboardRoutes
 from ..map.routes import MapRoutes
 from ..plugins.latest import LatestVersions
 from ..plugins.routes import PluginRoutes
@@ -45,7 +46,8 @@ from .security import WebSecurity
 
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
-             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes):
+             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
+             LeaderboardRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -82,6 +84,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         self._issue_task: asyncio.Task[Any] | None = None
         self._texture_cache: OrderedDict[str, bytes] = OrderedDict()
         self._import_task: asyncio.Task[Any] | None = None
+        self._leaderboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self.latest_versions = LatestVersions(http, data_dir / "cache" / "plugin-versions.json",
                                               options.plugins_cache_seconds, options.feedback_repository)
 
@@ -121,6 +124,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/admin/https", self.get_https)
         app.router.add_put("/api/admin/https", self.put_https)
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
+        app.router.add_get("/api/leaderboards", self.leaderboards)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_get("/api/skin.png", self.skin)

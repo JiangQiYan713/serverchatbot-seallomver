@@ -273,14 +273,15 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
   - OpenInv：查看**离线**玩家的背包，并让离线玩家的 PAPI 变量通过读取存档来解析；
   - Slimefun（官方版或汉化版）：背包里 Slimefun 背包的内容；
   - ItemsAdder / Oraxen / Nexo / CraftEngine 等：网页读取它们生成的资源包来画物品图标；
-  - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）。
+  - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）；
+  - ajLeaderboards（排行榜组件）。
 - “插件检测”组件（只有 OP / owner 可见）列出每台服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关），并按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查询最新版本（`plugins.check_latest`）。
 
 登录与权限：
 
 | 身份 | 怎么得到 | 能看到的组件 |
 |---|---|---|
-| 游客 | “以游客身份进入” | 服务器概况 |
+| 游客 | “以游客身份进入” | 服务器概况、排行榜（`leaderboards.guests`） |
 | 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、自定义 CSS、用户反馈、地图；“文件分享”标签页 |
 | OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、管理员（改密码、全部敏感操作记录）、插件检测；上传和管理分享文件 |
 | owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
@@ -303,6 +304,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 - 3D 模型显示，加载 3D 引擎和皮肤时有进度条；右上角 ⚙ 可以设置背景颜色和亮度、光照方向 / 角度 / 强度、是否显示外轮廓（外层）、手臂模型（跟随副本 / 经典 / 纤细）、动作（站立 / 呼吸 / 行走 / 奔跑 / 潜行 / 坐下 / 躺下 / 挥手 / 鞘翅飞行）和动作速度、自动旋转及方向和速度。设置随账号同步。
 - “副本库”和“皮肤库”都是弹窗。
+- 皮肤库按卡片平铺（正面全身图），窄屏自动减少列数；已经在自己副本库里的皮肤，“存到副本库”按钮变灰（显示“已在副本库”）。
 - 第一次打开时，把 SkinsRestorer 当前给你的皮肤保存为第一个副本。之后可以上传 64×64 PNG 皮肤建立多个副本（默认最多 10 个，`skins.max_copies`），改名、切换手臂模型、下载、删除。
 - **应用到服务器**：在副本库里选择要用这个皮肤的服务器（一台、几台或全部）。第一次应用时插件通过 SkinsRestorer 调用 MineSkin 生成 Mojang 签名，签名会和副本一起保存，之后应用到其他服务器时不再调用 MineSkin。在线时立即刷新，离线时下次进服生效。
 - **皮肤库**（1.5 起保存在后台的 website.db，`skins.server_library`）：所有玩家都能浏览、搜索、按名称或上传时间排序、预览、下载，或“存到副本库”。玩家可以上传 PNG 文件或自己的副本（名称 2–32 个字符，名称和内容都不能与已有的重复；每人最多 `skins.library_per_player` 个，默认 20）。**玩家只能申请删除**自己上传的皮肤，由 OP / owner 批准或驳回；OP / owner 可以直接删除任何皮肤。
@@ -311,10 +313,18 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 **背包**：
 
 - “我的背包”显示背包、盔甲、副手、快捷栏和末影箱，悬停查看名称、附魔（游戏里隐藏的附魔会标出来）、药水效果、耐久、描述。附魔物品、附魔书、带附魔光效组件的物品有光效；药水按效果显示颜色；**头颅**显示它自己的皮肤。在线玩家直接读取，离线玩家需要 OpenInv（不会让玩家上线，也不会触发上线事件）。
-- 点**潜影盒**（带颜色）、**收纳袋**或 **Slimefun 背包**（官方版和汉化版都支持，离线玩家也可以）查看里面的物品。
+- 点**潜影盒**（带颜色）、**收纳袋**或 **Slimefun 背包**（官方版和汉化版都支持，离线玩家也可以）查看里面的物品，弹窗里同样可以悬停查看物品信息。
+- 右上角“尺寸”和游戏里的界面尺寸一样：1 / 2 / 3 / 4（一格 18 / 36 / 54 / 72 像素），“自动”= 2、窄屏自动缩小。选择保存在浏览器里。
 - 物品图标 = 原版材质 + 资源包：第一次查看时后台从 Mojang 下载与服务器版本一致的客户端（约 30 MB，只保留物品 / 方块的材质、模型和中文名称）。资源包按顺序叠加：`server.properties` 的 `resource-pack`（或 `inventory.resource_pack_url`），再叠加插件生成的资源包——ItemsAdder、Oraxen、Nexo、CraftEngine、ModelEngine 的输出文件会自动找到，其它的写在插件配置 `website.resource-packs` 里（`inventory.server_packs` 控制是否读取）。资源包里的同名文件优先，`CustomModelData` / `item_model` 自定义物品会显示资源包里的样子。只修改部分物品的资源包（例如 Nyaawork 家具包）也能用：资源包里任何目录下的模型和材质都会读取（如 `textures/nw/`、`models/custom/`）；`pack.mcmeta` 的覆盖层（overlays）按服务器版本对应的资源包格式启用（1.21.4+ 用物品定义，旧版本用 CustomModelData 覆盖）；由多个方块元素组成的 3D 模型按游戏物品栏里的角度画出；资源包没改到的物品继续用原版材质。带动画的材质（`.png.mcmeta`，例如 Nyaawork 吊扇的扇叶）显示为动图；旗帜按底色和每层图案画出，点开可以看配方（工作台 + 每层一步织布机）；头颅画成完整的立方体（含外层）；附魔光效沿物品轮廓流动，附魔书和带效果的药水也有光效。由插件推送、`server.properties` 里没有的资源包，可以把下载地址写进 `inventory.extra_resource_packs`（没有 SHA-1 的网址每天重新下载一次）。下载都走后台的线路检测。
 
 **离线玩家的数据**：插件查找玩家的方式与 `/papi parse <玩家名>` 和 ParseOther 扩展完全相同（在线玩家，否则 `Bukkit.getOfflinePlayer(玩家名)`），所以网页显示的 UUID 与 `/papi parse <玩家名> %player_uuid%` 一致；即使 playerdata 里同一个名字有多个 UUID 的存档（换过正版 / 离线模式、接入群组服、导入旧存档），也不会取错。离线玩家的 PAPI 变量按离线玩家解析，结果与 `/papi parse` 相同；只认在线玩家的扩展再用 OpenInv 读取存档试一次，仍解析不了就显示原文。后台**不保存**玩家离线前的旧值（1.3.0 及以前的缓存表会在启动时删除）。皮肤组件会显示 SkinsRestorer 当前的皮肤名（`skins.name_placeholder`，默认 `%skinsrestorer_skin_name%`；旧版 SkinsRestorer 用 `%skinsrestorer_getSkinName%`，也可以写 ParseOther 的 `%parseother_unsafe_{player_name}_{skinsrestorer_skin_name}%`）。
+
+**排行榜**（需要 ajLeaderboards，`leaderboards.enabled`）：
+
+- 列出服务器上 ajLeaderboards 已经创建的全部排行榜（`/ajlb add <变量>`），每个显示前 10 名（`leaderboards.top`，最多 20）和**我的名次、数值**；可以切换总榜 / 本小时 / 今天 / 本周 / 本月 / 今年，按名称筛选，多台服务器时用下拉框切换。
+- 常见变量自动起中文名（击杀、死亡、在线时长、余额、等级等），也可以在 `leaderboards.names` 里自己起名；`leaderboards.hidden` 里的排行榜不在网页上显示。
+- 游客也能看（看不到自己的名次），`leaderboards.guests: false` 时只有登录的玩家能看。结果缓存 `leaderboards.cache_seconds` 秒（默认 30），“刷新”按钮立即重新读取。
+- 插件直接读取 ajLeaderboards 的数据库（不在服务器主线程），不需要 Vault。
 
 **HTTPS 证书**：owner 可以在“网站状态”组件里点“修改证书设置”，在网页上切换证书方式（自签名 / 证书文件 / Cloudflare Origin CA），修改域名、Cloudflare API 令牌、有效期等，每种方式都有操作说明（Cloudflare 令牌权限、SSL 模式、Cloudflare 支持的端口）。保存时先拿到新证书并检查能否使用，成功后才改写 `config_MCwebsite.yml` 的 `https` 部分（保留注释，原文件备份到 `config-backups`），新连接立即使用新证书，不需要重启。令牌保存在 `data_MCwebsite/certs/cloudflare-token.txt`，网页上不会再显示。续期命令 `https.renew.command` 会执行系统命令，只能在配置文件里设置。
 

@@ -41,6 +41,8 @@ WIDGETS: tuple[Widget, ...] = (
            min_w=3, min_h=2, w=4, h=3),
     Widget("map", "地图", "player", requires="dynmap", description="嵌入 dynmap 网页地图（可拖动缩放）",
            min_w=3, min_h=3, w=6, h=5),
+    Widget("leaderboard", "排行榜", "guest", requires="ajLeaderboards",
+           description="ajLeaderboards 的各个排行榜：前几名和我的名次", min_w=3, min_h=3, w=5, h=5),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
@@ -98,10 +100,14 @@ def allowed(widget: Widget, role: str) -> bool:
     return rank(role) >= rank(widget.tier)
 
 
-def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: bool = True) -> list[Widget]:
+def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: bool = True,
+              leaderboard: str | None = "guest") -> list[Widget]:
+    """``leaderboard``: lowest role that sees the leaderboard widget, None = turned off."""
     result = []
     for widget in WIDGETS:
         if not allowed(widget, role):
+            continue
+        if widget.id == "leaderboard" and (leaderboard is None or rank(role) < rank(leaderboard)):
             continue
         if widget.requires and not integrations.get(widget.requires):
             continue

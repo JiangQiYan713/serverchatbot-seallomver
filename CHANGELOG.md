@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.0-beta.2 - 2026-12-07
+
+Pre-release (beta). Shell and plugin 1.5.0-beta.2 (no shell code change
+besides the version), module MCwebsite 1.5.0-beta.2 (works on shell
+1.3.0-alpha.1); MCserver stays 1.4.0. config_MCwebsite.yml config_version 8
+(adds the `leaderboards` section; upgrades itself).
+
+Website
+- Leaderboard widget (ajLeaderboards, optional): every board the server has,
+  the top entries (`leaderboards.top`, default 10) and the player's own rank
+  and value, per period; common placeholders get Chinese names, boards can be
+  renamed (`leaderboards.names`) or hidden (`leaderboards.hidden`); guests
+  can view (`leaderboards.guests`); results cached `leaderboards.cache_seconds`.
+- Inventory: item tooltips also inside container windows (Slimefun backpacks,
+  shulker boxes: the modal dialog covered the tooltip); sizes 1–4 like the
+  game's GUI scale (18 × scale px per slot) or automatic, kept in the browser.
+- Skin library: tiles with a full-body front view, two columns on phones;
+  "存到副本库" is greyed out for skins already among one's copies.
+
+Plugin
+- `web.leaderboards` (ajLeaderboards by reflection, works without Vault).
+- plugin.yml soft-depends on Slimefun and ajLeaderboards, so they are enabled
+  before the plugin reports its integrations.
+
 ## 1.5.0-beta.1 - 2026-12-06
 
 Pre-release (beta). Shell and plugin 1.5.0-beta.1 (no shell code change

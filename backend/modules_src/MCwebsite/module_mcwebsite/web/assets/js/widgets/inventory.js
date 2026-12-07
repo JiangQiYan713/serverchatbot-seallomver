@@ -10,6 +10,42 @@ let tooltip = null;
 
 let iconSet = "";
 
+// Inventory size, like the game's GUI scale (1–4); "auto" = 2, smaller on narrow screens.
+const SCALE_KEY = "mcweb-inventory-scale";
+const SCALES = ["auto", "1", "2", "3", "4"];
+
+function savedScale() {
+  try {
+    const value = localStorage.getItem(SCALE_KEY);
+    return SCALES.includes(value) ? value : "auto";
+  } catch { return "auto"; }
+}
+
+function applyScale(value) {
+  if (value === "auto") document.documentElement.style.removeProperty("--inv-gui");
+  else document.documentElement.style.setProperty("--inv-gui", value);
+}
+applyScale(savedScale());
+
+function scalePicker() {
+  const box = el("div", { class: "inv-scale", role: "group", "aria-label": "背包尺寸" }, el("span", { class: "muted", text: "尺寸" }));
+  const draw = () => {
+    const current = savedScale();
+    box.replaceChildren(box.firstChild, ...SCALES.map((value) => el("button", {
+      type: "button", class: "tab" + (value === current ? " active" : ""), text: value === "auto" ? "自动" : value,
+      title: value === "auto" ? "默认大小，窄屏自动缩小" : `和游戏里“界面尺寸 ${value}”一样大`,
+      onclick: () => {
+        try { localStorage.setItem(SCALE_KEY, value); } catch { /* private mode: only this page */ }
+        applyScale(value);
+        for (const other of document.querySelectorAll(".inv-scale")) other.dispatchEvent(new Event("redraw"));
+      },
+    })));
+  };
+  box.addEventListener("redraw", draw);
+  draw();
+  return box;
+}
+
 // Shulker box colours (the panel behind its contents).
 const SHULKER = { white: "#e9ecec", orange: "#f07613", magenta: "#bd44b3", light_blue: "#3aafd9", yellow: "#f8c527",
   lime: "#70b919", pink: "#ed8dac", gray: "#3e4447", light_gray: "#8e8e86", cyan: "#158991", purple: "#792aac",
@@ -49,10 +85,10 @@ function itemIcon(item, onFail) {
 }
 
 function showTooltip(item, anchor) {
-  if (!tooltip) {
-    tooltip = el("div", { class: "item-tooltip", role: "tooltip" });
-    document.body.append(tooltip);
-  }
+  if (!tooltip) tooltip = el("div", { class: "item-tooltip", role: "tooltip" });
+  // An open window (Slimefun backpack, shulker box) is drawn above the page: the tooltip has to be inside it.
+  const host = anchor.closest("dialog") || document.body;
+  if (tooltip.parentNode !== host) host.append(tooltip);
   const lines = [el("strong", { class: item.glint ? "enchanted" : "", text: item.label })];
   for (const name of item.effectNames || []) lines.push(el("span", { class: "effect", text: name }));
   for (const name of item.enchantmentNames || []) {
@@ -132,7 +168,7 @@ function hasContents(item) {
 }
 
 function openContents(item) {
-  const { body } = openDialog(item.label);
+  const { body } = openDialog(item.label, { wide: ["3", "4"].includes(savedScale()) });
   const backpack = item.backpack;
   const contents = backpack ? backpack.contents : item.contents;
   if (backpack && backpack.error) {
@@ -228,7 +264,7 @@ export function renderInventory(data) {
   tabs.firstChild.classList.add("active");
   const source = data.online ? "在线" : "离线（经 OpenInv 读取存档）";
   return el("div", { class: "inventory" },
-    el("p", { class: "muted", text: `${data.name} · ${source}` }), tabs, invPanel, enderPanel);
+    el("p", { class: "muted", text: `${data.name} · ${source}` }), el("div", { class: "inv-head" }, tabs, scalePicker()), invPanel, enderPanel);
 }
 
 export async function loadInventory(box, name, server, attempt = 0) {

@@ -6,6 +6,7 @@ import { renderCss } from "./css.js";
 import { renderExport } from "./export.js";
 import { renderFeedback } from "./feedback.js";
 import { renderInventories, renderOwnInventory } from "./inventory.js";
+import { renderLeaderboard } from "./leaderboard.js";
 import { renderMap } from "./map.js";
 import { renderPlugins } from "./plugins.js";
 import { renderAdmin, renderSecurity } from "./security.js";
@@ -23,4 +24,5 @@ export const RENDERERS = {
   admin: renderAdmin,
   css: renderCss,
   feedback: renderFeedback,
+  leaderboard: renderLeaderboard,
 };

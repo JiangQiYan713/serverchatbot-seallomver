@@ -242,6 +242,7 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 | `web.pack.read` | `id`, `offset`, `length` (≤ 32768) | `size`, `offset`, `data` (base64), `eof` |
 | `web.skin.of` (1.5.0) | `names` (≤ 50) | `skins`: `{name, found, skin, url, variant, value, signature}`: what SkinsRestorer has stored for each player (no Mojang lookups); used to fill the website's skin library |
 | `web.authme.names` (1.5.0) | `offset`, `limit` (≤ 500) | `total`, `names`, `source` (`authme`: AuthMe registered names; `players`: players who joined, when AuthMe is missing) |
+| `web.leaderboards` (1.5.0) | `player` (empty for guests), `type` (`alltime` / `hourly` / `daily` / `weekly` / `monthly` / `yearly`), `top` (≤ 20) | `plugin`, `type`, `total`, `boards`: `{board, top: [{position, name, uuid, score, pretty, formatted, time}], me, error}`: every ajLeaderboards board (read off the server thread) |
 | `web.skin.library.list` | — | `skins`: `{name, url, variant}` (SkinsRestorer custom skins; not used by the website since 1.5.0) |
 | `web.skin.library.add` | `name` (`[a-z0-9_-]{2,24}`), `png` (base64), `variant` | `name`, `url`, `variant`; error when the name is taken or the texture equals another custom skin. Refused when `website.skin-library: false` |
 | `web.skin.library.remove` | `name` | `name`, `removed` |

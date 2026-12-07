@@ -11,9 +11,10 @@
 #         缺少时网页只能以游客身份进入。
 #   可选：SkinsRestorer（皮肤组件：3D 预览、皮肤库、上传并启用皮肤；离线服的皮肤只能靠它读取）、
 #         OpenInv（查看离线玩家的背包；只认在线玩家的 PlaceholderAPI 扩展也通过它读取存档后解析）、
-#         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）
+#         dynmap（地图组件）、Residence / XConomy（账号信息里的领地、余额）、
+#         ajLeaderboards（排行榜组件）
 
-config_version: 7
+config_version: 8
 
 site:
   # 网页标题
@@ -169,6 +170,26 @@ plugins:
   # 查询结果缓存多少小时
   cache_hours: 12
 
+leaderboards:
+  # “排行榜”组件（服务器装了 ajLeaderboards 才出现）：列出服务器上已经创建的排行榜
+  # （/ajlb add <变量> 添加），每个排行榜显示前几名和你自己的名次、数值。
+  # false：不提供这个组件
+  enabled: true
+  # 游客（未登录）也能看排行榜（看不到“我的名次”）
+  guests: true
+  # 每个排行榜显示前几名（1–20）
+  top: 10
+  # 不在网页上显示的排行榜（ajLeaderboards 里的名称，如 statistic_deaths）
+  hidden: []
+  # 排行榜在网页上显示的名称，例如：
+  #   names:
+  #     statistic_player_kills: "击杀榜"
+  #     vault_eco_balance: "富豪榜"
+  # 没写的按常见变量自动起名（击杀、死亡、在线时长、余额等），认不出就显示原名称
+  names: {}
+  # 结果缓存多少秒（同一台服务器、同一周期；“我的名次”按玩家分别缓存）
+  cache_seconds: 30
+
 feedback:
   # “用户反馈”组件：显示后台和各服务器插件的版本，“前往反馈”按钮打开 GitHub 的 issue 提交页。
   repository: "JiangQiYan713/serverchatbot-seallomver"
@@ -186,9 +207,8 @@ https:
   mode: "self_signed"
   # 证书包含的域名 / IP（self_signed、cloudflare_origin 使用；也会作为 MCWEB_HOSTNAMES 传给续期命令）
   hostnames:
-    - "127.0.0.1"
     - "localhost"
-    - "mc.test.example"
+    - "mc.example.org"
   files:
     # 相对路径基于 DataAndConfig/data_MCwebsite/
     cert: "certs/fullchain.pem"

@@ -84,6 +84,7 @@ class ServerSkinRoutes:
         session = await self._refresh_role(self._library_session(request))
         manager = rank(session.role) >= rank("op")
         me = session.name.casefold()
+        saved = {copy["sha256"]: copy["label"] for copy in self.store.skins(session.name)}
         entries = []
         for row in self.store.library_entries():
             mine = row["uploader"] == me
@@ -93,6 +94,7 @@ class ServerSkinRoutes:
                 "deleteRequested": bool(row["delete_requested"]),
                 "deleteReason": row["delete_reason"] if manager or mine else "",
                 "canDelete": manager, "canRequest": mine and not manager,
+                "savedAs": saved.get(row["sha256"]),
             })
         state = json.loads(self.store.library_state("import") or "null")
         return web.json_response({

@@ -293,6 +293,48 @@ function skinRow(url, title, badges, actions, current) {
     el("span", { class: "skin-actions" }, ...actions));
 }
 
+// The front of a skin (head, body, arms, legs, with the outer layer), drawn 16×32.
+function skinFront(url, variant) {
+  const canvas = el("canvas", { width: "16", height: "32", class: "skin-front" });
+  const image = new Image();
+  image.onload = () => {
+    const g = canvas.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    const legacy = image.height < 64;
+    const arm = variant === "slim" ? 3 : 4;
+    const part = (sx, sy, w, h, dx, dy, mirror) => {
+      if (!mirror) { g.drawImage(image, sx, sy, w, h, dx, dy, w, h); return; }
+      g.save(); g.translate(dx + w, dy); g.scale(-1, 1); g.drawImage(image, sx, sy, w, h, 0, 0, w, h); g.restore();
+    };
+    const left = 4 - arm;  // slim arms sit next to the body
+    // base layer: head, body, right arm / leg (viewer's left), left arm / leg
+    part(8, 8, 8, 8, 4, 0);
+    part(20, 20, 8, 12, 4, 8);
+    part(44, 20, arm, 12, left, 8);
+    part(legacy ? 44 : 36, legacy ? 20 : 52, arm, 12, 12, 8, legacy);
+    part(4, 20, 4, 12, 4, 20);
+    part(legacy ? 4 : 20, legacy ? 20 : 52, 4, 12, 8, 20, legacy);
+    // outer layer
+    part(40, 8, 8, 8, 4, 0);
+    if (!legacy) {
+      part(20, 36, 8, 12, 4, 8);
+      part(44, 36, arm, 12, left, 8);
+      part(52, 52, arm, 12, 12, 8);
+      part(4, 36, 4, 12, 4, 20);
+      part(4, 52, 4, 12, 8, 20);
+    }
+  };
+  image.src = url;
+  return canvas;
+}
+
+// A tile of the skin library: the front of the skin, its name, tags and buttons.
+function skinTile(url, variant, title, badges, actions, current) {
+  return el("li", { class: current ? "current" : "" }, skinFront(url, variant),
+    el("span", { class: "skin-meta" }, el("span", { class: "skin-name", text: title, title }), el("span", { class: "skin-tags" }, ...badges)),
+    el("span", { class: "skin-actions" }, ...actions));
+}
+
 const variantBadge = (variant) => el("span", { class: "badge", text: variant === "slim" ? "纤细" : "经典" });
 
 // ------------------------------------------------------------ my copies
@@ -432,7 +474,7 @@ const libraryUrl = (id) => `/api/skin-library/${id}.png`;
 function openLibrary(ctx) {
   const { body } = openDialog("皮肤库", { wide: true, onClose: () => ctx.refresh() });
   const message = el("p", { class: "muted", role: "status", text: "读取皮肤库…" });
-  const list = el("ul", { class: "skin-list" });
+  const list = el("ul", { class: "skin-list tiles" });
   const sort = el("select", {}, el("option", { value: "asc", text: "名称 A→Z" }), el("option", { value: "desc", text: "名称 Z→A" }),
     el("option", { value: "new", text: "最新上传" }));
   const show = el("select", {}, el("option", { value: "", text: "全部" }), el("option", { value: "mine", text: "我上传的" }),
@@ -488,8 +530,10 @@ function openLibrary(ctx) {
       const actions = [
         el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => { ctx.preview(libraryUrl(entry.id), entry.variant, key); draw(); } }),
         el("a", { class: "button ghost small", href: `${libraryUrl(entry.id)}?download=1`, text: "下载" }),
-        el("button", { type: "button", class: "small", text: "存到副本库", onclick: () => act(
-          () => api("POST", `/api/skin-library/${entry.id}/save`), `已把“${entry.name}”存到你的副本库，可以在副本库里应用到服务器。`) }),
+        entry.savedAs
+          ? el("button", { type: "button", class: "small", disabled: "", text: "已在副本库", title: `你的副本“${entry.savedAs}”就是这个皮肤` })
+          : el("button", { type: "button", class: "small", text: "存到副本库", onclick: () => act(
+            () => api("POST", `/api/skin-library/${entry.id}/save`), `已把“${entry.name}”存到你的副本库，可以在副本库里应用到服务器。`) }),
         entry.canDelete ? el("button", { type: "button", class: "ghost small danger", text: entry.deleteRequested ? "批准删除" : "删除", onclick: () => {
           if (confirm(`从皮肤库删除“${entry.name}”？已经存到副本库的不受影响。`)) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, {}), `已删除“${entry.name}”。`);
         } }) : null,
@@ -500,7 +544,7 @@ function openLibrary(ctx) {
           if (reason !== null) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, { reason }), "已提交删除申请。");
         } }) : null,
       ];
-      return skinRow(libraryUrl(entry.id), entry.name, badges, actions, ctx.previewing === key);
+      return skinTile(libraryUrl(entry.id), entry.variant, entry.name, badges, actions, ctx.previewing === key);
     }));
     if (!entries.length) list.append(el("li", { class: "muted", text: "没有符合条件的皮肤。" }));
     else if (entries.length > 300) list.append(el("li", { class: "muted", text: `只显示前 300 个，请用搜索缩小范围（共 ${entries.length} 个）。` }));

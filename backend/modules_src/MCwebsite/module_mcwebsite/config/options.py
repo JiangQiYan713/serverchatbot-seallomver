@@ -94,6 +94,12 @@ class WebsiteOptions:
     plugins_cache_seconds: int = 12 * 3600
     feedback_repository: str = "JiangQiYan713/serverchatbot-seallomver"
     feedback_check_seconds: int = 30 * 60
+    leaderboards_enabled: bool = True
+    leaderboards_guests: bool = True
+    leaderboards_top: int = 10
+    leaderboards_hidden: tuple[str, ...] = ()
+    leaderboards_names: tuple[tuple[str, str], ...] = ()
+    leaderboards_cache_seconds: int = 30
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -110,6 +116,13 @@ class WebsiteOptions:
         share = _section(raw, "share")
         plugins = _section(raw, "plugins")
         feedback = _section(raw, "feedback")
+        boards = _section(raw, "leaderboards")
+        hidden = boards.get("hidden") or []
+        if not isinstance(hidden, list):
+            raise ValueError("leaderboards.hidden 必须是排行榜名称列表")
+        board_names = boards.get("names") or {}
+        if not isinstance(board_names, dict):
+            raise ValueError("leaderboards.names 必须是 排行榜: 显示名称 的列表")
         repository = str(feedback.get("repository", "JiangQiYan713/serverchatbot-seallomver") or "").strip()
         if repository and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
             raise ValueError("feedback.repository 必须是 GitHub 的 用户名/仓库名")
@@ -198,4 +211,10 @@ class WebsiteOptions:
             plugins_cache_seconds=_int(plugins, "cache_hours", 12, "plugins") * 3600,
             feedback_repository=repository,
             feedback_check_seconds=_int(feedback, "check_minutes", 30, "feedback", low=0) * 60,
+            leaderboards_enabled=_bool(boards, "enabled", True, "leaderboards"),
+            leaderboards_guests=_bool(boards, "guests", True, "leaderboards"),
+            leaderboards_top=min(_int(boards, "top", 10, "leaderboards"), 20),
+            leaderboards_hidden=tuple(str(b).strip() for b in hidden[:200] if str(b).strip()),
+            leaderboards_names=tuple((str(k)[:100], str(v)[:40]) for k, v in list(board_names.items())[:200]),
+            leaderboards_cache_seconds=_int(boards, "cache_seconds", 30, "leaderboards", low=0),
         )

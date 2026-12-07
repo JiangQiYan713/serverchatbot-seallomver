@@ -7,6 +7,7 @@ import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 import dev.serverchatbot.matrixbridge.web.auth.AuthMeAccess;
 import dev.serverchatbot.matrixbridge.web.files.PlayerFiles;
 import dev.serverchatbot.matrixbridge.web.inventory.InventoryReader;
+import dev.serverchatbot.matrixbridge.web.leaderboard.AjLeaderboards;
 import dev.serverchatbot.matrixbridge.web.pack.ResourcePacks;
 import dev.serverchatbot.matrixbridge.web.player.PlayerInfo;
 import dev.serverchatbot.matrixbridge.web.plugins.PluginReport;
@@ -29,13 +30,14 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code files/}: web.files.list, web.files.read (the player's own data files, for exports);</li>
  *   <li>{@code plugins/}: web.plugins (every plugin, version, enabled);</li>
  *   <li>{@code pack/}: web.pack.list, web.pack.read (resource packs for item icons);</li>
+ *   <li>{@code leaderboard/}: web.leaderboards (ajLeaderboards boards, top entries, the player's rank);</li>
  *   <li>{@code skin/}: also web.skin.library.list / add / remove (SkinsRestorer custom skins).</li>
  * </ul>
  */
 public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
-            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun");
+            "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
@@ -93,6 +95,7 @@ public final class WebRequestHandler {
             case "web.skin.apply" -> skins.apply(requestId, data);
             case "web.skin.of" -> skins.of(requestId, data);
             case "web.authme.names" -> async(requestId, () -> AuthMeAccess.names(data));
+            case "web.leaderboards" -> leaderboards(requestId, data);
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);
@@ -153,6 +156,22 @@ public final class WebRequestHandler {
                 return;
             }
             async(requestId, () -> action.run(id));
+        });
+    }
+
+    /** Finds the player on the server thread, queries ajLeaderboards off it. */
+    private void leaderboards(String requestId, JsonObject data) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            org.bukkit.OfflinePlayer player;
+            try {
+                player = Players.string(data, "player").isBlank() ? null : Players.find(Players.name(data));
+            } catch (IllegalArgumentException error) {
+                plugin.sendModuleResponse(requestId, null, error.getMessage());
+                return;
+            }
+            String type = Players.string(data, "type");
+            int top = data.has("top") && data.get("top").isJsonPrimitive() ? data.get("top").getAsInt() : 10;
+            async(requestId, () -> AjLeaderboards.read(player, type, top));
         });
     }
 
