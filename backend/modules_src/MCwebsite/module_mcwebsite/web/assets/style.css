@@ -444,17 +444,19 @@ table.audit td, table.audit th { font-size: 13px; }
 .version-cell { display: flex; flex-direction: column; line-height: 1.3; }
 
 .code-editor { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg);
-  color: var(--code-text); font: 13px/1.5 var(--code-font); width: 100%; }
-.code-main { display: flex; height: calc(var(--code-rows, 16) * 1.5em + 16px); min-height: 8em; resize: vertical; overflow: hidden; }
-.code-gutter { flex: none; margin: 0; padding: 8px 8px 8px 10px; min-width: 3.2em; text-align: right; overflow: hidden;
-  background: var(--code-gutter-bg); color: var(--code-gutter-text); border-right: 1px solid var(--border);
-  font: inherit; user-select: none; }
-.code-area { position: relative; flex: 1; min-width: 0; overflow: hidden; }
-.code-highlight, .code-input { margin: 0; padding: 8px 10px; font: inherit; letter-spacing: normal; tab-size: 2;
-  white-space: pre; word-wrap: normal; border: 0; }
-.code-highlight { position: absolute; left: 0; top: 0; min-width: 100%; pointer-events: none; color: var(--code-text); }
-.code-highlight code { font: inherit; background: none; padding: 0; border-radius: 0; }
-.code-input { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: auto; border-radius: 0;
+  color: var(--code-text); font: 13px/1.5 var(--code-font); width: 100%; --code-gutter: calc(var(--code-digits, 2) * 1ch + 18px); }
+/* 着色层和输入框叠在同一个滚动区域里，一起滚动，所以行号不会错位；两者的字体、内边距、换行规则必须完全一样 */
+.code-scroll { height: calc(var(--code-rows, 16) * 1.5em + 16px); min-height: 8em; resize: vertical; overflow: auto; }
+.code-area { position: relative; min-height: 100%; }
+.code-area::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--code-gutter);
+  background: var(--code-gutter-bg); border-right: 1px solid var(--border); }
+.code-highlight, .code-input { margin: 0; padding: 8px 10px 8px calc(var(--code-gutter) + 10px); font: inherit; letter-spacing: normal;
+  tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; border: 0; }
+.code-highlight { position: relative; pointer-events: none; color: var(--code-text); background: none; }
+.code-line { position: relative; min-height: 1.5em; }
+.code-line::before { content: attr(data-n); position: absolute; left: calc(-1 * var(--code-gutter) - 10px); width: calc(var(--code-gutter) - 8px);
+  text-align: right; color: var(--code-gutter-text); }
+.code-input { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; border-radius: 0;
   background: transparent; color: transparent; caret-color: var(--code-text); -webkit-text-fill-color: transparent; }
 .code-input::placeholder { color: var(--muted); -webkit-text-fill-color: var(--muted); }
 .code-input::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -462,20 +464,21 @@ table.audit td, table.audit th { font-size: 13px; }
 .code-editor:focus-within { border-color: var(--accent); }
 .code-status { padding: 2px 10px; font: 12px/1.6 var(--font); color: var(--muted); background: var(--code-gutter-bg);
   border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tok-comment { color: var(--code-comment); font-style: italic; }
+/* 着色只改颜色，不改粗细和斜体：字宽一变，自动换行的位置就会和输入框对不上 */
+.tok-comment { color: var(--code-comment); }
 .tok-selector { color: var(--code-selector); }
-.tok-tag { color: var(--code-tag); font-weight: 600; }
+.tok-tag { color: var(--code-tag); }
 .tok-pseudo { color: var(--code-pseudo); }
 .tok-attr { color: var(--code-pseudo); }
 .tok-property { color: var(--code-property); }
 .tok-value { color: var(--code-value); }
-.tok-function { color: var(--code-value); font-weight: 600; }
+.tok-function { color: var(--code-value); }
 .tok-number { color: var(--code-number); }
 .tok-color { color: var(--code-color); }
 .tok-string { color: var(--code-string); }
-.tok-atrule { color: var(--code-atrule); font-weight: 600; }
+.tok-atrule { color: var(--code-atrule); }
 .tok-variable { color: var(--code-variable); }
-.tok-important { color: var(--code-important); font-weight: 600; }
+.tok-important { color: var(--code-important); }
 .tok-punct { color: var(--code-punct); }
 .css-editor { margin-bottom: 8px; }
 .css-editor-head { justify-content: space-between; margin-top: 0; }
@@ -507,3 +510,41 @@ table.audit td, table.audit th { font-size: 13px; }
 .birthday-mine { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 16px; }
 .birthday-table tr.today td { background: color-mix(in srgb, #f5c542 22%, transparent); }
 .gift-list li { align-items: flex-start; }
+/* 网页风格设计：组件依赖（OP / owner 点标题栏的“依赖”展开） */
+.design-deps { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; padding: 8px 10px; font-size: 13px;
+  background: var(--card); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); }
+.design-deps p { margin: 0 0 4px; }
+.design-deps p:last-child { margin-bottom: 0; }
+.card-tools button.active { border-color: var(--accent); color: var(--accent); }
+.css-slots li.current { border-width: 2px; }
+.slot-pick { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+/* module_jcoin：代币、任务、代币管理 */
+.jcoin-balance { display: flex; align-items: baseline; gap: 4px; }
+.jcoin-plus { color: var(--ok); }
+.jcoin-minus { color: var(--danger); }
+.jcoin-ledger td, .jcoin-ledger th { padding: 3px 6px; }
+.jcoin-top { margin: 4px 0; padding-left: 1.6em; }
+.jcoin-top li { display: flex; justify-content: space-between; gap: 8px; }
+.jcoin-top li.mine { font-weight: 600; color: var(--accent); }
+.jcoin-tasks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.jcoin-tasks li { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.jcoin-tasks li.done { border-color: var(--ok); }
+.jcoin-tasks p { margin: 2px 0; }
+.jcoin-progress { position: relative; height: 20px; margin-top: 4px; border-radius: 6px; background: var(--bg);
+  border: 1px solid var(--border); overflow: hidden; font-size: 12px; }
+.jcoin-progress .fill { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.jcoin-progress.done .fill { background: color-mix(in srgb, var(--ok) 35%, transparent); }
+.jcoin-progress span { position: relative; padding: 0 8px; line-height: 18px; white-space: nowrap; }
+.jcoin-tags li { justify-content: space-between; }
+.jcoin .chips { margin-bottom: 6px; }
+/* 地图：上方服务器、下方固定的领地列表 */
+.map-servers { flex: none; }
+.map-residences { flex: none; max-height: 42%; overflow: auto; border-top: 1px solid var(--border); padding-top: 4px; }
+.res-head { margin: 0 0 4px; }
+.res-table td, .res-table th { padding: 3px 6px; vertical-align: top; }
+.res-table tr.mine td:first-child { font-weight: 600; }
+.res-members { position: relative; cursor: default; }
+/* 成员多时只显示前两个；悬停（或键盘聚焦）时在格子里展开全部（列表区会滚动，所以不用浮层） */
+.res-members-all { display: none; margin-top: 2px; padding: 4px 6px; background: var(--bg); border-radius: 6px;
+  white-space: normal; font-size: 13px; }
+.res-members:hover .res-members-all, .res-members:focus .res-members-all { display: block; }

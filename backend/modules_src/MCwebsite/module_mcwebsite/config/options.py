@@ -85,7 +85,7 @@ class WebsiteOptions:
     share_guest_download: bool = False
     dynmap_embed: bool = True
     css_library: bool = True
-    css_library_per_player: int = 5
+    css_pending_per_player: int = 5
     css_library_review: bool = True
     server_skin_library: bool = True
     library_per_player: int = 20
@@ -213,7 +213,7 @@ class WebsiteOptions:
             share_guest_download=_bool(share, "allow_guest_download", False, "share"),
             dynmap_embed=_bool(dynmap, "embed", True, "dynmap"),
             css_library=_bool(custom, "public_library", True, "customization"),
-            css_library_per_player=_int(custom, "max_public_per_player", 5, "customization", low=0),
+            css_pending_per_player=_int(custom, "max_pending_per_player", 5, "customization", low=1),
             css_library_review=_bool(custom, "review", True, "customization"),
             server_skin_library=_bool(skins, "server_library", True, "skins"),
             library_per_player=_int(skins, "library_per_player", 20, "skins"),

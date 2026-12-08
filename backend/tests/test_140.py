@@ -151,22 +151,28 @@ class Website140Test(WebsiteTest):
 
     async def test_public_css_library(self) -> None:
         await self.login("steve", "pw-steve")
-        self.assertEqual(200, (await self.call("PUT", "/api/css", ":root{--accent:#123456}", raw=True))[0])
-        status, published, _ = await self.call("POST", "/api/css/library", {"name": "海蓝", "category": "dark"})
-        self.assertEqual(200, status)
-        status, _, _ = await self.call("POST", "/api/css/library", {"name": "海蓝", "category": "light", "css": "a{}"})
+        self.assertEqual(200, (await self.call("PUT", "/api/css/slots/1", {"css": ":root{--accent:#123456}"}))[0])
+        status, published, _ = await self.call("POST", "/api/css/slots/1/publish", {"name": "海蓝", "category": "dark"})
+        self.assertEqual(200, status, published)
+        status, _, _ = await self.call("POST", "/api/css/slots/1/publish", {"name": "海蓝", "category": "light"})
         self.assertEqual(409, status)  # names are unique
-        self.assertEqual(400, (await self.call("POST", "/api/css/library", {"name": "x", "category": "dark"}))[0])
+        self.assertEqual(400, (await self.call("POST", "/api/css/slots/1/publish", {"name": "x", "category": "dark"}))[0])
+        self.assertEqual(400, (await self.call("POST", "/api/css/slots/2/publish", {"name": "空的", "category": "dark"}))[0])
 
         alex = self.client()
         await self.login("opal", "pw-opal", session=alex)
         _, library, _ = await self.call("GET", "/api/css/library?category=dark", session=alex)
-        self.assertEqual(["海蓝"], [e["name"] for e in library["entries"]])
-        self.assertTrue(library["entries"][0]["canEdit"])  # OP
-        self.assertEqual(200, (await self.call("POST", "/api/css/use", {"choice": f"public:{published['id']}"}, session=alex))[0])
+        self.assertEqual(["深色", "海蓝"], [e["name"] for e in library["entries"]])
+        self.assertTrue(library["entries"][1]["canEdit"])  # OP
+        # the library is not used directly: loaded into a slot, then that slot is enabled
+        status, state, _ = await self.call("POST", "/api/css/slots/2/load", {"from": f"public:{published['id']}"}, session=alex)
+        self.assertEqual(200, status, state)
+        self.assertEqual("公共库 · 海蓝", state["slots"][1]["sourceName"])
+        await self.call("POST", "/api/css/slots/2/enable", session=alex)
         _, body, _ = await self.call("GET", "/api/css", session=alex)
         self.assertEqual(":root{--accent:#123456}", body)
-        await self.call("POST", "/api/css/use", {"choice": "none"}, session=alex)
+        _, state, _ = await self.call("POST", "/api/css/slots/3/enable", session=alex)   # an empty slot: default look
+        self.assertEqual(3, state["active"])
         self.assertEqual("", (await self.call("GET", "/api/css", session=alex))[1])
         await alex.close()
 

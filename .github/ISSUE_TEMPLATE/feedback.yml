@@ -24,10 +24,10 @@ body:
       label: 版本
       description: 网页“用户反馈”组件里点“复制版本信息”后直接粘贴；或者填写后台外壳、各模块、MC 插件与服务端的版本。
       placeholder: |
-        后台外壳 2.0.0-alpha.1
-        网页模块 2.0.0-alpha.1
+        后台外壳 2.0.0-alpha.2
+        网页模块 2.0.0-alpha.2
         MCserver 模块 1.4.0
-        生存服: 插件 2.0.0-alpha.1 / Paper / MC 1.21.1
+        生存服: 插件 2.0.0-alpha.2 / Paper / MC 1.21.1
       render: text
     validations:
       required: true

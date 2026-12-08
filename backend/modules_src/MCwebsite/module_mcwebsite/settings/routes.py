@@ -14,7 +14,7 @@ class SettingsRoutes:
 
         return available(role, self._integrations(), self.map_available(),
                          css=self.options.allow_css, leaderboard=self.leaderboard_tier(),
-                         birthday=self.options.birthdays_enabled)
+                         birthday=self.options.birthdays_enabled) + self.extension_widgets(role)
 
     async def save_settings(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))

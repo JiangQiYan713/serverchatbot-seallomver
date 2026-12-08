@@ -25,8 +25,8 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 
-from ..core.http import LOGGER
-from ..core.records import Session
+from ..core.http import LOGGER, ApiError
+from ..core.records import Session, rank
 
 MAP_CSP = (
     "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src * data: blob:; "
@@ -90,6 +90,7 @@ class MapRoutes:
         info = await self.dynmap_info()  # also refreshes the plugin reports the targets use
         targets = self.dynmap_targets()
         key = self._map_key(session)
+        residence_servers = {s["serverId"] for s in self.data_servers("Residence")}
         servers = []
         for entry in info["servers"]:
             dynmap = entry["dynmap"]
@@ -103,11 +104,38 @@ class MapRoutes:
                 problem = "不知道 dynmap 的网页地址：请在 config_MCwebsite.yml 的 dynmap.url 填写"
             servers.append({
                 "id": entry["id"], "name": entry["name"], "addons": entry["addons"],
+                "residence": entry["id"] in residence_servers,
                 "port": dynmap.get("port"), "problem": problem,
                 "embed": f"/map/{key}/{entry['id']}/" if target and self.options.dynmap_embed else "",
             })
         link = self.options.dynmap_url if not self.options.dynmap_embed else ""
-        return {"servers": servers, "link": link}
+        return {"servers": servers, "link": link, "isOp": rank(session.role) >= rank("op")}
+
+    async def map_residences(self, request: web.Request) -> web.StreamResponse:
+        """GET ?server=<id>: the Residence claims the player owns or is a member of on
+        that server (OPs: all of them), for the list under the map."""
+        session = await self._refresh_role(self._require(request, player=True))
+        server_id = request.query.get("server", "")
+        server = next((s for s in self.data_servers("Residence") if s["serverId"] == server_id), None)
+        if server is None:
+            raise ApiError(404, "这台服务器没有安装 Residence")
+        is_op = rank(session.role) >= rank("op")
+        data = await self._request(server_id, "web.residences", {"player": session.name, "all": is_op})
+        claims = []
+        for raw in (data.get("residences") or [])[:500]:
+            if not isinstance(raw, dict):
+                continue
+            claims.append({
+                "name": str(raw.get("name", ""))[:64], "owner": str(raw.get("owner", ""))[:32],
+                "members": [str(m)[:36] for m in (raw.get("members") or [])][:200],
+                "flags": [str(f)[:32] for f in (raw.get("flags") or [])][:100],
+                "mine": bool(raw.get("mine")), "member": bool(raw.get("member")),
+                "world": str(raw.get("world", ""))[:64], "dimension": str(raw.get("dimension", ""))[:16],
+                "min": raw.get("min") if isinstance(raw.get("min"), dict) else None,
+                "max": raw.get("max") if isinstance(raw.get("max"), dict) else None,
+            })
+        claims.sort(key=lambda c: (not c["mine"], not c["member"], c["name"].casefold()))
+        return web.json_response({"residences": claims, "total": data.get("total", len(claims)), "all": is_op})
 
     async def map_preflight(self, request: web.Request) -> web.StreamResponse:
         """CORS preflight of the sandboxed page's XHRs (read-only: GET)."""

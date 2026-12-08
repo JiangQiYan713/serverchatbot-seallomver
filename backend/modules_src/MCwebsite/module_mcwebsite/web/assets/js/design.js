@@ -1,6 +1,6 @@
 // 网页风格设计（编辑状态）：标签页的新建 / 改名 / 排序 / 隐藏，把组件放进当前标签页，
 // 在 10 列的正方形网格上拖动位置、拖动右下角改大小（拖动时才显示网格线），组件与网格线的间隙，
-// 主题，以及会话（第一行是“退出当前账号”）。点顶栏右上角按钮进入，再点一次保存并使用。
+// 以及会话（主题和全局间隙在“自定义 CSS”组件里）（第一行是“退出当前账号”）。点顶栏右上角按钮进入，再点一次保存并使用。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, el, me, time } from "./core.js";
 import { SHARE_TAB, board, cardFrame, keepLoaded, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
@@ -170,14 +170,6 @@ function sessionsSection() {
 }
 
 function panel(tab) {
-  const theme = el("select", {},
-    el("option", { value: "auto", text: "跟随系统" }), el("option", { value: "light", text: "浅色" }),
-    el("option", { value: "dark", text: "深色" }));
-  theme.value = draft.theme;
-  theme.addEventListener("change", () => { draft.theme = theme.value; applyTheme(draft.theme); });
-  const gap = el("input", { type: "checkbox" });
-  gap.checked = draft.layout.gap;
-  gap.addEventListener("change", () => { draft.layout.gap = gap.checked; draw(); });
   return el("div", { class: "design-panel card" },
     el("header", { class: "design-head" },
       el("h2", { text: "网页风格设计" }),
@@ -191,12 +183,22 @@ function panel(tab) {
       section(tab ? `未分配的组件（点击放进“${tab.name}”）` : "未分配的组件", palette(tab),
         el("p", { class: "muted small", text: "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。" })),
       section("外观",
-        el("label", { class: "row" }, "主题", theme),
-        el("label", { class: "row" }, gap, "组件与网格线之间留出间隙（可在组件上单独设置）")),
+        el("p", { class: "muted small", text: "主题（跟随系统 / 浅色 / 深色）和“组件与网格线之间留出间隙”已移到“自定义 CSS”组件：主题在公共 CSS 库里加载到槽位后启用。每个组件的间隙仍可在组件标题栏上单独设置。" })),
       section("会话", sessionsSection())));
 }
 
 // ------------------------------------------------------------------ board
+
+// OP / owner：组件依赖的后台模块、至少一台 MC 服务器需要装的插件（或者只依赖网页）。
+function dependencyBox(widget) {
+  const deps = widget.dependencies;
+  const needsServer = deps.plugins.length > 0;
+  return el("div", { class: "design-deps", hidden: "" },
+    el("p", {}, el("strong", { text: "后台模块：" }), deps.modules.map((m) => `module_${m}`).join("、")),
+    el("p", {}, el("strong", { text: "MC 服务器：" }), needsServer
+      ? `至少一台服务器装有 ${deps.plugins.join("、")}` : "不需要（只依赖网页）"),
+    deps.optional.length ? el("p", { class: "muted", text: `可选（装了会多一些功能）：${deps.optional.join("、")}` }) : null);
+}
 
 const GAP_STATES = [null, true, false];
 const GAP_TEXT = { null: "间隙：跟随全局", true: "间隙：留出", false: "间隙：贴紧" };
@@ -218,14 +220,21 @@ function editBoard(tab) {
     const size = el("span", { class: "size-label", text: `${item.w}×${item.h}` });
     const gapButton = el("button", { type: "button", class: "ghost small", text: GAP_TEXT[item.gap],
       onclick: () => { item.gap = GAP_STATES[(GAP_STATES.indexOf(item.gap) + 1) % 3]; gapButton.textContent = GAP_TEXT[item.gap]; refresh(); } });
-    header.append(size, el("span", { class: "card-tools" }, gapButton,
+    const deps = widget.dependencies ? dependencyBox(widget) : null;
+    const depsButton = deps ? el("button", { type: "button", class: "ghost small", text: "依赖", "aria-expanded": "false",
+      title: "这个组件依赖的后台模块和服务器插件", onclick: () => {
+        deps.hidden = !deps.hidden;
+        depsButton.setAttribute("aria-expanded", String(!deps.hidden));
+        depsButton.classList.toggle("active", !deps.hidden);
+      } }) : null;
+    header.append(size, el("span", { class: "card-tools" }, depsButton, gapButton,
       el("button", { type: "button", class: "ghost small danger", text: "移除", title: "移出这个标签页（回到未分配）",
         onclick: () => { tab.widgets.splice(tab.widgets.indexOf(item), 1); draw(); } })));
     // The real widget, under a grey shade the mouse cannot pass through, so
     // the size can be judged with the actual content.
     const live = widgetBody(item.id);
     live.inert = true;
-    body.replaceWith(el("div", { class: "design-preview" }, live,
+    body.replaceWith(el("div", { class: "design-preview" }, live, deps,
       el("div", { class: "design-shade", title: widget.description },
         el("span", { class: "design-shade-text", text: `${widget.description} · 最小 ${widget.minW}×${widget.minH} 格` }))));
     const handle = el("span", { class: "resize-handle", title: "拖动改变大小", "aria-hidden": "true" });

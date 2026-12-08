@@ -35,6 +35,8 @@ class WidgetRoutes:
 
     async def widget(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request))
+        if request.match_info["id"] not in BY_ID:   # a widget of another module (jcoin…)
+            return web.json_response(await self.extension_widget(session, request, request.match_info["id"]))
         widget = BY_ID.get(request.match_info["id"])
         # Unknown and forbidden widgets look the same to the browser.
         if widget is None or not allowed(widget, session.role):
@@ -42,6 +44,9 @@ class WidgetRoutes:
         if widget.id not in {w.id for w in self.visible_widgets(session.role)}:
             raise ApiError(404, "没有这个组件")
         handler = getattr(self, f"_widget_{widget.id}")
+        if widget.id == "account":
+            return web.json_response({**(await handler(session)),
+                                      "extra": await self.extension_account_rows(session, request)})
         return web.json_response(await handler(session))
 
     async def _overviews(self) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
@@ -121,8 +126,7 @@ class WidgetRoutes:
                                 for s in self.data_servers("SkinsRestorer")]}
 
     async def _widget_css(self, session: Session) -> dict[str, Any]:
-        return {"maxBytes": self.options.max_css_bytes, "library": self.options.css_library,
-                "choice": self._css_choice(session.name)}
+        return self.css_overview(session)
 
     def _inventory_servers(self) -> list[dict[str, Any]]:
         return [{"id": s["serverId"], "name": s["displayName"], "openInv": bool(s["integrations"].get("OpenInv"))}

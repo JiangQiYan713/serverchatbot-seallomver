@@ -100,6 +100,27 @@ public final class AjLeaderboards {
         return result;
     }
 
+    /** The player's score on one board (null when not ranked); for module_jcoin's task conditions. */
+    public static Double score(OfflinePlayer player, String board, String typeName) throws Exception {
+        Plugin plugin = plugin();
+        if (plugin == null) {
+            return null;
+        }
+        String lower = typeName == null || typeName.isBlank() ? "alltime" : typeName.toLowerCase(Locale.ROOT);
+        if (!TYPES.contains(lower)) {
+            return null;
+        }
+        ClassLoader loader = plugin.getClass().getClassLoader();
+        Class<?> timedClass = Class.forName(TIMED_TYPE, true, loader);
+        Object cache = cache(plugin, Class.forName(CACHE, true, loader));
+        Object stat = cache.getClass().getMethod("getStatEntry", OfflinePlayer.class, String.class, timedClass)
+                .invoke(cache, player, board, enumValue(timedClass, lower.toUpperCase(Locale.ROOT)));
+        if (stat == null || !(boolean) stat.getClass().getMethod("hasPlayer").invoke(stat)) {
+            return null;
+        }
+        return (double) stat.getClass().getMethod("getScore").invoke(stat);
+    }
+
     /**
      * {@code plugin.getCache()}, looked up by name and type: listing the
      * plugin class's methods (Class.getMethod) fails without Vault, since

@@ -22,6 +22,8 @@ from ..config.options import WebsiteOptions
 from ..core.store import WebStore
 from ..css.routes import CssRoutes
 from ..export.queue import ExportQueue
+from ..ext.registry import WebsiteAPI
+from ..ext.routes import ExtensionRoutes
 from ..export.routes import ExportRoutes
 from ..feedback.routes import FeedbackRoutes
 from ..https.routes import HttpsRoutes
@@ -48,7 +50,7 @@ from .security import WebSecurity
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes, BirthdayRoutes):
+             LeaderboardRoutes, BirthdayRoutes, ExtensionRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -59,8 +61,10 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         http: RouteSessions,
         cert_info: Callable[[], dict[str, Any]],
         version: str,
+        website_api: WebsiteAPI | None = None,
     ):
         self.options = options
+        self.website_api = website_api or WebsiteAPI()
         self.store = store
         self.web_root = web_root
         self.assets_factory = assets_factory
@@ -104,12 +108,15 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/sessions", self.list_sessions)
         app.router.add_delete("/api/sessions/{id}", self.revoke_session)
         app.router.add_get("/api/css", self.get_css)
-        app.router.add_put("/api/css", self.put_css)
-        app.router.add_delete("/api/css", self.delete_css)
-        app.router.add_get("/api/css/mine", self.my_css)
-        app.router.add_post("/api/css/use", self.use_css)
+        app.router.add_get("/api/css/slots", self.css_slots)
+        app.router.add_put(r"/api/css/slots/{slot:\d}", self.save_css_slot)
+        app.router.add_delete(r"/api/css/slots/{slot:\d}", self.clear_css_slot)
+        app.router.add_post(r"/api/css/slots/{slot:\d}/enable", self.enable_css_slot)
+        app.router.add_post(r"/api/css/slots/{slot:\d}/load", self.load_css_slot)
+        app.router.add_post(r"/api/css/slots/{slot:\d}/publish", self.publish_css_slot)
+        app.router.add_put("/api/css/gap", self.save_css_gap)
         app.router.add_get("/api/css/library", self.list_css_library)
-        app.router.add_post("/api/css/library", self.publish_css)
+        app.router.add_get(r"/api/css/builtin/{key:[a-z]+}.css", self.css_builtin_file)
         app.router.add_get(r"/api/css/library/{id:\d+}.css", self.css_library_file)
         app.router.add_patch(r"/api/css/library/{id:\d+}", self.edit_css_entry)
         app.router.add_delete(r"/api/css/library/{id:\d+}", self.delete_css_entry)
@@ -136,6 +143,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_put(r"/api/admin/birthday-gifts/{id:\d+}", self.save_birthday_gift)
         app.router.add_delete(r"/api/admin/birthday-gifts/{id:\d+}", self.delete_birthday_gift)
         app.router.add_post(r"/api/admin/birthday-gifts/{id:\d+}/test", self.test_birthday_gift)
+        app.router.add_get("/api/map/residences", self.map_residences)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_get("/api/skin.png", self.skin)
@@ -165,6 +173,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_delete(r"/api/share/tags/{id:\d+}", self.delete_share_tag)
         app.router.add_patch(r"/api/share/tags/{id:\d+}", self.rename_share_tag)
         app.router.add_post(r"/api/share/files/{id:\d+}/pin", self.pin_share)
+        app.router.add_route("*", r"/api/ext/{name:[a-z][a-z0-9_]{1,15}}/{path:.*}", self.extension_api)
+        app.router.add_get(r"/ext/{name:[a-z][a-z0-9_]{1,15}}/{path:.+}", self.extension_file)
         app.router.add_get("/assets/{path:.+}", self.static_asset)
         return app
 

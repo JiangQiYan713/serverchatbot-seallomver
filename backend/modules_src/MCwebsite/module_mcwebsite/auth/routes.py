@@ -97,11 +97,7 @@ class AuthRoutes:
             "role": session.role,
             "roleName": ROLE_NAMES[session.role],
             "guest": session.guest,
-            "widgets": [
-                {"id": w.id, "title": w.title, "tier": w.tier, "description": w.description,
-                 "minW": w.min_w, "minH": w.min_h, "w": w.w, "h": w.h}
-                for w in visible
-            ],
+            "widgets": [self.widget_info(w, session.role) for w in visible],
             "columns": COLUMNS,
             "settings": normalise_settings(saved, visible),
             "canSync": not session.guest,

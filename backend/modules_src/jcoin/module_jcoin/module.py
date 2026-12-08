@@ -1,0 +1,349 @@
+"""JcoinModule: the check loop (task conditions of online players), balance
+sync to every server (for %jcoin_value% / %jcoin_top%), and setup()."""
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from app.modapi import BridgeModule, ModuleContext, ModuleError
+
+from . import conditions as cond
+from .store import JcoinStore
+from .tasks import EXAMPLES, period_key, period_start
+
+FEATURE = "jcoin"           # what a plugin that answers jcoin.* announces in hello.features
+DEFAULT_COIN = "J币"
+
+
+@dataclass(frozen=True, slots=True)
+class JcoinOptions:
+    check_seconds: int = 60
+    max_placeholders: int = 100
+    sync_seconds: int = 300
+
+    @classmethod
+    def from_config(cls, raw: dict[str, Any]) -> JcoinOptions:
+        tasks = raw.get("tasks") if isinstance(raw.get("tasks"), dict) else {}
+        placeholders = raw.get("placeholders") if isinstance(raw.get("placeholders"), dict) else {}
+
+        def number(section: dict[str, Any], key: str, default: int, low: int) -> int:
+            value = section.get(key, default)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{key} 必须是整数")
+            return max(low, value)
+
+        return cls(number(tasks, "check_seconds", 60, 15), number(tasks, "max_placeholders", 100, 1),
+                   number(placeholders, "sync_seconds", 300, 30))
+
+
+class JcoinModule(BridgeModule):
+    def __init__(self, context: ModuleContext, options: JcoinOptions):
+        super().__init__(context)
+        self.options = options
+        self.store: JcoinStore | None = None
+        self.web: Any = None
+        self.server_errors: dict[str, str] = {}
+        self.last_check: float = 0.0
+        self._synced: dict[str, tuple[int, float]] = {}   # server → (version, time)
+        self._version = 0
+        self._sync_task: asyncio.Task[Any] | None = None
+        self._rules: dict[int, tuple[float, cond.Rules | None, str]] = {}
+        self._check_lock = asyncio.Lock()
+        from app.util.schedule import resolve_timezone
+        try:
+            self.timezone = resolve_timezone(context.settings.timezone)
+        except (ValueError, AttributeError):
+            self.timezone = resolve_timezone("local")
+        context.provide("jcoin", self)
+        context.console_command("jcoin", self._console, "jcoin [check]  代币模块状态 / 立即检测任务")
+
+    # ------------------------------------------------------------ lifecycle
+
+    async def start(self) -> None:
+        if self.context.service("website") is None:
+            raise ModuleError("需要前置模组 module_MCwebsite（网页）：请先安装并启用它")
+        self.store = JcoinStore(self.context.data_dir / "jcoin.db")
+        self._seed()
+        from .web import JcoinWeb
+        self.web = JcoinWeb(self)
+        self._register()
+        self.context.spawn(self._loop())
+        if self.minecraft() is None:
+            self.context.logger.warning("没有加载 module_MCserver：任务不会被检测，游戏内变量不会更新。")
+
+    async def stop(self) -> None:
+        website = self.context.service("website")
+        if website is not None and self.web is not None:
+            website.unregister(self.web)
+        if self.store is not None:
+            self.store.close()
+            self.store = None
+
+    def _register(self) -> None:
+        """(Again) after module_MCwebsite was reloaded: its service is then a new object."""
+        website = self.context.service("website")
+        if website is not None and self.web is not None and not website.registered(self.web):
+            website.register(self.web)
+
+    def minecraft(self) -> Any | None:
+        return self.context.service("minecraft")
+
+    def _seed(self) -> None:
+        """First start: the example tags and tasks (all disabled)."""
+        store = self.store
+        assert store is not None
+        if store.setting("seeded"):
+            return
+        tags: dict[tuple[str, ...], int] = {}
+        for path, name, description, period, reward, hidden, text in EXAMPLES:
+            parent = None
+            for depth in range(len(path)):
+                key = path[:depth + 1]
+                if key not in tags:
+                    tags[key] = store.add_tag(key[-1], parent)
+                parent = tags[key]
+            store.save_task(None, {"tag_id": parent, "name": name, "description": description, "period": period,
+                                   "reward": reward, "reward_hidden": int(hidden), "conditions": text,
+                                   "enabled": 0, "sort": 0}, "示例")
+        store.set_setting("seeded", True)
+
+    # ------------------------------------------------------------ settings
+
+    @property
+    def coin_name(self) -> str:
+        return str(self.store.setting("coin_name", DEFAULT_COIN)) if self.store else DEFAULT_COIN
+
+    @property
+    def tax_percent(self) -> float:
+        return float(self.store.setting("tax_percent", 0)) if self.store else 0.0
+
+    def tax_for(self, amount: int) -> int:
+        """Rounded down: 10 % of 15 is 1."""
+        return int(amount * round(self.tax_percent * 100) // 10000)
+
+    def admins(self) -> set[str]:
+        """Not ranked: OPs of the servers (reported by the plugins) and website owners."""
+        website = self.context.service("website")
+        owners = set(website.owners()) if website is not None else set()
+        return {str(n).casefold() for n in (self.store.setting("operators", []) if self.store else [])} | owners
+
+    def ranking(self) -> tuple[dict[str, tuple[str, int, int]], list[tuple[str, int]]]:
+        """name_key → (name, balance, rank or 0 for admins), and the top 10 (admins left out).
+        Equal balances share a rank (1, 2, 2, 4)."""
+        admins = self.admins()
+        players: dict[str, tuple[str, int, int]] = {}
+        top: list[tuple[str, int]] = []
+        rank, previous, position = 0, None, 0
+        for name, balance in self.store.all_balances() if self.store else []:
+            key = name.casefold()
+            if key in admins:
+                players[key] = (name, balance, 0)
+                continue
+            position += 1
+            if balance != previous:
+                rank, previous = position, balance
+            players[key] = (name, balance, rank)
+            if len(top) < 10:
+                top.append((name, balance))
+        return players, top
+
+    def changed(self) -> None:
+        """Balances or the coin name changed: push them to the servers soon."""
+        self._version += 1
+        if self._sync_task is None or self._sync_task.done():
+            self._sync_task = self.context.spawn(self._sync_soon())
+
+    async def _sync_soon(self) -> None:
+        await asyncio.sleep(1)
+        await self.sync_all(force=False)
+
+    def _sync_payload(self) -> dict[str, Any]:
+        players, top = self.ranking()
+        return {"coin": self.coin_name,
+                "players": {key: [name, balance, rank] for key, (name, balance, rank) in players.items()},
+                "top": [[name, balance] for name, balance in top]}
+
+    def jcoin_servers(self) -> list[dict[str, Any]]:
+        minecraft = self.minecraft()
+        if minecraft is None:
+            return []
+        return [s for s in minecraft.servers() if FEATURE in (s.get("features") or [])]
+
+    async def sync_all(self, force: bool) -> None:
+        minecraft = self.minecraft()
+        if minecraft is None:
+            return
+        payload: dict[str, Any] | None = None
+        now = time.time()
+        for server in self.jcoin_servers():
+            sid = server["serverId"]
+            version, at = self._synced.get(sid, (-1, 0.0))
+            if not force and version == self._version and now - at < self.options.sync_seconds:
+                continue
+            payload = payload or self._sync_payload()
+            try:
+                result = await minecraft.request(sid, "jcoin.sync", payload, timeout=15)
+            except minecraft.RequestError as error:
+                self.server_errors[sid] = str(error)
+                continue
+            self._synced[sid] = (self._version, now)
+            self._remember_operators(result.get("operators"))
+
+    def _remember_operators(self, raw: Any) -> None:
+        if not isinstance(raw, list) or self.store is None:
+            return
+        names = sorted({str(n) for n in raw if isinstance(n, str)} | set(self.store.setting("operators", [])))
+        if names != sorted(self.store.setting("operators", [])):
+            self.store.set_setting("operators", names[:500])
+            self._version += 1
+
+    # ------------------------------------------------------------ task checks
+
+    def rules(self, task: dict[str, Any]) -> tuple[cond.Rules | None, str]:
+        """Parsed conditions (cached per task version) or (None, error)."""
+        cached = self._rules.get(task["id"])
+        if cached and cached[0] == task["updated"]:
+            return cached[1], cached[2]
+        try:
+            parsed, error = cond.parse(task["conditions"]), ""
+        except cond.ConditionError as problem:
+            parsed, error = None, str(problem)
+        self._rules[task["id"]] = (task["updated"], parsed, error)
+        return parsed, error
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                self._register()
+                await self.check_all()
+                await self.sync_all(force=False)
+                if self.store is not None:
+                    self.store.purge_parkour(time.time() - 40 * 86400)
+            except Exception:
+                self.context.logger.exception("代币任务检测失败")
+            await asyncio.sleep(self.options.check_seconds)
+
+    async def check_all(self) -> dict[str, Any]:
+        async with self._check_lock:
+            completed: list[dict[str, Any]] = []
+            for server in self.jcoin_servers():
+                completed += await self._check_server(server)
+            self.last_check = time.time()
+            if completed:
+                self.changed()
+            return {"completed": completed, "errors": dict(self.server_errors)}
+
+    async def _check_server(self, server: dict[str, Any]) -> list[dict[str, Any]]:
+        minecraft = self.minecraft()
+        store = self.store
+        if minecraft is None or store is None:
+            return []
+        sid = server["serverId"]
+        tasks = []
+        for task in store.tasks(enabled_only=True):
+            rules, _error = self.rules(task)
+            if rules is not None and (not rules.servers or sid in rules.servers):
+                tasks.append((task, rules))
+        placeholders = sorted({p for _t, r in tasks for p in r.placeholders()})[:self.options.max_placeholders]
+        boards = sorted({b for _t, r in tasks for b in r.boards()})
+        try:
+            result = await minecraft.request(sid, "jcoin.check", {
+                "placeholders": placeholders, "boards": [{"board": b, "type": t} for b, t in boards]}, timeout=20)
+        except minecraft.RequestError as error:
+            self.server_errors[sid] = str(error)
+            return []
+        self.server_errors.pop(sid, None)
+        self._remember_operators(result.get("operators"))
+        for event in result.get("events") or []:
+            if isinstance(event, dict) and event.get("player") and event.get("course"):
+                store.add_parkour(str(event["player"]), sid, str(event["course"])[:64],
+                                  int(event.get("timeMs") or 0), float(event.get("at") or time.time() * 1000) / 1000)
+        now = datetime.now(self.timezone)
+        completed = []
+        for player in result.get("players") or []:
+            if not isinstance(player, dict) or not player.get("name"):
+                continue
+            name = str(player["name"])
+            values = player.get("placeholders") if isinstance(player.get("placeholders"), dict) else {}
+            scores = player.get("boards") if isinstance(player.get("boards"), dict) else {}
+            for task, rules in tasks:
+                done = self.evaluate(task, rules, name, values, scores, now, sid)
+                if done is not None:
+                    completed.append(done)
+                    await self._notify(sid, name, task, done["balance"])
+        return completed
+
+    def evaluate(self, task: dict[str, Any], rules: cond.Rules, name: str, values: dict[str, Any],
+                 scores: dict[str, Any], now: datetime, server: str) -> dict[str, Any] | None:
+        """Updates the player's progress; completes the task when every condition holds."""
+        store = self.store
+        assert store is not None
+        key = period_key(task["period"], now)
+        if store.completed(task["id"], name, key):
+            return None
+        since = period_start(task["period"], now).timestamp()
+        effective: list[Any] = []
+        for index, condition in enumerate(rules.conditions):
+            if condition.kind == "parkour_finish":
+                raw: Any = store.parkour_count(name, condition.course, since, rules.servers)
+            elif condition.kind == "ajlb":
+                raw = scores.get(f"{condition.board}|{condition.period}")
+            else:
+                raw = values.get(condition.placeholder)
+                if raw is None or str(raw) == condition.placeholder:   # PlaceholderAPI could not answer
+                    raw = None
+            if rules.start == "period" and condition.kind in ("papi", "ajlb") and condition.numeric:
+                current = cond.number(raw)
+                raw = None if current is None else current - store.baseline(task["id"], name, key, index, current)
+            effective.append(raw)
+        done = all(cond.holds(c, v) for c, v in zip(rules.conditions, effective))
+        store.save_progress(task["id"], name, key, cond.progress(rules, effective, done))
+        if not done:
+            return None
+        balance = store.complete(task, name, key, server)
+        if balance is None:
+            return None
+        self.context.logger.info("%s 完成任务「%s」，奖励 %d %s", name, task["name"], task["reward"], self.coin_name)
+        return {"player": name, "task": task["name"], "reward": task["reward"], "balance": balance}
+
+    async def _notify(self, server: str, name: str, task: dict[str, Any], balance: int) -> None:
+        minecraft = self.minecraft()
+        if minecraft is None:
+            return
+        reward = task["reward"]
+        text = (f"&6[任务] &e完成「{task['name']}」" + (f"，{'获得' if reward > 0 else '扣除'} {abs(reward)} {self.coin_name}"
+                                                    if reward else "") + f"&7（余额 {balance}）")
+        try:
+            await minecraft.request(server, "jcoin.notify", {"player": name, "message": text}, timeout=10)
+        except minecraft.RequestError:
+            pass
+
+    # ------------------------------------------------------------ status
+
+    def status_lines(self) -> list[str]:
+        servers = self.jcoin_servers()
+        lines = [f"代币：{self.coin_name}，税率 {self.tax_percent:g}%，"
+                 f"{len(servers)} 台服务器支持任务检测" + (f"，上次检测 {time.strftime('%H:%M:%S', time.localtime(self.last_check))}"
+                                                 if self.last_check else "")]
+        for sid, error in self.server_errors.items():
+            lines.append(f"代币检测 {sid}：{error}")
+        return lines
+
+    async def _console(self, args: str) -> None:
+        if args.strip() == "check":
+            result = await self.check_all()
+            self.context.logger.info("检测完成：%d 个任务完成", len(result["completed"]))
+            return
+        for line in self.status_lines():
+            self.context.logger.info("%s", line)
+
+
+def setup(context: ModuleContext) -> JcoinModule:
+    try:
+        options = JcoinOptions.from_config(context.config or {})
+    except (ValueError, TypeError) as error:
+        raise ModuleError(f"config_jcoin.yml：{error}") from error
+    return JcoinModule(context, options)

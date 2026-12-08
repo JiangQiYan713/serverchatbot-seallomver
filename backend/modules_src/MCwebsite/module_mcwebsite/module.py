@@ -13,6 +13,7 @@ from .bundled.sync import BUNDLED, sync_bundled
 from .config.options import WebsiteOptions
 from .core.app import WebApp
 from .core.store import WebStore
+from .ext.registry import WebsiteAPI
 from .https.certs import CertificateError, CertManager, HttpsOptions
 from .https.editor import (
     HttpsEditError,
@@ -34,6 +35,9 @@ class WebsiteModule(BridgeModule):
         self.app: WebApp | None = None
         self.error = ""
         self._https_lock = asyncio.Lock()
+        # other modules (jcoin…) add widgets and API routes through this service
+        self.website_api = WebsiteAPI()
+        context.provide("website", self.website_api)
         context.console_command("website", self._console, "website [status|renew]  网页模块状态 / 立即续期证书")
 
     def _minecraft(self) -> Any | None:
@@ -57,7 +61,11 @@ class WebsiteModule(BridgeModule):
                 pack_max_bytes=self.options.resource_pack_max_bytes,
             ),
             self._minecraft, self.context.http, self.certs.info, self.context.version,
+            self.website_api,
         )
+        store = self.store
+        self.website_api.bind(lambda *args, **kwargs: store.audit(*args, **kwargs),
+                              lambda: frozenset(self.options.owners))
         self.app.https_admin = self
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()

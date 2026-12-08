@@ -15,7 +15,7 @@
 #         ajLeaderboards（排行榜组件）、
 #         ViaVersion / ViaBackwards / ViaRewind 等跨版本插件（服务器概况里的兼容客户端版本范围）
 
-config_version: 9
+config_version: 10
 
 site:
   # 网页标题
@@ -85,13 +85,15 @@ customization:
   # 允许已登录玩家上传自定义 CSS 美化自己看到的网页（只对他自己生效）
   allow_custom_css: true
   max_css_kb: 64
-  # “自定义 CSS”组件里的公共 CSS 库：玩家可以把自己的 CSS 以不重复的名称、
-  # 浅色 / 深色 / 其它分类发布到库里，其他人可以直接选用。
+  # 每个玩家有 3 个 CSS 槽位，启用其中一个（启用空槽位 = 网页默认外观）。
+  # “自定义 CSS”组件里的公共 CSS 库：玩家可以把槽位里的 CSS 以不重复的名称、
+  # 浅色 / 深色 / 其它分类“请求上传”到库里；其他人预览后“加载”到自己的槽位使用。
+  # 库里另有内置的 跟随系统 / 浅色 / 深色 三种外观（取代了网页风格设计里的主题选项）。
   public_library: true
-  # 每个玩家最多发布几份（OP / owner 不限）
-  max_public_per_player: 5
-  # 玩家发布的 CSS（以及对已上架 CSS 内容的修改）要 OP / owner 审核通过后才进入公共库；
-  # 审核前只有作者自己和 OP 能看到、选用。OP / owner 发布的不需要审核。
+  # 上传数量不限，但每个玩家同时等待审核的最多几份（OP / owner 不限）
+  max_pending_per_player: 5
+  # 玩家上传的 CSS（以及对已上架 CSS 内容的更新）要 OP / owner 审核通过后才进入公共库；
+  # 审核前只有作者自己和 OP 能看到、加载。OP / owner 上传的不需要审核。
   review: true
 
 skins:

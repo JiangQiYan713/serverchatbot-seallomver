@@ -36,6 +36,8 @@ export function account(data) {
     ["UUID", data.uuid + (data.offlineAccount ? "（离线账号）" : "")],
     ["网页身份", data.role],
     ["认证服务器", data.authServer],
+    // 其它模块加的行（例如 jcoin 的代币余额）
+    ...(data.extra || []).map((row) => [row.label, row.value]),
   ]));
   for (const s of data.servers) {
     const section = el("section", { class: "server-block" }, el("h3", { text: s.name }));

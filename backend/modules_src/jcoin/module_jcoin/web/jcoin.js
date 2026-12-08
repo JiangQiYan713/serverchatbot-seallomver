@@ -1,0 +1,358 @@
+// module_jcoin 的网页组件：代币（余额、排名、转账、收支）、任务（进度、完成历史、按标签筛选）、
+// 代币管理（OP / owner：名称、税率、修改余额、标签、任务）。由 module_MCwebsite 在第一次用到时加载。
+"use strict";
+import { codeEditor } from "/assets/js/codeedit.js";
+import { api, el, openDialog, time } from "/assets/js/core.js";
+
+const BASE = "/api/ext/jcoin/";
+const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务" };
+
+const call = (method, path, body) => api(method, BASE + path, body);
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
+function ledgerTable(rows, withName) {
+  if (!rows.length) return el("p", { class: "muted small", text: "还没有记录。" });
+  return el("table", { class: "jcoin-ledger" },
+    el("tr", {}, el("th", { text: "时间" }), withName ? el("th", { text: "玩家" }) : null, el("th", { text: "类型" }),
+      el("th", { text: "变动" }), el("th", { text: "余额" }), el("th", { text: "说明" })),
+    ...rows.map((r) => el("tr", {},
+      el("td", { class: "nowrap", text: time(r.at) }), withName ? el("td", { text: r.name }) : null,
+      el("td", { class: "nowrap", text: KINDS[r.kind] || r.kind }),
+      el("td", { class: "nowrap " + (r.delta < 0 ? "jcoin-minus" : "jcoin-plus"), text: signed(r.delta) }),
+      el("td", { class: "nowrap", text: String(r.balance) }),
+      el("td", { class: "muted small", text: [r.other && (r.kind === "transfer_out" ? `给 ${r.other}` : r.kind === "transfer_in" ? `来自 ${r.other}` : r.other),
+        r.note, r.kind === "admin" && r.actor ? `由 ${r.actor}` : ""].filter(Boolean).join(" · ") }))));
+}
+
+// ------------------------------------------------------------------ 代币
+
+function renderCoins(data, { reload } = {}) {
+  const box = el("div", { class: "jcoin" });
+  const to = el("input", { placeholder: "对方的游戏名", maxlength: "32", "aria-label": "收款人" });
+  const amount = el("input", { type: "number", min: "1", step: "1", placeholder: "数量", "aria-label": "数量" });
+  const preview = el("p", { class: "muted small" });
+  const message = el("p", { class: "muted small", role: "status" });
+  const updatePreview = () => {
+    const n = Math.floor(Number(amount.value));
+    if (!n || n < 1) { preview.textContent = data.taxPercent ? `转账税率 ${data.taxPercent}%（向下取整），从转账金额里扣除。` : "转账不收税。"; return; }
+    const tax = Math.floor(n * Math.round(data.taxPercent * 100) / 10000);
+    preview.textContent = `你付出 ${n}，税 ${tax}，对方收到 ${n - tax} ${data.coin}。`;
+  };
+  amount.addEventListener("input", updatePreview);
+  updatePreview();
+  box.append(
+    el("div", { class: "jcoin-balance" }, el("span", { class: "big", text: String(data.balance) }), el("span", { text: ` ${data.coin}` })),
+    el("p", { class: "muted small", text: data.admin ? "管理员不参与排名。" : data.rank ? `排名第 ${data.rank} / ${data.ranked}` : "还没有排名（有代币后才会上榜）。" }),
+    el("h3", { text: "转账" }),
+    el("div", { class: "row gap wrap" }, to, amount, el("button", { type: "button", text: "转账", onclick: async () => {
+      const n = Math.floor(Number(amount.value));
+      if (!to.value.trim() || !n) { message.textContent = "请填写对方的游戏名和数量"; return; }
+      if (!confirm(`转给 ${to.value.trim()} ${n} ${data.coin}？`)) return;
+      try {
+        const result = await call("POST", "transfer", { to: to.value.trim(), amount: n });
+        message.textContent = `已转给 ${result.to}：对方收到 ${result.received}${result.tax ? `，税 ${result.tax}` : ""}。`;
+        if (reload) setTimeout(reload, 1200);
+      } catch (error) { message.textContent = error.message; }
+    } })),
+    preview, message);
+  if (data.top.length) {
+    box.append(el("h3", { text: "排行榜" }), el("ol", { class: "jcoin-top" },
+      ...data.top.map((p) => el("li", { class: p.name.toLowerCase() === data.name.toLowerCase() ? "mine" : "" },
+        el("span", { text: p.name }), el("strong", { text: String(p.balance) })))));
+  }
+  box.append(el("h3", { text: "收支记录" }), ledgerTable(data.ledger, false));
+  return box;
+}
+
+// ------------------------------------------------------------------ 任务
+
+function tagTree(tags) {
+  const children = new Map();
+  for (const tag of tags) {
+    const key = tag.parent_id ?? null;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(tag);
+  }
+  const ordered = [];
+  const walk = (parent, depth) => {
+    for (const tag of children.get(parent) || []) { ordered.push({ ...tag, depth }); walk(tag.id, depth + 1); }
+  };
+  walk(null, 0);
+  return ordered;
+}
+
+function subtree(tags, id) {
+  const result = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const tag of tags) if (result.has(tag.parent_id) && !result.has(tag.id)) { result.add(tag.id); grew = true; }
+  }
+  return result;
+}
+
+function progressBar(task) {
+  const p = task.progress;
+  if (task.done) return el("div", { class: "jcoin-progress done" }, el("div", { class: "fill", style: "width:100%" }),
+    el("span", { text: p && !p.hidden ? "已完成" : "1/1 · 已完成" }));
+  if (!p) return el("div", { class: "jcoin-progress" }, el("span", { class: "muted", text: "这个周期还没有检测（上线后自动检测）" }));
+  const fraction = p.target ? Math.max(0, Math.min(1, p.current / p.target)) : 0;
+  const fmt = (n) => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1));
+  return el("div", { class: "jcoin-progress", title: p.updated ? `更新于 ${time(p.updated)}` : "" },
+    el("div", { class: "fill", style: `width:${Math.round(fraction * 100)}%` }),
+    el("span", { text: p.hidden ? "0/1" : `${fmt(p.current)}/${fmt(p.target)}` }));
+}
+
+let taskFilter = null;
+
+function renderTasks(data, { reload } = {}) {
+  const root = el("div", { class: "jcoin" });
+  const tags = tagTree(data.tags);
+  function draw(view) {
+    const wanted = taskFilter === null ? null : subtree(view.tags, taskFilter);
+    const chips = el("div", { class: "chips" },
+      el("button", { type: "button", class: "chip" + (taskFilter === null ? " active" : ""), text: "全部", onclick: () => { taskFilter = null; draw(view); } }),
+      ...tags.map((t) => el("button", { type: "button", class: "chip" + (taskFilter === t.id ? " active" : ""),
+        text: `${"· ".repeat(t.depth)}${t.name}`, onclick: () => { taskFilter = t.id; draw(view); } })));
+    const list = el("ul", { class: "jcoin-tasks" });
+    for (const task of view.tasks.filter((t) => wanted === null || wanted.has(t.tag))) {
+      const reward = task.reward === null ? "奖励：？" : task.reward < 0 ? `扣 ${-task.reward} ${view.coin}` : `奖励 ${task.reward} ${view.coin}`;
+      list.append(el("li", { class: task.done ? "done" : "" },
+        el("div", { class: "css-entry-title" }, el("strong", { text: task.name }),
+          task.tagPath ? el("span", { class: "badge", text: task.tagPath }) : null,
+          el("span", { class: "badge", text: task.periodName }),
+          el("span", { class: "badge " + (task.reward !== null && task.reward < 0 ? "warn" : "owner"), text: reward + (task.rewardHidden && task.reward !== null ? "（对玩家隐藏）" : "") })),
+        task.description ? el("p", { class: "muted small", text: task.description }) : null,
+        view.self ? progressBar(task) : null));
+    }
+    if (!list.children.length) list.append(el("li", { class: "muted", text: "没有任务。" }));
+    const history = view.history.filter((h) => wanted === null || wanted.has(h.tag));
+    const historyTable = history.length ? el("table", { class: "jcoin-ledger" },
+      el("tr", {}, el("th", { text: "完成时间" }), el("th", { text: "任务" }), el("th", { text: "标签" }), el("th", { text: "奖励" })),
+      ...history.map((h) => el("tr", {}, el("td", { class: "nowrap", text: time(h.at) }), el("td", { text: h.task }),
+        el("td", { class: "muted small", text: h.tagPath }), el("td", { class: h.reward < 0 ? "jcoin-minus" : "jcoin-plus", text: signed(h.reward) }))))
+      : el("p", { class: "muted small", text: "还没有完成记录。" });
+    const lookup = view.canViewOthers ? (() => {
+      const who = el("input", { placeholder: "玩家名", maxlength: "32", value: view.self ? "" : view.player, "aria-label": "查看玩家" });
+      return el("div", { class: "row gap wrap" }, who,
+        el("button", { type: "button", class: "ghost small", text: "查看他的完成历史", onclick: async () => {
+          try { draw(await call("GET", `tasks?player=${encodeURIComponent(who.value.trim())}`)); } catch (error) { alert(error.message); }
+        } }),
+        view.self ? null : el("button", { type: "button", class: "ghost small", text: "回到我自己", onclick: () => draw(data) }));
+    })() : null;
+    root.replaceChildren(...[
+      view.checking ? el("p", { class: "muted small", text: `在线时每 ${view.checkSeconds} 秒自动检测一次，满足条件就自动完成并发放奖励。` })
+        : el("p", { class: "notice muted small", text: "现在没有服务器在检测任务（需要 module_MCserver 和新版插件）。" }),
+      chips, lookup,
+      view.self ? el("h3", { text: "任务" }) : el("h3", { text: `${view.player} 的完成历史` }),
+      view.self ? list : null,
+      view.self ? el("h3", { text: "完成历史" }) : null, historyTable,
+      reload && view.self ? el("button", { type: "button", class: "ghost small", text: "刷新", onclick: reload }) : null,
+    ].filter(Boolean));
+  }
+  draw(data);
+  return root;
+}
+
+// ------------------------------------------------------------------ 代币管理
+
+let adminPart = "settings";
+
+function balanceDialog(name, coin, done) {
+  const { body, foot, close } = openDialog(name ? `修改 ${name} 的代币` : "修改玩家的代币");
+  const who = el("input", { placeholder: "玩家名", maxlength: "32", value: name || "" });
+  const mode = el("select", {}, el("option", { value: "delta", text: "增减（可以是负数）" }), el("option", { value: "value", text: "设为" }));
+  const amount = el("input", { type: "number", step: "1", placeholder: "数量" });
+  const note = el("input", { maxlength: "100", placeholder: "备注（可选，记在收支记录里）" });
+  const message = el("p", { class: "error", role: "alert" });
+  body.append(el("div", { class: "stack" }, who, el("div", { class: "row gap" }, mode, amount), note,
+    el("p", { class: "muted small", text: `余额范围 -2147483646 到 2147483647（${coin}）。每次修改都记在敏感操作记录里。` }), message));
+  foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+    el("button", { type: "button", text: "保存", onclick: async () => {
+      const n = Number(amount.value);
+      if (!Number.isInteger(n) || amount.value === "") { message.textContent = "请填写整数"; return; }
+      try {
+        await call("PUT", "balance", { name: who.value.trim(), [mode.value]: n, note: note.value });
+        close(); done();
+      } catch (error) { message.textContent = error.message; }
+    } }));
+}
+
+function taskDialog(data, task, done) {
+  const { body, foot, close } = openDialog(task ? `编辑任务“${task.name}”` : "新建任务", { wide: true });
+  const name = el("input", { maxlength: "40", placeholder: "任务名称", value: task ? task.name : "" });
+  const tag = el("select", {}, el("option", { value: "", text: "（不分类）" }),
+    ...tagTree(data.tags).map((t) => el("option", { value: String(t.id), text: `${"　".repeat(t.depth)}${t.name}` })));
+  tag.value = task && task.tag ? String(task.tag) : "";
+  const period = el("select", {}, ...[["once", "一次性"], ["daily", "每天"], ["weekly", "每周"], ["monthly", "每月"], ["hours", "每 N 小时"]]
+    .map(([v, t]) => el("option", { value: v, text: t })));
+  const hours = el("input", { type: "number", min: "1", max: "999", step: "1", value: "6", style: "width:6em", "aria-label": "小时" });
+  const current = task ? task.period : "daily";
+  period.value = current.startsWith("hours:") ? "hours" : current;
+  if (current.startsWith("hours:")) hours.value = current.slice(6);
+  const syncHours = () => { hours.hidden = period.value !== "hours"; };
+  period.addEventListener("change", syncHours);
+  syncHours();
+  const reward = el("input", { type: "number", step: "1", value: task ? String(task.reward) : "10", style: "width:9em", "aria-label": "奖励" });
+  const hidden = el("input", { type: "checkbox" });
+  hidden.checked = task ? task.rewardHidden : false;
+  const enabled = el("input", { type: "checkbox" });
+  enabled.checked = task ? task.enabled : false;
+  const description = el("textarea", { rows: "2", maxlength: "300", placeholder: "给玩家看的说明" });
+  description.value = task ? task.description : "";
+  const editor = codeEditor({ value: task ? task.conditions : data.example, language: "conditions", rows: 14 });
+  const check = el("p", { class: "muted small", role: "status" });
+  const message = el("p", { class: "error", role: "alert" });
+  body.append(el("div", { class: "stack" }, name,
+    el("div", { class: "row gap wrap" }, el("label", { class: "row" }, "标签", tag), el("label", { class: "row" }, "刷新周期", period, hours),
+      el("label", { class: "row" }, `奖励（${data.coin}，可为负）`, reward)),
+    el("div", { class: "row gap wrap" }, el("label", { class: "check" }, hidden, "对玩家隐藏奖励"), el("label", { class: "check" }, enabled, "启用")),
+    description,
+    el("p", { class: "muted small", text: "完成条件（只有 OP / owner 能看到）：每行一个，全部满足时自动完成。写法见示例里的注释。" }),
+    editor.node, check, message));
+  foot.append(
+    el("button", { type: "button", class: "ghost", text: "放入示例", onclick: () => {
+      if (!editor.value.trim() || confirm("用示例替换编辑区里的条件？")) editor.setValue(data.example);
+    } }),
+    el("button", { type: "button", class: "ghost", text: "检查写法", onclick: async () => {
+      const result = await call("POST", "validate", { conditions: editor.value }).catch((e) => ({ ok: false, error: e.message }));
+      check.className = result.ok ? "muted small" : "error";
+      check.textContent = result.ok ? `写法正确：${result.conditions.join("；")}。进度：${result.progress}，起始值：${result.start}` +
+        (result.servers.length ? `；只在 ${result.servers.join("、")} 检查` : "") : result.error;
+    } }),
+    el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
+    el("button", { type: "button", text: "保存", onclick: async () => {
+      const payload = { name: name.value, tag: tag.value ? Number(tag.value) : null,
+        period: period.value === "hours" ? `hours:${Math.floor(Number(hours.value))}` : period.value,
+        reward: Math.trunc(Number(reward.value)), rewardHidden: hidden.checked, enabled: enabled.checked,
+        description: description.value, conditions: editor.value };
+      try {
+        await call(task ? "PUT" : "POST", task ? `tasks/${task.id}` : "tasks", payload);
+        close(); done();
+      } catch (error) { message.textContent = error.message; }
+    } }));
+}
+
+function renderAdmin(data, { reload } = {}) {
+  const root = el("div", { class: "jcoin jcoin-admin" });
+  const refresh = () => { if (reload) reload(); };
+  const parts = { settings: "设置", balances: "余额", tasks: "任务与标签", ledger: "收支记录" };
+  const content = el("div");
+  const nav = el("div", { class: "chips" });
+  function show(part) {
+    adminPart = part;
+    nav.replaceChildren(...Object.entries(parts).map(([key, label]) => el("button", { type: "button",
+      class: "chip" + (adminPart === key ? " active" : ""), text: label, onclick: () => show(key) })));
+    content.replaceChildren(({ settings, balances, tasks, ledger })[part]());
+  }
+
+  function settings() {
+    const coin = el("input", { maxlength: "16", value: data.coin, "aria-label": "代币名称" });
+    const tax = el("input", { type: "number", min: "0", max: "100", step: "0.01", value: String(data.taxPercent), style: "width:7em" });
+    const message = el("p", { class: "muted small", role: "status" });
+    const servers = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "任务检测 / 变量" })),
+      ...data.servers.map((s) => el("tr", {}, el("td", { text: s.name }),
+        el("td", { class: s.error ? "error" : s.supported ? "" : "muted", text: s.error || (s.supported ? "支持" : "插件版本过旧（需要 2.0.0-alpha.2+）") }))));
+    return el("div", { class: "stack" },
+      el("label", { class: "row" }, "代币名称", coin),
+      el("label", { class: "row" }, "转账税率 %", tax),
+      el("p", { class: "muted small", text: "税从转账金额里扣（向下取整），被扣掉的代币直接销毁。游戏内变量：%jcoin_value% 余额、%jcoin_top% 排名（管理员不参与排名）、%jcoin_name% 代币名称、%jcoin_top_1_name% / %jcoin_top_1_value% 第 1 名（1–10）。" }),
+      el("div", { class: "row gap" }, el("button", { type: "button", text: "保存", onclick: async () => {
+        try {
+          const result = await call("PUT", "settings", { coin: coin.value, taxPercent: Number(tax.value) });
+          Object.assign(data, result);
+          message.textContent = "已保存，游戏内变量随即更新。";
+        } catch (error) { message.textContent = error.message; }
+      } })), message,
+      el("h3", { text: "服务器" }), data.servers.length ? servers : el("p", { class: "muted small", text: "没有连接的服务器（需要 module_MCserver）。" }),
+      el("div", { class: "row gap" },
+        el("span", { class: "muted small", text: data.lastCheck ? `上次检测 ${time(data.lastCheck)}` : "还没有检测过" }),
+        el("button", { type: "button", class: "ghost small", text: "立即检测", onclick: async (event) => {
+          event.target.disabled = true;
+          try {
+            const result = await call("POST", "check");
+            alert(result.completed.length ? `完成了 ${result.completed.length} 个任务：\n` + result.completed.map((c) => `${c.player}：${c.task}`).join("\n") : "检测完成，没有新完成的任务。");
+            refresh();
+          } catch (error) { alert(error.message); event.target.disabled = false; }
+        } })),
+      data.admins.length ? el("p", { class: "muted small", text: `不参与排名的管理员：${data.admins.join("、")}` }) : null);
+  }
+
+  function balances() {
+    const search = el("input", { type: "search", placeholder: "搜索玩家", class: "lb-search" });
+    const table = el("table");
+    const fill = (rows) => table.replaceChildren(el("tr", {}, el("th", { text: "玩家" }), el("th", { text: `余额（${data.coin}）` }), el("th", {})),
+      ...rows.map((b) => el("tr", {}, el("td", { text: b.name }), el("td", { text: String(b.balance) }),
+        el("td", {}, el("button", { type: "button", class: "ghost small", text: "修改", onclick: () => balanceDialog(b.name, data.coin, refresh) })))));
+    fill(data.balances);
+    search.addEventListener("input", async () => {
+      try { fill((await call("GET", `balances?q=${encodeURIComponent(search.value.trim())}`)).balances); } catch { /* keep the list */ }
+    });
+    return el("div", {}, el("div", { class: "row gap wrap" }, search,
+      el("button", { type: "button", class: "small", text: "修改玩家的代币", onclick: () => balanceDialog("", data.coin, refresh) })), table);
+  }
+
+  function tasks() {
+    const tree = tagTree(data.tags);
+    const tagList = el("ul", { class: "css-list jcoin-tags" }, ...tree.map((t) => el("li", { style: `margin-left:${t.depth * 18}px` },
+      el("span", {}, el("strong", { text: t.name }), el("span", { class: "muted small", text: ` · ${data.tasks.filter((x) => x.tag === t.id).length} 个任务` })),
+      el("span", { class: "skin-actions" },
+        el("button", { type: "button", class: "ghost small", text: "＋下级", onclick: async () => {
+          const name = prompt(`在“${t.name}”下新建标签：`);
+          if (name) { await call("POST", "tags", { name, parent: t.id }).catch((e) => alert(e.message)); refresh(); }
+        } }),
+        el("button", { type: "button", class: "ghost small", text: "重命名", onclick: async () => {
+          const name = prompt("新的标签名：", t.name);
+          if (name && name !== t.name) { await call("PATCH", `tags/${t.id}`, { name }).catch((e) => alert(e.message)); refresh(); }
+        } }),
+        el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
+          if (!confirm(`删除标签“${t.name}”？（只能删除空标签）`)) return;
+          await call("DELETE", `tags/${t.id}`).catch((e) => alert(e.message)); refresh();
+        } })))));
+    const paths = new Map(tree.map((t) => [t.id, t.name]));
+    const taskList = el("ul", { class: "css-list" }, ...data.tasks.map((task) => el("li", { class: task.enabled ? "" : "pending" },
+      el("div", { class: "css-entry" },
+        el("div", { class: "css-entry-title" }, el("strong", { text: task.name }),
+          el("span", { class: "badge", text: paths.get(task.tag) || "不分类" }), el("span", { class: "badge", text: task.periodName }),
+          el("span", { class: "badge " + (task.reward < 0 ? "warn" : "owner"), text: `${signed(task.reward)}${task.rewardHidden ? "（隐藏）" : ""}` }),
+          task.enabled ? null : el("span", { class: "badge warn", text: "未启用" }),
+          task.error ? el("span", { class: "badge warn", text: "条件有误" }) : null),
+        el("div", { class: task.error ? "error small" : "muted small", text: task.error || `${task.updatedBy} · ${time(task.updated)}` })),
+      el("span", { class: "skin-actions" },
+        el("button", { type: "button", class: "ghost small", text: "编辑", onclick: () => taskDialog(data, task, refresh) }),
+        el("button", { type: "button", class: "ghost small", text: task.enabled ? "停用" : "启用", disabled: task.error && !task.enabled ? "" : null,
+          onclick: async () => {
+            await call("PUT", `tasks/${task.id}`, { ...task, enabled: !task.enabled }).catch((e) => alert(e.message));
+            refresh();
+          } }),
+        el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
+          if (!confirm(`删除任务“${task.name}”？完成历史会保留。`)) return;
+          await call("DELETE", `tasks/${task.id}`).catch((e) => alert(e.message)); refresh();
+        } })))));
+    return el("div", {},
+      el("h3", { text: "标签" }), tagList,
+      el("button", { type: "button", class: "ghost small", text: "＋ 新建顶级标签", onclick: async () => {
+        const name = prompt("标签名：");
+        if (name) { await call("POST", "tags", { name, parent: null }).catch((e) => alert(e.message)); refresh(); }
+      } }),
+      el("h3", { text: "任务", style: "margin-top:12px" }),
+      el("p", { class: "muted small", text: "自带的示例任务默认不启用，按服务器实际情况修改条件后再启用。" }),
+      taskList, el("button", { type: "button", class: "small", text: "新建任务", onclick: () => taskDialog(data, null, refresh) }));
+  }
+
+  function ledger() {
+    const box = el("div", {}, ledgerTable(data.ledger, true));
+    const who = el("input", { placeholder: "只看某个玩家", maxlength: "32" });
+    who.addEventListener("change", async () => {
+      try { box.replaceChildren(ledgerTable((await call("GET", `ledger?name=${encodeURIComponent(who.value.trim())}`)).ledger, true)); }
+      catch (error) { alert(error.message); }
+    });
+    return el("div", {}, who, box);
+  }
+
+  root.append(nav, content);
+  show(adminPart);
+  return root;
+}
+
+export const RENDERERS = { jcoin_coins: renderCoins, jcoin_tasks: renderTasks, jcoin_admin: renderAdmin };

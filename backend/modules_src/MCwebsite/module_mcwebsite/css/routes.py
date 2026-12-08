@@ -1,4 +1,12 @@
-"""/api/css (the stylesheet in use) and the public CSS library."""
+"""/api/css: the stylesheet in use, the player's three CSS slots and the public CSS library.
+
+Every player has three slots of their own CSS; exactly one is in use (an empty
+slot in use means the default look). Slots are edited, downloaded, enabled and
+offered to the public library ("请求上传", reviewed by an OP). The public
+library cannot be used or edited directly: an entry is previewed, then loaded
+into a slot (overwriting it). The library also lists the three built-in looks
+跟随系统 / 浅色 / 深色, which replaced the theme choice of 网页风格设计.
+"""
 from __future__ import annotations
 
 import re
@@ -8,28 +16,64 @@ from aiohttp import web
 
 from ..core.http import ApiError
 from ..core.records import Session, rank
+from .builtin import BUILTINS
 from .store import CATEGORIES
 
 _NAME = re.compile(r"[^\x00-\x1f\x7f<>]{2,32}")
+SLOTS = (1, 2, 3)
+_SOURCE = re.compile(r"public:\d{1,9}|builtin:(auto|light|dark)")
 
 
 class CssRoutes:
-    """Own CSS, public library, and which one a player uses (settings "css")."""
+    """Own CSS (slots), public library, and which slot a player uses (settings "css")."""
 
-    def _css_choice(self, name: str) -> str:
-        choice = self.store.settings(name).get("css")
-        return choice if isinstance(choice, str) else "private"
+    # ------------------------------------------------------------- state
+
+    def _css_state(self, name: str) -> tuple[dict[int, dict[str, Any]], int]:
+        """(slots, active slot). The first call for an account moves the old
+        single CSS, the public entry it used and the old theme setting into
+        slots (2.0.0-alpha.2)."""
+        settings = self.store.settings(name)
+        slots = self.store.css_slots(name)
+        choice = settings.get("css")
+        if settings.get("cssSlots") and isinstance(choice, str) and choice.startswith("slot:"):
+            return slots, int(choice[5:]) if choice[5:] in {"1", "2", "3"} else 1
+        free = [n for n in SLOTS if n not in slots]
+        active = 0
+        own = self.store.css(name)
+        if own.strip() and 1 in free:
+            self.store.save_css_slot(name, 1, css=own, title="我的 CSS")
+            free.remove(1)
+            if choice in (None, "private"):
+                active = 1
+        if isinstance(choice, str) and choice.startswith("public:") and choice[7:].isdigit() and free:
+            entry = self.store.css_entry(int(choice[7:]))
+            if entry is not None:
+                slot = free.pop(0)
+                self.store.save_css_slot(name, slot, css=entry["css"], title=entry["name"], source=choice)
+                active = slot
+        theme = settings.get("theme")
+        if theme in ("light", "dark"):
+            builtin = BUILTINS[theme]
+            if active:   # the old theme sat under the CSS in use: keep both
+                current = self.store.css_slots(name)[active]
+                self.store.save_css_slot(name, active, css=builtin["css"] + "\n" + current["css"],
+                                         title=current["title"], source=current["source"])
+            elif free:
+                active = free.pop(0)
+                self.store.save_css_slot(name, active, css=builtin["css"], title=builtin["name"],
+                                         source=f"builtin:{theme}")
+        if not active:
+            active = free[0] if free else 1
+        settings.update({"css": f"slot:{active}", "cssSlots": 1, "theme": "auto"})
+        self.store.save_settings(name, settings)
+        return self.store.css_slots(name), active
 
     def _active_css(self, session: Session | None) -> str:
         if session is None or session.guest or not self.options.allow_css:
             return ""
-        choice = self._css_choice(session.name)
-        if choice == "none":
-            return ""
-        if choice.startswith("public:") and self.options.css_library:
-            entry = self.store.css_entry(int(choice.split(":", 1)[1]))
-            return entry["css"] if entry and self._css_visible(entry, session) else ""
-        return self.store.css(session.name)
+        slots, active = self._css_state(session.name)
+        return slots.get(active, {}).get("css", "")
 
     @staticmethod
     def _css_visible(entry: dict[str, Any], session: Session) -> bool:
@@ -52,53 +96,181 @@ class CssRoutes:
             raise ApiError(403, "本站未开放自定义 CSS")
         return session
 
+    def _source_name(self, source: str) -> str:
+        if source.startswith("builtin:") and source[8:] in BUILTINS:
+            return f"内置 · {BUILTINS[source[8:]]['name']}"
+        if source.startswith("public:") and source[7:].isdigit():
+            entry = self.store.css_entry(int(source[7:]))
+            return f"公共库 · {entry['name']}" if entry else "公共库（已删除）"
+        return ""
+
+    def css_overview(self, session: Session) -> dict[str, Any]:
+        """Slots, the one in use and the global gap setting (the CSS widget's data)."""
+        slots, active = self._css_state(session.name)
+        settings = self.store.settings(session.name)
+        layout = settings.get("layout") if isinstance(settings.get("layout"), dict) else {}
+        own_entries = {}
+        for slot in slots.values():
+            source = slot["source"]
+            if source.startswith("public:") and source[7:].isdigit():
+                entry = self.store.css_entry(int(source[7:]))
+                if entry and (entry["author"] == session.name.casefold() or rank(session.role) >= rank("op")):
+                    own_entries[source] = entry["name"]
+        return {
+            "slots": [{
+                "slot": n, "title": slots.get(n, {}).get("title", ""), "css": slots.get(n, {}).get("css", ""),
+                "size": len(slots.get(n, {}).get("css", "").encode("utf-8")),
+                "source": slots.get(n, {}).get("source", ""),
+                "sourceName": self._source_name(slots.get(n, {}).get("source", "")),
+                "canUpdateSource": own_entries.get(slots.get(n, {}).get("source", "")),
+                "updated": int(slots[n]["updated"] * 1000) if n in slots else None,
+                "empty": not slots.get(n, {}).get("css", "").strip(),
+            } for n in SLOTS],
+            "active": active,
+            "gap": layout.get("gap") is not False,
+            "maxBytes": self.options.max_css_bytes,
+            "library": self.options.css_library,
+            "review": self.options.css_library_review,
+            "maxPending": None if rank(session.role) >= rank("op") else self.options.css_pending_per_player,
+            "pending": self.store.css_pending_by(session.name),
+        }
+
+    def _slot(self, request: web.Request) -> int:
+        slot = int(request.match_info["slot"])
+        if slot not in SLOTS:
+            raise ApiError(404, "槽位只有 1–3")
+        return slot
+
     # ------------------------------------------------------------- own CSS
 
     async def get_css(self, request: web.Request) -> web.StreamResponse:
         css = self._active_css(self._session(request))
         return web.Response(text=css, content_type="text/css", headers={"Cache-Control": "no-store"})
 
-    async def my_css(self, request: web.Request) -> web.StreamResponse:
-        session = self._css_session(request)
-        choice = self._css_choice(session.name)
-        active_name = {"none": "", "private": "我自己的 CSS"}.get(choice, "")
-        if choice.startswith("public:") and self.options.css_library:
-            entry = self.store.css_entry(int(choice[7:]))
-            active_name = f"公共库：{entry['name']}" if entry else ""
-        return web.json_response({"css": self.store.css(session.name), "choice": choice,
-                                  "active": self._active_css(session), "activeName": active_name})
-
-    async def put_css(self, request: web.Request) -> web.StreamResponse:
-        session = self._css_session(request)
-        body = await request.read()
-        if len(body) > self.options.max_css_bytes:
-            raise ApiError(413, f"CSS 不能超过 {self.options.max_css_bytes // 1024} KB")
-        try:
-            css = body.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise ApiError(400, "CSS 必须是 UTF-8 文本") from error
-        self.store.save_css(session.name, self._check_css(css))
-        return web.json_response({"ok": True})
-
-    async def delete_css(self, request: web.Request) -> web.StreamResponse:
-        session = self._require(request, player=True)
-        self.store.save_css(session.name, "")
-        return web.json_response({"ok": True})
-
-    async def use_css(self, request: web.Request) -> web.StreamResponse:
-        """{"choice": "private" | "none" | "public:<id>"}."""
+    async def css_slots(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._css_session(request))
-        choice = str((await self._json(request)).get("choice", ""))
-        if choice.startswith("public:"):
-            entry = self.store.css_entry(int(choice[7:])) if choice[7:].isdigit() else None
-            if not self.options.css_library or entry is None or not self._css_visible(entry, session):
-                raise ApiError(404, "公共库里没有这份 CSS")
-        elif choice not in {"private", "none"}:
-            raise ApiError(400, "选择无效")
+        return web.json_response(self.css_overview(session))
+
+    async def save_css_slot(self, request: web.Request) -> web.StreamResponse:
+        """PUT {"css", "title"}: saves the slot (its source is kept)."""
+        session = await self._refresh_role(self._css_session(request))
+        slot = self._slot(request)
+        data = await self._json(request)
+        css = self._check_css(str(data.get("css", "")))
+        title = " ".join(str(data.get("title", "")).split())[:32]
+        slots, _active = self._css_state(session.name)
+        source = slots.get(slot, {}).get("source", "")
+        self.store.save_css_slot(session.name, slot, css=css, title=title, source=source)
+        return web.json_response({"ok": True, **self.css_overview(session)})
+
+    async def clear_css_slot(self, request: web.Request) -> web.StreamResponse:
+        session = await self._refresh_role(self._css_session(request))
+        slot = self._slot(request)
+        self._css_state(session.name)
+        self.store.clear_css_slot(session.name, slot)
+        return web.json_response({"ok": True, **self.css_overview(session)})
+
+    async def enable_css_slot(self, request: web.Request) -> web.StreamResponse:
+        """Uses this slot; an empty slot means the default look."""
+        session = await self._refresh_role(self._css_session(request))
+        slot = self._slot(request)
+        self._css_state(session.name)
         settings = self.store.settings(session.name)
-        settings["css"] = choice
+        settings["css"] = f"slot:{slot}"
         self.store.save_settings(session.name, settings)
-        return web.json_response({"ok": True, "choice": choice})
+        return web.json_response({"ok": True, **self.css_overview(session)})
+
+    def _library_css(self, source: str, session: Session) -> tuple[str, str]:
+        """(css, name) of a public entry or built-in look."""
+        if not _SOURCE.fullmatch(source):
+            raise ApiError(400, "来源无效")
+        if source.startswith("builtin:"):
+            builtin = BUILTINS[source[8:]]
+            return builtin["css"], builtin["name"]
+        if not self.options.css_library:
+            raise ApiError(404, "本站未开放公共 CSS 库")
+        entry = self.store.css_entry(int(source[7:]))
+        if entry is None or not self._css_visible(entry, session):
+            raise ApiError(404, "公共库里没有这份 CSS")
+        return entry["css"], entry["name"]
+
+    async def load_css_slot(self, request: web.Request) -> web.StreamResponse:
+        """{"from": "public:<id>" | "builtin:auto|light|dark"}: overwrites the slot."""
+        session = await self._refresh_role(self._css_session(request))
+        slot = self._slot(request)
+        source = str((await self._json(request)).get("from", ""))
+        css, name = self._library_css(source, session)
+        self._css_state(session.name)
+        self.store.save_css_slot(session.name, slot, css=css, title=name, source=source)
+        return web.json_response({"ok": True, **self.css_overview(session)})
+
+    async def save_css_gap(self, request: web.Request) -> web.StreamResponse:
+        """{"gap": bool}: the global space between widgets and grid lines (moved
+        here from 网页风格设计); widgets set to their own value keep it."""
+        session = self._css_session(request)
+        gap = (await self._json(request)).get("gap")
+        if not isinstance(gap, bool):
+            raise ApiError(400, "gap 必须是 true / false")
+        settings = self.store.settings(session.name)
+        layout = settings.get("layout") if isinstance(settings.get("layout"), dict) else None
+        if layout is None:
+            from ..widgets.layout import default_layout
+            layout = default_layout()
+        layout["gap"] = gap
+        settings["layout"] = layout
+        self.store.save_settings(session.name, settings)
+        return web.json_response({"ok": True, "gap": gap})
+
+    async def publish_css_slot(self, request: web.Request) -> web.StreamResponse:
+        """请求上传: {"name", "category", "description", "update": bool}. With
+        update the slot's own public entry (the one it was loaded from or
+        uploaded to) gets the new content; otherwise a new entry is created.
+        Players' uploads wait for an OP; each player may have at most
+        customization.max_pending_per_player waiting at a time."""
+        session = await self._refresh_role(self._library_session(request))
+        slot = self._slot(request)
+        data = await self._json(request)
+        slots, _active = self._css_state(session.name)
+        css = slots.get(slot, {}).get("css", "")
+        if not css.strip():
+            raise ApiError(400, "这个槽位是空的")
+        self._check_css(css)
+        is_op = rank(session.role) >= rank("op")
+        review = self.options.css_library_review and not is_op
+        limit = self.options.css_pending_per_player
+        if review and self.store.css_pending_by(session.name) >= limit:
+            raise ApiError(409, f"你已有 {limit} 份 CSS 在等待审核，请等审核后再上传")
+        source = slots[slot]["source"]
+        if data.get("update"):
+            entry = self.store.css_entry(int(source[7:])) if source.startswith("public:") and source[7:].isdigit() else None
+            if entry is None:
+                raise ApiError(404, "这个槽位不是从公共库里加载的，或那一份已被删除")
+            if entry["author"] != session.name.casefold() and not is_op:
+                raise ApiError(403, "只能更新自己发布的 CSS")
+            fields = self._clean_fields({k: data[k] for k in ("name", "category", "description") if k in data})
+            if review and entry["approved"]:
+                fields["pending_css"] = css   # the approved content stays in use until an OP approves
+            else:
+                fields["css"] = css
+            try:
+                self.store.update_css(entry["id"], **fields)
+            except ValueError as error:
+                raise ApiError(409, str(error)) from error
+            self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
+                             detail={"id": entry["id"], "name": fields.get("name", entry["name"]), "update": True})
+            return web.json_response({"ok": True, "id": entry["id"], "approved": not review})
+        fields = self._clean_fields(data)
+        if "name" not in fields or "category" not in fields:
+            raise ApiError(400, "请填写名称并选择分类")
+        try:
+            entry_id = self.store.add_css(fields["name"], fields["category"], fields.get("description", ""),
+                                          css, session.name, approved=not review)
+        except ValueError as error:
+            raise ApiError(409, str(error)) from error
+        self.store.set_css_slot_source(session.name, slot, f"public:{entry_id}")
+        self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
+                         detail={"id": entry_id, "name": fields["name"], "approved": not review})
+        return web.json_response({"ok": True, "id": entry_id, "approved": not review})
 
     # ------------------------------------------------------------ library
 
@@ -109,36 +281,54 @@ class CssRoutes:
         return session
 
     def _entry_view(self, entry: dict[str, Any], session: Session) -> dict[str, Any]:
+        mine = entry["author"] == session.name.casefold()
+        is_op = rank(session.role) >= rank("op")
         return {
-            "id": entry["id"], "name": entry["name"], "category": entry["category"],
+            "id": entry["id"], "key": f"public:{entry['id']}", "url": f"/api/css/library/{entry['id']}.css",
+            "name": entry["name"], "category": entry["category"],
             "categoryName": CATEGORIES.get(entry["category"], entry["category"]),
             "description": entry.get("description", ""), "author": entry["author"],
             "created": int(entry["created"] * 1000), "updated": int(entry["updated"] * 1000),
             "size": entry.get("size", len(entry.get("css", ""))),
-            "mine": entry["author"] == session.name.casefold(),
-            "canEdit": entry["author"] == session.name.casefold() or rank(session.role) >= rank("op"),
+            "mine": mine, "canEdit": mine or is_op,
             "approved": bool(entry.get("approved", 1)),
             "pendingChange": bool(entry.get("has_pending", entry.get("pending_css") is not None)),
-            "canReview": rank(session.role) >= rank("op"),
+            "canReview": is_op, "builtin": False,
         }
 
+    @staticmethod
+    def _builtin_views() -> list[dict[str, Any]]:
+        return [{
+            "id": key, "key": f"builtin:{key}", "url": f"/api/css/builtin/{key}.css", "name": item["name"],
+            "category": item["category"], "categoryName": CATEGORIES[item["category"]],
+            "description": item["description"], "author": "网站内置", "size": len(item["css"].encode("utf-8")),
+            "mine": False, "canEdit": False, "approved": True, "pendingChange": False, "canReview": False,
+            "builtin": True, "created": None, "updated": None,
+        } for key, item in BUILTINS.items()]
+
     async def list_css_library(self, request: web.Request) -> web.StreamResponse:
-        session = await self._refresh_role(self._library_session(request))
+        session = await self._refresh_role(self._css_session(request))
         category = request.query.get("category", "")
-        entries = [e for e in self.store.css_entries()
-                   if (not category or e["category"] == category) and self._css_visible(e, session)]
-        # waiting for review first (OPs see them all; players only their own)
-        entries.sort(key=lambda e: 0 if not e["approved"] or e["has_pending"] else 1)
-        limit = self.options.css_library_per_player
+        builtins = [b for b in self._builtin_views() if not category or b["category"] == category]
+        entries: list[dict[str, Any]] = []
+        if self.options.css_library:
+            entries = [e for e in self.store.css_entries()
+                       if (not category or e["category"] == category) and self._css_visible(e, session)]
+            # waiting for review first (OPs see them all; players only their own)
+            entries.sort(key=lambda e: 0 if not e["approved"] or e["has_pending"] else 1)
         is_op = rank(session.role) >= rank("op")
         return web.json_response({
-            "entries": [self._entry_view(e, session) for e in entries],
-            "review": self.options.css_library_review,
+            "entries": builtins + [self._entry_view(e, session) for e in entries],
+            "review": self.options.css_library_review, "library": self.options.css_library,
             "pendingReview": self.store.css_pending_count() if is_op else None,
-            "categories": CATEGORIES, "choice": self._css_choice(session.name),
-            "limit": None if rank(session.role) >= rank("op") else limit,
-            "published": self.store.css_count_by(session.name),
+            "categories": CATEGORIES,
         })
+
+    async def css_builtin_file(self, request: web.Request) -> web.StreamResponse:
+        item = BUILTINS.get(request.match_info["key"])
+        if item is None:
+            raise ApiError(404, "没有这个内置外观")
+        return web.Response(text=item["css"], content_type="text/css", headers={"Cache-Control": "no-cache"})
 
     async def css_library_file(self, request: web.Request) -> web.StreamResponse:
         """?pending=1: the new content waiting for review (author and OPs)."""
@@ -165,32 +355,7 @@ class CssRoutes:
             fields["category"] = data["category"]
         if "description" in data:
             fields["description"] = str(data["description"]).strip()[:200]
-        if "css" in data:
-            fields["css"] = self._check_css(str(data["css"]))
         return fields
-
-    async def publish_css(self, request: web.Request) -> web.StreamResponse:
-        session = await self._refresh_role(self._library_session(request))
-        data = await self._json(request)
-        limit = self.options.css_library_per_player
-        if rank(session.role) < rank("op") and self.store.css_count_by(session.name) >= limit:
-            raise ApiError(409, f"每人最多发布 {limit} 份 CSS，请先删除或更新已发布的")
-        if "css" not in data:
-            data["css"] = self.store.css(session.name)  # publish my own stylesheet
-        fields = self._clean_fields(data)
-        if "name" not in fields or "category" not in fields:
-            raise ApiError(400, "请填写名称并选择分类")
-        if not fields["css"].strip():
-            raise ApiError(400, "CSS 是空的")
-        approved = not self.options.css_library_review or rank(session.role) >= rank("op")
-        try:
-            entry_id = self.store.add_css(fields["name"], fields["category"], fields.get("description", ""),
-                                          fields["css"], session.name, approved=approved)
-        except ValueError as error:
-            raise ApiError(409, str(error)) from error
-        self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
-                         detail={"id": entry_id, "name": fields["name"], "approved": approved})
-        return web.json_response({"ok": True, "id": entry_id, "approved": approved})
 
     async def _editable_entry(self, request: web.Request) -> tuple[Session, dict[str, Any]]:
         session = await self._refresh_role(self._library_session(request))
@@ -202,18 +367,18 @@ class CssRoutes:
         return session, entry
 
     async def edit_css_entry(self, request: web.Request) -> web.StreamResponse:
+        """Name, category and description only: the content is changed by loading
+        the entry into a slot, editing it there and uploading it again."""
         session, entry = await self._editable_entry(request)
-        fields = self._clean_fields(await self._json(request))
-        waiting = False
-        if "css" in fields and self.options.css_library_review and rank(session.role) < rank("op") and entry["approved"]:
-            # players' new content waits for an OP; the approved content stays in use meanwhile
-            fields["pending_css"] = fields.pop("css")
-            waiting = True
+        data = await self._json(request)
+        if "css" in data:
+            raise ApiError(400, "公共库里的 CSS 不能直接编辑：加载到槽位里修改后，再“请求上传”更新它")
+        fields = self._clean_fields(data)
         try:
             self.store.update_css(entry["id"], **fields)
         except ValueError as error:
             raise ApiError(409, str(error)) from error
-        return web.json_response({"ok": True, "waiting": waiting or not entry["approved"]})
+        return web.json_response({"ok": True})
 
     async def review_css_entry(self, request: web.Request) -> web.StreamResponse:
         """OP: {"approve": true} publishes the entry / its new content; false rejects it
@@ -236,6 +401,7 @@ class CssRoutes:
         return web.json_response({"ok": True})
 
     async def delete_css_entry(self, request: web.Request) -> web.StreamResponse:
+        """Slots loaded from the entry keep their copy."""
         session, entry = await self._editable_entry(request)
         self.store.delete_css(entry["id"])
         self.store.audit(session.name, session.role, "css.delete", target=entry["author"], ip=self.client_ip(request),

@@ -134,6 +134,17 @@ export function renderBoard(layout, tabId) {
   app.replaceChildren(grid);
 }
 
+// 其它模块（例如 jcoin）的组件：显示程序在模块自己的脚本里，第一次用到时才加载。
+async function rendererFor(id) {
+  if (RENDERERS[id]) return RENDERERS[id];
+  const info = me.widgets.find((w) => w.id === id);
+  if (info && info.script) {
+    const module = await import(info.script);
+    if (module.RENDERERS && module.RENDERERS[id]) return module.RENDERERS[id];
+  }
+  throw new Error("这个组件的模块没有加载，或者网页需要刷新");
+}
+
 export async function loadWidget(id, body) {
   const progress = progressBar("请求数据…");
   body.replaceChildren(progress.node);
@@ -141,7 +152,8 @@ export async function loadWidget(id, body) {
     const data = await apiWithProgress("/api/widget/" + encodeURIComponent(id),
       (fraction) => progress.set(fraction === null ? null : 0.2 + fraction * 0.7, "接收数据…"));
     progress.set(0.95, "显示…");
-    body.replaceChildren(RENDERERS[id](data, { reload: () => loadWidget(id, body) }));
+    const render = await rendererFor(id);
+    body.replaceChildren(render(data, { reload: () => loadWidget(id, body) }));
   } catch (error) {
     body.replaceChildren(el("p", { class: "error", text: error.message }),
       el("button", { type: "button", class: "ghost", text: "重试", onclick: () => loadWidget(id, body) }));

@@ -1,4 +1,5 @@
-"""Public CSS library: stylesheets players published under a unique name."""
+"""Public CSS library (stylesheets players published under a unique name) and
+every player's own CSS: three slots, one of which is in use."""
 from __future__ import annotations
 
 import sqlite3
@@ -26,6 +27,19 @@ class CssStore:
     """
     # 2.0.0-alpha.1: entries published by players wait for an OP (approved = 0);
     # a player's new content for an approved entry waits in pending_css.
+    # 2.0.0-alpha.2: each player's own CSS lives in three slots (the old single
+    # accounts.css moves into slot 1 the first time it is read).
+    TABLES += """
+    CREATE TABLE IF NOT EXISTS css_slots (
+        name_key TEXT NOT NULL,
+        slot INTEGER NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        css TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT '',
+        updated REAL NOT NULL,
+        PRIMARY KEY (name_key, slot)
+    );
+    """
     COLUMNS = (("css_library", "approved", "INTEGER NOT NULL DEFAULT 1"),
                ("css_library", "pending_css", "TEXT"))
 
@@ -46,6 +60,38 @@ class CssStore:
             "SELECT COUNT(*) FROM css_library WHERE author = ?", (author.casefold(),)
         ).fetchone()
         return int(row[0])
+
+    def css_pending_by(self, author: str) -> int:
+        """Entries (or changes) of this author still waiting for review."""
+        row = self._connection.execute(
+            "SELECT COUNT(*) FROM css_library WHERE author = ? AND (approved = 0 OR pending_css IS NOT NULL)",
+            (author.casefold(),)).fetchone()
+        return int(row[0])
+
+    # ---------------------------------------------------------------- slots
+
+    def css_slots(self, name: str) -> dict[int, dict[str, Any]]:
+        rows = self._connection.execute(
+            "SELECT slot, title, css, source, updated FROM css_slots WHERE name_key = ?", (name.casefold(),)
+        ).fetchall()
+        return {int(row["slot"]): dict(row) for row in rows}
+
+    def save_css_slot(self, name: str, slot: int, *, css: str, title: str = "", source: str = "") -> None:
+        with self._connection:
+            self._connection.execute(
+                "INSERT INTO css_slots (name_key, slot, title, css, source, updated) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(name_key, slot) DO UPDATE SET title = excluded.title, css = excluded.css, "
+                "source = excluded.source, updated = excluded.updated",
+                (name.casefold(), slot, title, css, source, time.time()))
+
+    def set_css_slot_source(self, name: str, slot: int, source: str) -> None:
+        with self._connection:
+            self._connection.execute("UPDATE css_slots SET source = ? WHERE name_key = ? AND slot = ?",
+                                     (source, name.casefold(), slot))
+
+    def clear_css_slot(self, name: str, slot: int) -> None:
+        with self._connection:
+            self._connection.execute("DELETE FROM css_slots WHERE name_key = ? AND slot = ?", (name.casefold(), slot))
 
     def add_css(self, name: str, category: str, description: str, css: str, author: str,
                 approved: bool = True) -> int:

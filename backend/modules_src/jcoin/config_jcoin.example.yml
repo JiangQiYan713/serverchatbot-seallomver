@@ -1,0 +1,17 @@
+# module_jcoin 配置（DataAndConfig/config_jcoin.yml）
+# 代币名称、转账税率、任务、标签都在网页的“代币管理”组件里设置（OP / owner），保存在后台数据库里；
+# 这里只有检测相关的设置。修改后在后台控制台输入 reload 生效。
+config_version: 1
+
+# 需要前置模组 module_MCwebsite（网页组件）。没有 module_MCserver 时只能在网页上转账和修改余额，
+# 任务不会被检测，游戏里的 %jcoin_value% / %jcoin_top% 也不会更新。
+
+tasks:
+  # 每隔多少秒检测一次在线玩家的任务条件（最少 15）
+  check_seconds: 60
+  # 每次向一台服务器请求时最多带多少个变量（防止配置写得太多拖慢服务器）
+  max_placeholders: 100
+
+placeholders:
+  # 余额和排名至少每隔多少秒推送给每台服务器一次（有变化时会立即推送）
+  sync_seconds: 300

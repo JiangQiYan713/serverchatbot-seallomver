@@ -38,13 +38,14 @@ public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
             "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards",
-            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot");
+            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
     private final InventoryReader inventories;
     private final SkinRequests skins;
     private final ResourcePacks packs;
+    private final dev.serverchatbot.matrixbridge.jcoin.Jcoin jcoin;
 
     public WebRequestHandler(MatrixBridgePlugin plugin) {
         this.plugin = plugin;
@@ -52,6 +53,7 @@ public final class WebRequestHandler {
         this.inventories = new InventoryReader(plugin);
         this.skins = new SkinRequests(plugin, this);
         this.packs = new ResourcePacks(plugin);
+        this.jcoin = new dev.serverchatbot.matrixbridge.jcoin.Jcoin(plugin);
     }
 
     public static JsonObject integrations() {
@@ -98,6 +100,10 @@ public final class WebRequestHandler {
             case "web.authme.names" -> async(requestId, () -> AuthMeAccess.names(data));
             case "web.leaderboards" -> leaderboards(requestId, data);
             case "web.birthday" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.player.Birthday.greet(plugin, data));
+            case "web.residences" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.residence.Residences.list(data));
+            case "jcoin.sync" -> sync(requestId, () -> jcoin.sync(data));
+            case "jcoin.check" -> sync(requestId, () -> jcoin.check(data));
+            case "jcoin.notify" -> sync(requestId, () -> jcoin.notify(data));
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);

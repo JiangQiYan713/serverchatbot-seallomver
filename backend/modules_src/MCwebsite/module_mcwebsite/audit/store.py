@@ -34,6 +34,10 @@ ACTIONS = {
     "skin.library.import": "从游戏服务器导入皮肤库",
     "https.change": "修改 HTTPS 证书设置",
     "session.revoke": "退出其它设备的登录",
+    # module_jcoin
+    "jcoin.balance": "修改玩家的代币",
+    "jcoin.settings": "修改代币设置（名称、税率）",
+    "jcoin.task": "管理代币任务和标签",
 }
 
 

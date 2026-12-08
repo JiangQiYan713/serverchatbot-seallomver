@@ -109,50 +109,100 @@ export function tokenizeCommands(source) {
   return out;
 }
 
+// 代币任务的条件（每行一个）：# 注释、第一个词（papi / ajlb / parkour / server / start / progress）、
+// %变量%、比较符、数字和时间。
+export function tokenizeConditions(source) {
+  const out = [];
+  const push = (type, text) => {
+    const last = out[out.length - 1];
+    if (last && last[0] === type) last[1] += text; else out.push([type, text]);
+  };
+  for (const [index, line] of source.split("\n").entries()) {
+    if (index) push("", "\n");
+    const hash = line.indexOf("#");
+    const code = hash < 0 ? line : line.slice(0, hash);
+    let i = 0, first = true;
+    while (i < code.length) {
+      const part = code.slice(i);
+      let match;
+      if ((match = /^\s+/.exec(part))) push("", match[0]);
+      else if ((match = /^%[^%\s]+%/.exec(part))) push("variable", match[0]);
+      else if ((match = /^(>=|<=|==|!=|>|<)/.exec(part)) || (match = /^(between|contains)\b/.exec(part))) push("important", match[0]);
+      else if ((match = /^-?\d+(?::\d+)?(?:\.\d+)?(?:ms|s|m)?\b/.exec(part))) push("number", match[0]);
+      else if ((match = /^\S+/.exec(part))) push(first ? "atrule" : /^(finish|best|any|period|hidden|auto|alltime|hourly|daily|weekly|monthly|yearly)$/.test(match[0]) ? "property" : "value", match[0]);
+      if (!/^\s/.test(match[0])) first = false;
+      i += match[0].length;
+    }
+    if (hash >= 0) push("comment", line.slice(hash));
+  }
+  return out;
+}
+
+// 把记号按行分开：[[[type, text], …], …]（跨行的注释、字符串会被拆到各行里）
+function splitLines(tokens) {
+  const lines = [[]];
+  for (const [type, text] of tokens) {
+    const parts = text.split("\n");
+    parts.forEach((part, index) => {
+      if (index) lines.push([]);
+      if (part) lines[lines.length - 1].push([type, part]);
+    });
+  }
+  return lines;
+}
+
 // { node, textarea, value, setValue(text), onInput(fn) }；language: "css" | "commands"
-export function codeEditor({ value = "", placeholder = "", readOnly = false, rows = 16, language = "css" } = {}) {
-  const lex = language === "commands" ? tokenizeCommands : tokenize;
-  const input = el("textarea", { class: "code-input", spellcheck: "false", wrap: "off", autocapitalize: "off",
-    autocomplete: "off", placeholder, "aria-label": "CSS 编辑区" });
+// 自动换行：着色层和输入框用同样的字体、宽度和换行规则，叠在同一个滚动区域里一起滚动；
+// 行号写在着色层每一行的左边，换行后的续行没有行号（和 Notepad++ 一样）。
+export function codeEditor({ value = "", placeholder = "", readOnly = false, rows = 16, language = "css", label = "" } = {}) {
+  const lex = { commands: tokenizeCommands, conditions: tokenizeConditions }[language] || tokenize;
+  const kind = { commands: "命令", conditions: "条件" }[language] || "CSS";
+  const input = el("textarea", { class: "code-input", spellcheck: "false", autocapitalize: "off",
+    autocomplete: "off", placeholder, "aria-label": label || `${kind}编辑区` });
   if (readOnly) input.readOnly = true;
-  const code = el("code");
-  const highlight = el("pre", { class: "code-highlight", "aria-hidden": "true" }, code);
-  const gutter = el("pre", { class: "code-gutter", "aria-hidden": "true" });
-  const status = el("div", { class: "code-status" });
+  const highlight = el("pre", { class: "code-highlight", "aria-hidden": "true" });
   const area = el("div", { class: "code-area" }, highlight, input);
-  const node = el("div", { class: "code-editor", style: `--code-rows:${rows}` },
-    el("div", { class: "code-main" }, gutter, area), status);
+  const scroller = el("div", { class: "code-scroll" }, area);
+  const status = el("div", { class: "code-status" });
+  const node = el("div", { class: "code-editor", style: `--code-rows:${rows}` }, scroller, status);
   const listeners = [];
-  let lines = 0;
+  let lines = 1;
   let frame = 0;
 
   function paint() {
     frame = 0;
     const text = input.value;
-    code.replaceChildren(...lex(text).map(([type, part]) =>
-      type ? el("span", { class: `tok-${type}`, text: part }) : document.createTextNode(part)), "\n");
-    const count = text.split("\n").length;
-    if (count !== lines) {
-      lines = count;
-      gutter.textContent = Array.from({ length: count }, (_, k) => k + 1).join("\n") + "\n";
-    }
+    const split = splitLines(lex(text));
+    lines = split.length;
+    node.style.setProperty("--code-digits", String(Math.max(2, String(lines).length)));
+    highlight.replaceChildren(...split.map((parts, index) => {
+      const line = el("div", { class: "code-line", "data-n": String(index + 1) });
+      if (!parts.length) line.append("​");  // 空行也占一行高
+      for (const [type, part] of parts) line.append(type ? el("span", { class: `tok-${type}`, text: part }) : document.createTextNode(part));
+      return line;
+    }));
     position();
-    scroll();
   }
   function position() {
     const before = input.value.slice(0, input.selectionStart);
     const line = before.split("\n").length;
     const column = before.length - before.lastIndexOf("\n");
-    status.textContent = `行 ${line}，列 ${column} · ${lines} 行 · ${new Blob([input.value]).size} 字节 · ${language === "commands" ? "命令" : "CSS"}${readOnly ? " · 只读" : ""}`;
+    status.textContent = `行 ${line}，列 ${column} · ${lines} 行 · ${new Blob([input.value]).size} 字节 · ${kind} · 自动换行${readOnly ? " · 只读" : ""}`;
+    return line;
   }
-  function scroll() {
-    highlight.style.transform = `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
-    gutter.style.transform = `translateY(${-input.scrollTop}px)`;
+  // 光标所在的行超出可见范围时滚动过去（输入框本身不滚动，滚动的是外层）
+  function reveal() {
+    if (document.activeElement !== input) return;
+    const row = highlight.children[position() - 1];
+    if (!row) return;
+    const top = row.offsetTop, bottom = top + row.offsetHeight;
+    if (top < scroller.scrollTop) scroller.scrollTop = top;
+    else if (bottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = bottom - scroller.clientHeight + 8;
   }
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(() => { paint(); reveal(); }); };
   input.addEventListener("input", () => { schedule(); for (const fn of listeners) fn(input.value); });
-  input.addEventListener("scroll", scroll);
-  for (const type of ["keyup", "click", "select"]) input.addEventListener(type, position);
+  input.addEventListener("keyup", (event) => { if (/^(Arrow|Page|Home|End)/.test(event.key)) reveal(); else position(); });
+  for (const type of ["click", "select"]) input.addEventListener(type, position);
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Tab" || readOnly || event.ctrlKey || event.altKey || event.metaKey) return;
     event.preventDefault();  // Tab 插入两个空格（Esc 后再按 Tab 可以离开编辑区）
@@ -165,7 +215,7 @@ export function codeEditor({ value = "", placeholder = "", readOnly = false, row
   return {
     node, textarea: input,
     get value() { return input.value; },
-    setValue(text) { input.value = text; paint(); },
+    setValue(text) { input.value = text; paint(); scroller.scrollTop = 0; },
     onInput(fn) { listeners.push(fn); },
   };
 }

@@ -39,7 +39,7 @@ WIDGETS: tuple[Widget, ...] = (
            min_w=3, min_h=3, w=5, h=5),
     Widget("feedback", "用户反馈", "player", description="后台与插件版本、前往 GitHub 反馈问题",
            min_w=3, min_h=2, w=4, h=3),
-    Widget("map", "地图", "player", requires="dynmap", description="嵌入 dynmap 网页地图（可拖动缩放）",
+    Widget("map", "地图", "player", requires="dynmap", description="嵌入 dynmap 网页地图（可拖动缩放），按服务器切换；Residence 领地列表，点“传送”定位到领地",
            min_w=3, min_h=3, w=6, h=5),
     Widget("leaderboard", "排行榜", "guest", requires="ajLeaderboards",
            description="ajLeaderboards 的各个排行榜：前几名和我的名次", min_w=3, min_h=3, w=5, h=5),
@@ -59,6 +59,36 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
+
+# What each widget needs, shown to OPs in 网页风格设计 (the "依赖" button on a
+# widget's title bar): backend modules, plugins that at least one connected MC
+# server must have (MatrixChatBridge = this project's plugin), optional ones.
+_BRIDGE = "MatrixChatBridge"
+DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
+    "server": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("ViaVersion",)},
+    "account": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("PlaceholderAPI",)},
+    "skin": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "SkinsRestorer")},
+    "inventory": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
+    "export": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
+    "security": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "AuthMe")},
+    "css": {"modules": ("MCwebsite",)},
+    "feedback": {"modules": ("MCwebsite",)},
+    "map": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "dynmap"), "optional": ("Residence",)},
+    "leaderboard": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "ajLeaderboards")},
+    "birthday": {"modules": ("MCwebsite",), "optional": (_BRIDGE,)},
+    "online": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
+    "inventories": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
+    "admin": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "AuthMe")},
+    "audit": {"modules": ("MCwebsite",)},
+    "birthdays": {"modules": ("MCwebsite",), "optional": (_BRIDGE,)},
+    "plugins": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
+    "site": {"modules": ("MCwebsite",)},
+}
+
+
+def dependencies(widget_id: str, extra: dict[str, Any] | None = None) -> dict[str, list[str]]:
+    raw = extra if extra is not None else DEPENDENCIES.get(widget_id, {"modules": ("MCwebsite",)})
+    return {key: [str(item) for item in raw.get(key, ())] for key in ("modules", "plugins", "optional")}
 THEMES = ("auto", "light", "dark")
 POSES = ("stand", "idle", "walk", "run", "sneak", "sit", "lie", "wave", "fly")
 VIEWER_DEFAULTS: dict[str, Any] = {
@@ -76,7 +106,7 @@ VIEWER_DEFAULTS: dict[str, Any] = {
     "animationSpeed": 100,     # %, 10–300
 }
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
-CSS_CHOICE = re.compile(r"none|private|public:\d{1,9}")
+CSS_CHOICE = re.compile(r"slot:[123]|none|private|public:\d{1,9}")
 
 
 def normalise_viewer(raw: Any) -> dict[str, Any]:
@@ -135,16 +165,34 @@ def _css_choice(raw: Any) -> str:
     return raw if isinstance(raw, str) and CSS_CHOICE.fullmatch(raw) else "private"
 
 
+_WIDGET_ID = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _parkable(*layouts: Any, visible: list[Widget]) -> list[str]:
+    """Widgets placed in these layouts that this role cannot see now: built-in
+    ones of a higher role, and those of a module that is not loaded at the
+    moment (jcoin…). Their placements are kept for later."""
+    ids = set(BY_ID)
+    for layout in layouts:
+        if isinstance(layout, dict):
+            for tab in layout.get("tabs") or []:
+                for item in (tab.get("widgets") or []) if isinstance(tab, dict) else []:
+                    if isinstance(item, dict) and _WIDGET_ID.fullmatch(str(item.get("id", ""))):
+                        ids.add(str(item["id"]))
+    visible_ids = {w.id for w in visible}
+    return sorted(ids - visible_ids)
+
+
 def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
     """The settings the browser gets: theme, 3D viewer, page layout (only
     widgets this role may see), which CSS is in use."""
     raw = raw if isinstance(raw, dict) else {}
-    hidden = [w for w in BY_ID if w not in {v.id for v in visible}]
+    hidden = _parkable(raw.get("layout"), visible=visible)
     layout = normalise_layout(raw.get("layout"), sizes(visible), keep_hidden=hidden)
     for tab in layout["tabs"]:
         tab["widgets"] = [item for item in tab["widgets"] if item["id"] not in hidden]
-    theme = raw.get("theme") if raw.get("theme") in THEMES else "auto"
-    return {"theme": theme, "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
+    # 2.0.0-alpha.2: the theme is chosen with the built-in looks of the CSS library
+    return {"theme": "auto", "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
             "css": _css_choice(raw.get("css"))}
 
 
@@ -154,8 +202,7 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
     for a while): those placements are copied from the previous layout."""
     previous = previous if isinstance(previous, dict) else {}
     update = update if isinstance(update, dict) else {}
-    visible_ids = {w.id for w in visible}
-    hidden = [w for w in BY_ID if w not in visible_ids]
+    hidden = _parkable(previous.get("layout"), update.get("layout"), visible=visible)
     raw_layout = update.get("layout") if isinstance(update.get("layout"), dict) else None
     if raw_layout is None:
         layout = previous.get("layout")
@@ -172,10 +219,16 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
             if target is not None:
                 target["widgets"] = [*(target.get("widgets") or []), *parked]
         layout = raw_layout
+        old_layout = previous.get("layout")
+        if isinstance(old_layout, dict) and "gap" in old_layout:
+            # the global gap is set in the CSS widget (2.0.0-alpha.2), not by the design editor
+            layout = {**layout, "gap": old_layout["gap"]}
     return {
-        "theme": update.get("theme") if update.get("theme") in THEMES else previous.get("theme", "auto"),
+        # the theme and the CSS slot in use are changed only by the CSS routes (a page
+        # that was open for a while must not put back what it loaded)
+        "theme": previous.get("theme", "auto") if previous.get("theme") in THEMES else "auto",
         "viewer": normalise_viewer(update.get("viewer", previous.get("viewer"))),
         "layout": normalise_layout(layout, sizes(visible), keep_hidden=hidden),
-        "css": _css_choice(update.get("css", previous.get("css"))),
-        **({"feedbackSeen": previous["feedbackSeen"]} if "feedbackSeen" in previous else {}),
+        "css": _css_choice(previous.get("css")),
+        **({key: previous[key] for key in ("feedbackSeen", "cssSlots") if key in previous}),
     }

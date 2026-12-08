@@ -1,5 +1,67 @@
 # Changelog
 
+## 2.0.0-alpha.2 - 2026-12-08
+
+Pre-release (alpha). Shell and plugin 2.0.0-alpha.2 (no shell code change
+besides the version), module MCwebsite 2.0.0-alpha.2 and the new module
+jcoin 1.0.0-alpha.1 (both work on shell 1.3.0-alpha.1; the Residence list,
+jcoin's task checks and its placeholders need plugin 2.0.0-alpha.2);
+MCserver stays 1.4.0. config_MCwebsite.yml config_version 10
+(`customization.max_pending_per_player` replaces `max_public_per_player`).
+
+Website
+- Custom CSS reworked (fixes the stylesheet in use and the editor getting out
+  of step): three private slots per player (edit in a dialog, download,
+  enable, request upload, clear); the slot in use shows a grey "启用中", an
+  empty slot in use means the default look. The example CSS is a download.
+  The public library can only be previewed and loaded into a slot (which is
+  overwritten); it lists the built-in 跟随系统 / 浅色 / 深色 looks, which replace
+  the theme option of 网页风格设计. Uploads are unlimited, at most
+  `customization.max_pending_per_player` (5) wait for review at a time; a slot
+  loaded from one's own entry can update it. Old settings (own CSS, the
+  public entry in use, the light / dark theme) move into the slots on first
+  use without changing the look. The global gap between widgets and grid
+  lines moved into this widget.
+- Code editor: line numbers no longer get cut off while scrolling; word wrap
+  (no horizontal scrolling); highlighting changes colours only.
+- 网页风格设计: OPs / owners open "依赖" on a widget's title bar to see the
+  backend modules it needs, the plugins at least one MC server must have (or
+  that it only needs the website) and optional plugins.
+- Map: a server bar above the map; with Residence a pinned list below it of
+  the claims the player owns or belongs to (OPs: all) with owner, members
+  (first two, all on hover) and the player's flags; "传送" moves the map to the
+  claim's world, position and a zoom that fits its size.
+- Extensions: other modules add widgets, API routes (`/api/ext/<name>/…`),
+  files (`/ext/<name>/…`) and 账号信息 lines through the new "website" service
+  (see `ext/registry.py`). Placements of widgets whose module is not loaded
+  are kept.
+
+module jcoin 1.0.0-alpha.1 (new; needs MCwebsite)
+- A currency bound to Minecraft names, integers in [-2147483646, 2147483647],
+  stored in the shell's data folder (`data_jcoin/jcoin.db`) with a ledger of
+  every change.
+- 代币 widget: balance, rank, transfers (the tax rate set by OPs is taken from
+  the amount, rounded down), top 10, own ledger. 账号信息 shows 代币余额.
+- 任务 widget: tasks by tag, progress bars (e.g. `%player_level% >= 15`, start 0,
+  value 2 → 2/15; or 0/1 and 1/1 when hidden), completion history filtered by
+  tag; OPs view anyone's history. Online players are checked every
+  `tasks.check_seconds`; a completed task pays its reward and says so in game.
+- 代币管理 widget (OP / owner): coin name, tax rate, set / add anyone's coins
+  (in the sensitive-operation log), a tag tree (add, rename, delete empty
+  tags), tasks with tag, period (once / daily / weekly / monthly / every N
+  hours), reward (negative allowed, may be hidden from players), description
+  and conditions only admins see: `papi`, `ajlb`, `parkour finish`,
+  `parkour best`, `server`, `start <n>|period`, `progress hidden|<n>`;
+  "检查写法", "立即检测"; six example tasks, disabled.
+- Placeholders `%jcoin_value%`, `%jcoin_top%` (server OPs and website owners
+  are not ranked), `%jcoin_name%`, `%jcoin_top_<1-10>_name|value%`.
+
+Plugin
+- `web.residences` (Residence, by reflection), `jcoin.sync` / `jcoin.check` /
+  `jcoin.notify`, the `jcoin` PlaceholderAPI expansion, Parkour's
+  ParkourFinishEvent counted for tasks, ajLeaderboards scores per player;
+  `hello.features` adds `jcoin`; Parkour is reported in integrations.
+
 ## 2.0.0-alpha.1 - 2026-12-07
 
 Pre-release (alpha) of the next major version. Shell and plugin

@@ -21,7 +21,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "modules_src" / "MCwebsite" / "c
 class PureTest(unittest.TestCase):
     def test_example_config(self) -> None:
         raw = load_yaml(EXAMPLE)
-        self.assertEqual(9, raw["config_version"])
+        self.assertEqual(10, raw["config_version"])
         options = WebsiteOptions.from_config(raw, Path("/tmp/d"), Path("/tmp"))
         self.assertTrue(options.css_library_review)
         self.assertTrue(options.birthdays_enabled)
@@ -204,14 +204,16 @@ class Website152Test(WebsiteTest):
 
     async def test_css_library_review(self) -> None:
         await self.login("steve", "pw-steve")
-        status, result, _ = await self.call("POST", "/api/css/library",
-                                            {"name": "夜间", "category": "dark", "css": ":root{--bg:#000}"})
+        await self.call("PUT", "/api/css/slots/1", {"css": ":root{--bg:#000}", "title": "夜间草稿"})
+        status, result, _ = await self.call("POST", "/api/css/slots/1/publish", {"name": "夜间", "category": "dark"})
         self.assertEqual(200, status, result)
         self.assertFalse(result["approved"])
         entry = result["id"]
         _, lib, _ = await self.call("GET", "/api/css/library")
-        self.assertFalse(lib["entries"][0]["approved"])
-        self.assertEqual(200, (await self.call("POST", "/api/css/use", {"choice": f"public:{entry}"}))[0])  # the author may
+        mine = [e for e in lib["entries"] if not e["builtin"]]
+        self.assertFalse(mine[0]["approved"])
+        # the author may load it before it is approved
+        self.assertEqual(200, (await self.call("POST", "/api/css/slots/2/load", {"from": f"public:{entry}"}))[0])
         other = self.client()
         try:
             await self.login("opal", "pw-opal", session=other)   # an OP
@@ -220,33 +222,39 @@ class Website152Test(WebsiteTest):
             self.assertEqual(403, (await self.call("POST", f"/api/css/library/{entry}/review", {"approve": True}))[0])
             self.assertEqual(200, (await self.call("POST", f"/api/css/library/{entry}/review", {"approve": True},
                                                    session=other))[0])
-            # the author changes the content: it waits, the approved content stays
-            _, edit, _ = await self.call("PATCH", f"/api/css/library/{entry}", {"css": ":root{--bg:#111}"})
-            self.assertTrue(edit["waiting"])
+            # the public library cannot be edited directly
+            self.assertEqual(400, (await self.call("PATCH", f"/api/css/library/{entry}", {"css": ":root{--bg:#111}"}))[0])
+            # the author changes the slot and uploads it as an update: it waits, the approved content stays
+            await self.call("PUT", "/api/css/slots/2", {"css": ":root{--bg:#111}", "title": "夜间"})
+            _, state, _ = await self.call("GET", "/api/css/slots")
+            self.assertEqual("夜间", state["slots"][1]["canUpdateSource"])
+            _, edit, _ = await self.call("POST", "/api/css/slots/2/publish", {"update": True, "category": "dark"})
+            self.assertFalse(edit["approved"])
             _, text, _ = await self.call("GET", f"/api/css/library/{entry}.css", session=other)
             self.assertEqual(":root{--bg:#000}", text)
             _, text, _ = await self.call("GET", f"/api/css/library/{entry}.css?pending=1", session=other)
             self.assertEqual(":root{--bg:#111}", text)
             await self.call("POST", f"/api/css/library/{entry}/review", {"approve": False}, session=other)
             _, lib, _ = await self.call("GET", "/api/css/library", session=other)
-            self.assertFalse(lib["entries"][0]["pendingChange"])
+            self.assertFalse([e for e in lib["entries"] if e["id"] == entry][0]["pendingChange"])
             self.assertEqual(0, lib["pendingReview"])
         finally:
             await other.close()
-        _, mine, _ = await self.call("GET", "/api/css/mine")
-        self.assertEqual(":root{--bg:#000}", mine["active"])
-        self.assertEqual("公共库：夜间", mine["activeName"])
+        _, state, _ = await self.call("POST", "/api/css/slots/2/enable")
+        self.assertEqual(2, state["active"])
+        self.assertEqual(":root{--bg:#111}", (await self.call("GET", "/api/css"))[1])
 
     async def test_unapproved_css_hidden_from_others(self) -> None:
         await self.login("steve", "pw-steve")
-        _, result, _ = await self.call("POST", "/api/css/library", {"name": "草稿", "category": "other", "css": "a{}"})
+        await self.call("PUT", "/api/css/slots/1", {"css": "a{}"})
+        _, result, _ = await self.call("POST", "/api/css/slots/1/publish", {"name": "草稿", "category": "other"})
         third = self.client()
         try:
             self.minecraft.passwords["alex"] = "pw-alex"
             await self.login("alex", "pw-alex", session=third)
             _, lib, _ = await self.call("GET", "/api/css/library", session=third)
-            self.assertEqual([], lib["entries"])
-            self.assertEqual(404, (await self.call("POST", "/api/css/use", {"choice": f"public:{result['id']}"},
+            self.assertEqual([], [e for e in lib["entries"] if not e["builtin"]])
+            self.assertEqual(404, (await self.call("POST", "/api/css/slots/1/load", {"from": f"public:{result['id']}"},
                                                    session=third))[0])
         finally:
             await third.close()

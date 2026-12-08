@@ -258,6 +258,8 @@ public final class WebSocketBridge implements AutoCloseable {
         com.google.gson.JsonArray features = new com.google.gson.JsonArray();
         features.add("bridge_policy");
         features.add("module_request");
+        // 2.0.0-alpha.2: answers module_jcoin's jcoin.sync / jcoin.check / jcoin.notify
+        features.add("jcoin");
         hello.add("features", features);
         hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
         transmit(webSocket, codec.encode(codec.create("hello", config.serverId(), hello)));

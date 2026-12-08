@@ -4,7 +4,7 @@ main: dev.serverchatbot.matrixbridge.MatrixBridgePlugin
 api-version: '1.21'
 description: Bridges Paper / Spigot / Purpur / Leaf server events and Matrix room messages.
 authors: [serverchatbot]
-softdepend: [PlaceholderAPI, SkinsRestorer, AuthMe, dynmap, Residence, XConomy, OpenInv, Slimefun, ajLeaderboards, ViaVersion, ViaBackwards, ViaRewind, ProtocolSupport, Geyser-Spigot]
+softdepend: [PlaceholderAPI, SkinsRestorer, AuthMe, dynmap, Residence, XConomy, OpenInv, Slimefun, ajLeaderboards, ViaVersion, ViaBackwards, ViaRewind, ProtocolSupport, Geyser-Spigot, Parkour]
 
 commands:
   matrixbridge:
