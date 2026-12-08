@@ -1,4 +1,5 @@
-// 生日组件：设置 / 修改 / 清除自己的生日（月、日，绑定游戏名），今天和最近过生日的玩家。
+// 生日组件：设置自己的生日（月、日，绑定游戏名；每人只能设置一次，修改要找 OP / owner），
+// 今天和最近过生日的玩家。OP / owner 在这里也可以修改自己的，在“生日管理”里修改别人的。
 // 生日当天打开网页会有庆祝特效（effects.js），进服时收到游戏内祝福（后台发送）。
 "use strict";
 import { api, el } from "../core.js";
@@ -32,6 +33,7 @@ export function renderBirthday(data, { reload } = {}) {
 
   const save = el("button", { type: "button", text: data.mine ? "修改" : "保存", onclick: async () => {
     if (!month.value || !day.value) { message.textContent = "请选择月份和日期"; return; }
+    if (!data.mine && !confirm(`把生日设为 ${month.value} 月 ${day.value} 日？\n生日只能设置一次，之后要修改需要联系管理员。`)) return;
     save.disabled = true;
     try {
       const result = await api("PUT", "/api/birthday", { month: Number(month.value), day: Number(day.value), public: visible.checked });
@@ -59,10 +61,17 @@ export function renderBirthday(data, { reload } = {}) {
   }
   if (!data.coming.length) list.append(el("li", { class: "muted", text: data.days ? `未来 ${data.days} 天内没有人过生日。` : "今天没有人过生日。" }));
 
+  const form = data.locked
+    ? el("div", { class: "stack" },
+      el("p", { class: "birthday-mine" }, el("strong", { text: `${data.mine.month} 月 ${data.mine.day} 日` }),
+        el("span", { class: "badge", text: data.mine.public ? "公开" : "不公开" })),
+      el("p", { class: "muted small", text: "生日只能设置一次；需要修改请联系管理员（OP / owner）。" }))
+    : el("div", {},
+      el("div", { class: "row gap wrap" }, month, day, save, clear),
+      el("label", { class: "check" }, visible, "公开（显示在“最近生日”里）"),
+      data.mine ? null : el("p", { class: "muted small", text: "注意：生日只能设置一次，之后修改需要联系管理员。" }));
   return el("div", { class: "birthday" }, today,
-    el("h3", { text: "我的生日" }),
-    el("div", { class: "row gap wrap" }, month, day, save, clear),
-    el("label", { class: "check" }, visible, "公开（显示在“最近生日”里）"),
+    el("h3", { text: "我的生日" }), form,
     el("p", { class: "muted small", text: `生日绑定游戏名 ${data.name}，只记月和日。${greet ? greet + "。" : ""}` }),
     message,
     el("h3", { text: data.days ? `最近生日（${data.days} 天内）` : "今天的生日" }), list);

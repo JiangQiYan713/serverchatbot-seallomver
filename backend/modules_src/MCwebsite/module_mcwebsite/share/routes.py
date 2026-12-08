@@ -51,6 +51,7 @@ class ShareRoutes:
             "version": item["version"], "filename": item["filename"], "ext": item["ext"], "size": item["size"],
             "sha256": item["sha256"], "uploader": item["uploader"], "uploaded": int(item["uploaded"] * 1000),
             "downloads": item["downloads"], "tag": item["tag_id"], "tagPath": paths.get(item["tag_id"], ""),
+            "pinned": item.get("pinned") is not None,
         }
 
     # -------------------------------------------------------------- browse
@@ -76,6 +77,8 @@ class ShareRoutes:
         key = SORTS.get(query.get("sort", "time"), "uploaded")
         files.sort(key=lambda f: (str(f[key]).casefold() if key == "title" else f[key]),
                    reverse=query.get("order", "desc") != "asc")
+        # pinned files first (most recently pinned first), in any tag and in "全部文件", whatever the sort
+        files.sort(key=lambda f: -(f.get("pinned") or 0) if f.get("pinned") is not None else 1)
         extensions: dict[str, int] = {}
         uploaders: dict[str, int] = {}
         for item in everything:
@@ -218,6 +221,58 @@ class ShareRoutes:
         self.store.audit(session.name, session.role, "share.tag", ip=self.client_ip(request),
                          detail={"create": "/".join(names)})
         return web.json_response({"ok": True, "id": tag_id})
+
+    async def pin_share(self, request: web.Request) -> web.StreamResponse:
+        """OP: {"pinned": true | false}."""
+        session = await self._share_manager(request)
+        item = self.store.share_file(int(request.match_info["id"]))
+        if item is None:
+            raise ApiError(404, "文件不存在")
+        pinned = bool((await self._json(request)).get("pinned"))
+        self.store.pin_share_file(item["id"], pinned)
+        self.store.audit(session.name, session.role, "share.edit", ip=self.client_ip(request),
+                         detail={"file": item["id"], "pinned": pinned})
+        return web.json_response({"ok": True, "pinned": pinned})
+
+    async def rename_share_tag(self, request: web.Request) -> web.StreamResponse:
+        """OP: {"name": "..."}; the tag keeps its place, files and sub-tags; its folder
+        under share/ is renamed too."""
+        session = await self._share_manager(request)
+        tag_id = int(request.match_info["id"])
+        path = self.store.tag_path(tag_id)
+        if not path:
+            raise ApiError(404, "没有这个标签")
+        try:
+            names = parse_tag_path(str((await self._json(request)).get("name", "")))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from error
+        if len(names) != 1:
+            raise ApiError(400, "新名称不能包含 /")
+        name = names[0]
+        if name == path[-1]:
+            return web.json_response({"ok": True})
+        old_folder = self.share_root.joinpath(*path)
+        new_folder = old_folder.with_name(name)
+        moved = False
+        if old_folder.is_dir():
+            if new_folder.exists() and new_folder.resolve() != old_folder.resolve():
+                raise ApiError(409, f"文件夹“{name}”已经存在")
+            try:
+                os.rename(old_folder, new_folder)   # also a case-only rename on Windows
+            except OSError as error:
+                raise ApiError(409, f"无法重命名文件夹（可能正被其它程序占用）：{error}") from error
+            moved = True
+        old_prefix = "/".join(path)
+        new_prefix = "/".join([*path[:-1], name])
+        try:
+            self.store.rename_tag(tag_id, name, old_prefix, new_prefix)
+        except TagConflict as error:
+            if moved:
+                os.rename(new_folder, old_folder)
+            raise ApiError(409, str(error)) from error
+        self.store.audit(session.name, session.role, "share.tag", ip=self.client_ip(request),
+                         detail={"rename": old_prefix, "to": new_prefix})
+        return web.json_response({"ok": True, "path": new_prefix})
 
     async def delete_share_tag(self, request: web.Request) -> web.StreamResponse:
         session = await self._share_manager(request)

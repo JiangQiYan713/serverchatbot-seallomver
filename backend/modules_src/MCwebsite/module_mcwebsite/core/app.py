@@ -130,6 +130,12 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_put("/api/leaderboards/names", self.rename_leaderboard)
         app.router.add_put("/api/birthday", self.set_birthday)
         app.router.add_delete("/api/birthday", self.delete_birthday)
+        app.router.add_put("/api/admin/birthdays", self.admin_set_birthday)
+        app.router.add_delete("/api/admin/birthdays", self.admin_delete_birthday)
+        app.router.add_post("/api/admin/birthday-gifts", self.save_birthday_gift)
+        app.router.add_put(r"/api/admin/birthday-gifts/{id:\d+}", self.save_birthday_gift)
+        app.router.add_delete(r"/api/admin/birthday-gifts/{id:\d+}", self.delete_birthday_gift)
+        app.router.add_post(r"/api/admin/birthday-gifts/{id:\d+}/test", self.test_birthday_gift)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_get("/api/skin.png", self.skin)
@@ -157,6 +163,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_delete(r"/api/share/files/{id:\d+}", self.delete_share)
         app.router.add_post("/api/share/tags", self.create_share_tag)
         app.router.add_delete(r"/api/share/tags/{id:\d+}", self.delete_share_tag)
+        app.router.add_patch(r"/api/share/tags/{id:\d+}", self.rename_share_tag)
+        app.router.add_post(r"/api/share/files/{id:\d+}/pin", self.pin_share)
         app.router.add_get("/assets/{path:.+}", self.static_asset)
         return app
 

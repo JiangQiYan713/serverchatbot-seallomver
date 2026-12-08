@@ -1,5 +1,7 @@
 package dev.serverchatbot.matrixbridge.web.player;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.web.Players;
 import org.bukkit.Bukkit;
@@ -12,7 +14,9 @@ import org.bukkit.plugin.Plugin;
 /**
  * web.birthday: greets a player on their birthday (title, chat message,
  * particles and a sound, all harmless) and may tell everyone online.
- * Server thread. Answers {online} so the backend knows the greeting arrived.
+ * Then runs the birthday gift: {@code commands} [{delay (seconds), command}] as the
+ * console, in order. Server thread. Answers {online, commands} so the backend
+ * knows the greeting arrived.
  */
 public final class Birthday {
     private static final String[] PARTICLES = {"TOTEM_OF_UNDYING", "TOTEM", "FIREWORK", "FIREWORKS_SPARK", "HAPPY_VILLAGER", "VILLAGER_HAPPY"};
@@ -46,7 +50,49 @@ public final class Birthday {
         if (!title.isEmpty() || !message.isEmpty()) {
             celebrate(plugin, player);
         }
+        result.addProperty("commands", runCommands(plugin, data.get("commands")));
         return result;
+    }
+
+    /** Schedules the gift's commands; returns how many. */
+    private static int runCommands(Plugin plugin, JsonElement raw) {
+        if (raw == null || !raw.isJsonArray()) {
+            return 0;
+        }
+        JsonArray commands = raw.getAsJsonArray();
+        int count = 0;
+        for (JsonElement element : commands) {
+            if (!element.isJsonObject() || count >= 50) {
+                continue;
+            }
+            JsonObject item = element.getAsJsonObject();
+            String command = Players.string(item, "command").trim();
+            if (command.startsWith("/")) {
+                command = command.substring(1);
+            }
+            if (command.isEmpty()) {
+                continue;
+            }
+            double delay = item.has("delay") && item.get("delay").isJsonPrimitive() ? item.get("delay").getAsDouble() : 0;
+            long ticks = Math.max(0L, Math.min(600L * 20L, Math.round(delay * 20)));
+            String line = command;
+            Runnable run = () -> {
+                try {
+                    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line)) {
+                        plugin.getLogger().warning("生日礼物命令没有执行成功：" + line);
+                    }
+                } catch (RuntimeException error) {
+                    plugin.getLogger().warning("生日礼物命令出错：" + line + "（" + error + "）");
+                }
+            };
+            if (ticks == 0) {
+                run.run();
+            } else {
+                Bukkit.getScheduler().runTaskLater(plugin, run, ticks);
+            }
+            count++;
+        }
+        return count;
     }
 
     private static String colour(String text) {

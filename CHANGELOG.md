@@ -1,16 +1,31 @@
 # Changelog
 
-## 1.5.0-beta.3 - 2026-12-07
+## 2.0.0-alpha.1 - 2026-12-07
 
-Pre-release (beta). Shell and plugin 1.5.0-beta.3 (no shell code change
-besides the version), module MCwebsite 1.5.0-beta.3 (works on shell
-1.3.0-alpha.1); MCserver stays 1.4.0. config_MCwebsite.yml config_version 9
+Pre-release (alpha) of the next major version. Shell and plugin
+2.0.0-alpha.1 (no shell code change besides the version), module MCwebsite
+2.0.0-alpha.1 (works on shell 1.3.0-alpha.1; birthdays need plugin
+2.0.0-alpha.1); MCserver stays 1.4.0. config_MCwebsite.yml config_version 9
 (adds `customization.review` and the `birthdays` section; upgrades itself).
+Saved page layouts stay valid: the 管理员 widget keeps its id; the audit log
+moved to the new 敏感操作记录 widget, which has to be placed once.
 
 Website
-- Birthday widget: set, change or clear one's birthday (month and day, bound
-  to the game name, public or not) and see who has a birthday in the next
-  `birthdays.upcoming_days` days. On the day: a banner with confetti and
+- Birthday widget: set one's birthday once (month and day, bound to the game
+  name, public or not; changes go through an OP / owner) and see who has a
+  birthday in the next `birthdays.upcoming_days` days.
+- 生日管理 widget (OP / owner): change, clear or set anyone's birthday;
+  birthday gifts: commands the console runs on chosen servers when the player
+  is online on their birthday (once per server and day), written like an
+  mcfunction with `#` comments, `wait <seconds>` and `{player}` / `{server}` /
+  `{date}`; an example (title, announcement, particles, fireworks, a
+  PlayerParticles line, a cake); "试发" runs a gift now for an online player.
+  `birthdays.gift_role` (op / owner) decides who may edit gifts.
+- File sharing: OPs pin files; pinned files come first in "全部文件" and in
+  every tag, whatever the sort. OPs rename tags (files and sub-tags stay; the
+  folder under share/ is renamed too).
+- The 管理员 widget keeps the AuthMe password change; the audit log is its own
+  widget, 敏感操作记录. On the day: a banner with confetti and
   fireworks on the page (once a day, "再放一次" in the widget), and in game a
   title, chat greeting, particles and sound on every server the player is on,
   announced to everyone there (once per server and day; `birthdays.*`).
@@ -37,7 +52,8 @@ Website
   ProtocolSupport, Geyser and floodgate count as optional for the website.
 
 Plugin
-- `web.birthday` (title, message, particles, sound; announcement).
+- `web.birthday` (title, message, particles, sound; announcement; the gift's
+  commands run as the console with their delays).
 - `web.overview` adds `crossVersion` (ViaVersion's supported client versions
   by reflection; the other cross-version plugins by name).
 - plugin.yml soft-depends on ViaVersion, ViaBackwards, ViaRewind,

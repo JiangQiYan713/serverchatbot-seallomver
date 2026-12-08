@@ -34,6 +34,12 @@ function fileActions(file, data, reload) {
     el("a", { class: "button", href: `/api/share/files/${file.id}/download`, text: "下载" }));
   if (data.canManage) {
     actions.append(
+      el("button", { type: "button", class: "ghost", text: file.pinned ? "取消置顶" : "置顶",
+        title: file.pinned ? "不再排在最前面" : "在全部文件和它所在的每一级标签里都排在最前面",
+        onclick: async () => {
+          await api("POST", `/api/share/files/${file.id}/pin`, { pinned: !file.pinned }).catch((e) => alert(e.message));
+          reload();
+        } }),
       el("button", { type: "button", class: "ghost", text: "编辑", onclick: () => openEditor(data, reload, file) }),
       el("button", { type: "button", class: "ghost danger", text: "删除", onclick: async () => {
         if (!confirm(`删除“${file.title}”？`)) return;
@@ -44,6 +50,8 @@ function fileActions(file, data, reload) {
   return actions;
 }
 
+const pinBadge = (file) => file.pinned ? el("span", { class: "badge pin", text: "📌 置顶" }) : null;
+
 function fileMeta(file) {
   return `${size(file.size)} · ${file.uploader} · ${time(file.uploaded)} · 下载 ${file.downloads} 次`;
 }
@@ -53,7 +61,7 @@ function listView(data, reload) {
     el("th", { text: "文件" }), el("th", { text: "标签" }), el("th", { text: "大小" }), el("th", { text: "上传" }), el("th", {})));
   for (const file of data.files) {
     table.append(el("tr", {},
-      el("td", {}, el("strong", { text: file.title }), file.version ? el("span", { class: "badge", text: file.version }) : null,
+      el("td", {}, pinBadge(file), el("strong", { text: file.title }), file.version ? el("span", { class: "badge", text: file.version }) : null,
         el("div", { class: "muted small", text: file.description }), el("div", { class: "muted small", text: file.filename })),
       el("td", { class: "small", text: file.tagPath }),
       el("td", { class: "nowrap", text: size(file.size) }),
@@ -66,7 +74,7 @@ function listView(data, reload) {
 function gridView(data, reload) {
   return el("div", { class: "share-grid" }, ...data.files.map((file) => el("article", { class: "share-card" },
     el("div", { class: "share-icon", text: ICONS[file.ext] || "📁" }),
-    el("strong", { text: file.title }), file.version ? el("span", { class: "badge", text: file.version }) : null,
+    pinBadge(file), el("strong", { text: file.title }), file.version ? el("span", { class: "badge", text: file.version }) : null,
     el("p", { class: "small", text: file.description }),
     el("p", { class: "muted small", text: `${file.tagPath} · ${fileMeta(file)}` }),
     fileActions(file, data, reload))));
@@ -160,6 +168,13 @@ export async function openShare() {
     : el("p", { class: "muted", text: "没有符合条件的文件。" });
   const manage = data.canManage ? el("div", { class: "row gap" },
     el("button", { type: "button", text: "上传文件", onclick: () => openEditor(data, reload) }),
+    state.tag ? el("button", { type: "button", class: "ghost", text: "重命名此标签", title: "文件、下级标签都保留，share/ 里的文件夹一起改名",
+      onclick: async () => {
+        const tag = data.tags.find((t) => String(t.id) === state.tag);
+        const name = prompt(`把标签“${tag ? tag.path : ""}”改名为：`, tag ? tag.name : "");
+        if (name === null || !name.trim()) return;
+        await api("PATCH", `/api/share/tags/${state.tag}`, { name: name.trim() }).then(reload).catch((e) => alert(e.message));
+      } }) : null,
     state.tag ? el("button", { type: "button", class: "ghost danger", text: "删除此标签（需为空）", onclick: async () => {
       await api("DELETE", `/api/share/tags/${state.tag}`).then(() => { state.tag = ""; reload(); }).catch((e) => alert(e.message));
     } }) : null) : null;

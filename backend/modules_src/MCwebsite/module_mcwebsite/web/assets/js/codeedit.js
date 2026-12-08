@@ -74,8 +74,44 @@ export function tokenize(source) {
   return out;
 }
 
-// { node, textarea, value, setValue(text), onInput(fn) }
-export function codeEditor({ value = "", placeholder = "", readOnly = false, rows = 16 } = {}) {
+// 生日礼物的命令（每行一条）：# 注释、wait 秒数、命令名、{player} 等变量、字符串、数字、JSON 括号。
+export function tokenizeCommands(source) {
+  const out = [];
+  const push = (type, text) => {
+    const last = out[out.length - 1];
+    if (last && last[0] === type) last[1] += text; else out.push([type, text]);
+  };
+  for (const [index, line] of source.split("\n").entries()) {
+    if (index) push("", "\n");
+    const indent = /^\s*/.exec(line)[0];
+    push("", indent);
+    const rest = line.slice(indent.length);
+    if (rest.startsWith("#")) { push("comment", rest); continue; }
+    const wait = /^(wait)(\s+)(\S*)(.*)$/i.exec(rest);
+    if (wait) { push("atrule", wait[1]); push("", wait[2]); push("number", wait[3]); push("", wait[4]); continue; }
+    const head = /^\/?[\w:.-]+/.exec(rest);
+    let i = 0;
+    if (head) { push("tag", head[0]); i = head[0].length; }
+    while (i < rest.length) {
+      const part = rest.slice(i);
+      let match;
+      if ((match = /^\{(player|server|date)\}/.exec(part))) push("variable", match[0]);
+      else if ((match = /^"(?:[^"\\]|\\.)*"?/.exec(part))) push("string", match[0]);
+      else if ((match = /^@[aeprs](?:\[[^\]]*\])?/.exec(part))) push("pseudo", match[0]);
+      else if ((match = /^[~^]-?\d*\.?\d*/.exec(part))) push("number", match[0]);
+      else if ((match = /^-?\d+(?:\.\d+)?[bdfsLl]?\b/.exec(part))) push("number", match[0]);
+      else if ((match = /^[{}\[\],:;]/.exec(part))) push("punct", match[0]);
+      else if ((match = /^[A-Za-z_][\w:.-]*/.exec(part))) push(/^(run|at|as|positioned|if|unless|in)$/.test(match[0]) ? "atrule" : "value", match[0]);
+      else match = [part[0]], push("", part[0]);
+      i += match[0].length;
+    }
+  }
+  return out;
+}
+
+// { node, textarea, value, setValue(text), onInput(fn) }；language: "css" | "commands"
+export function codeEditor({ value = "", placeholder = "", readOnly = false, rows = 16, language = "css" } = {}) {
+  const lex = language === "commands" ? tokenizeCommands : tokenize;
   const input = el("textarea", { class: "code-input", spellcheck: "false", wrap: "off", autocapitalize: "off",
     autocomplete: "off", placeholder, "aria-label": "CSS 编辑区" });
   if (readOnly) input.readOnly = true;
@@ -93,7 +129,7 @@ export function codeEditor({ value = "", placeholder = "", readOnly = false, row
   function paint() {
     frame = 0;
     const text = input.value;
-    code.replaceChildren(...tokenize(text).map(([type, part]) =>
+    code.replaceChildren(...lex(text).map(([type, part]) =>
       type ? el("span", { class: `tok-${type}`, text: part }) : document.createTextNode(part)), "\n");
     const count = text.split("\n").length;
     if (count !== lines) {
@@ -107,7 +143,7 @@ export function codeEditor({ value = "", placeholder = "", readOnly = false, row
     const before = input.value.slice(0, input.selectionStart);
     const line = before.split("\n").length;
     const column = before.length - before.lastIndexOf("\n");
-    status.textContent = `行 ${line}，列 ${column} · ${lines} 行 · ${new Blob([input.value]).size} 字节 · CSS${readOnly ? " · 只读" : ""}`;
+    status.textContent = `行 ${line}，列 ${column} · ${lines} 行 · ${new Blob([input.value]).size} 字节 · ${language === "commands" ? "命令" : "CSS"}${readOnly ? " · 只读" : ""}`;
   }
   function scroll() {
     highlight.style.transform = `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;

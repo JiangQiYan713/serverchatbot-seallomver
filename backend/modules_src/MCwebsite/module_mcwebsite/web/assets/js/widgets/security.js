@@ -1,5 +1,6 @@
 // 账号安全（玩家）：修改自己的 AuthMe 密码、与自己相关的敏感操作记录。
-// 管理员（OP / owner）：修改任意玩家的密码、全部敏感操作记录（只有 owner 能删除）。
+// 管理员（OP / owner）：修改任意玩家的密码。
+// 敏感操作记录（OP / owner，2.0 起从“管理员”组件分出来）：全部记录，只有 owner 能删除。
 "use strict";
 import { api, el } from "../core.js";
 
@@ -66,7 +67,15 @@ export function renderAdmin(data) {
         await api("POST", "/api/admin/password", { player: values.player.trim(), new: values.new });
         return `已为 ${values.player.trim()} 设置新密码，并已退出他在网页上的登录。`;
       }));
+  } else {
+    box.append(el("p", { class: "muted", text: "本站没有开放在网页上修改密码（password.allow_change）。" }));
   }
+  box.append(el("p", { class: "muted small", text: "敏感操作记录在“敏感操作记录”组件里（网页风格设计 → 放进标签页）。" }));
+  return box;
+}
+
+export function renderAudit(data) {
+  const box = el("div");
   const holder = el("div");
   const filter = el("select", {}, el("option", { value: "", text: "全部操作" }));
   async function load() {
@@ -81,7 +90,7 @@ export function renderAdmin(data) {
   for (const entry of data.entries) actions[entry.action] = entry.label;
   for (const [id, label] of Object.entries(actions)) filter.append(el("option", { value: id, text: label }));
   filter.addEventListener("change", load);
-  box.append(el("h3", { text: "全部敏感操作记录" }), el("div", { class: "row gap" }, filter));
+  box.append(el("div", { class: "row gap" }, filter));
   holder.append(auditTable(data.entries, data.canDelete));
   box.append(holder);
   if (data.canDelete) {

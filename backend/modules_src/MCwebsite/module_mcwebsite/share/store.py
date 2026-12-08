@@ -42,6 +42,8 @@ class ShareStore:
     );
     CREATE INDEX IF NOT EXISTS share_files_tag ON share_files(tag_id);
     """
+    # 2.0: pinned files come first in every tag and in "全部文件" (time pinned; NULL = not pinned)
+    COLUMNS = (("share_files", "pinned", "REAL"),)
 
     # ------------------------------------------------------------------ tags
 
@@ -95,6 +97,25 @@ class ShareStore:
                 parent = int(row["id"])
         assert parent is not None
         return parent
+
+    def rename_tag(self, tag_id: int, name: str, old_prefix: str, new_prefix: str) -> None:
+        """Renames a tag and moves the stored paths of every file under it
+        (``old_prefix`` / ``new_prefix``: the tag's folder relative to share/).
+        Raises TagConflict when the name is taken."""
+        row = self._connection.execute("SELECT id FROM share_tags WHERE name = ? AND id != ?", (name, tag_id)).fetchone()
+        if row is not None:
+            raise TagConflict(f"标签“{name}”已经存在，标签名必须唯一")
+        with self._connection:
+            self._connection.execute("UPDATE share_tags SET name = ? WHERE id = ?", (name, tag_id))
+            for file_id, stored in self._connection.execute("SELECT id, stored FROM share_files").fetchall():
+                if stored.startswith(old_prefix + "/"):
+                    self._connection.execute("UPDATE share_files SET stored = ? WHERE id = ?",
+                                             (new_prefix + stored[len(old_prefix):], file_id))
+
+    def pin_share_file(self, file_id: int, pinned: bool) -> None:
+        with self._connection:
+            self._connection.execute("UPDATE share_files SET pinned = ? WHERE id = ?",
+                                     (time.time() if pinned else None, file_id))
 
     def delete_tag(self, tag_id: int) -> str:
         """'' when deleted, otherwise why not."""

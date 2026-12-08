@@ -105,6 +105,7 @@ class WebsiteOptions:
     birthdays_upcoming_days: int = 30
     birthdays_greet: bool = True
     birthdays_announce: bool = True
+    birthdays_gift_role: str = "op"
     birthdays_title: str = "&6生日快乐！"
     birthdays_subtitle: str = "&e{player}，祝你生日快乐"
     birthdays_message: str = "&d✿ {player}，今天是你的生日，祝你生日快乐！"
@@ -232,6 +233,7 @@ class WebsiteOptions:
             birthdays_upcoming_days=min(_int(birthdays, "upcoming_days", 30, "birthdays", low=0), 366),
             birthdays_greet=_bool(birthdays, "greet_in_game", True, "birthdays"),
             birthdays_announce=_bool(birthdays, "announce", True, "birthdays"),
+            birthdays_gift_role="owner" if str(birthdays.get("gift_role", "op")).strip().lower() == "owner" else "op",
             birthdays_title=str(birthdays.get("title", cls.birthdays_title))[:100],
             birthdays_subtitle=str(birthdays.get("subtitle", cls.birthdays_subtitle))[:100],
             birthdays_message=str(birthdays.get("message", cls.birthdays_message))[:300],

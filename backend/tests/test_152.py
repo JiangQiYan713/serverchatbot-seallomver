@@ -1,4 +1,4 @@
-"""1.5.0-beta.3: birthdays, the CSS library review, leaderboard names set on
+"""2.0.0-alpha.1: birthdays, the CSS library review, leaderboard names set on
 the website, ViaVersion's client range in the server overview."""
 # ruff: noqa: I001
 import unittest
@@ -96,18 +96,105 @@ class Website152Test(WebsiteTest):
         self.assertIn("Steve", greeting["message"])
         self.assertIn("Steve", greeting["announce"])
         self.assertEqual(0, await self.web.app.greet_birthdays())
-        # a private birthday is not listed for others
-        await self.call("PUT", "/api/birthday", {"month": today.month, "day": today.day, "public": False})
+        # set once: changing or clearing it is up to an OP
+        self.assertTrue(widget["locked"])
+        self.assertEqual(403, (await self.call("PUT", "/api/birthday", {"month": 1, "day": 1}))[0])
+        self.assertEqual(403, (await self.call("DELETE", "/api/birthday"))[0])
+        self.assertEqual(403, (await self.call("PUT", "/api/admin/birthdays", {"name": "Steve", "month": 1, "day": 1}))[0])
+        other = self.client()
+        try:
+            await self.login("opal", "pw-opal", session=other)   # an OP
+            status, _, _ = await self.call("PUT", "/api/admin/birthdays",
+                                           {"name": "Steve", "month": today.month, "day": today.day, "public": False},
+                                           session=other)
+            self.assertEqual(200, status)
+            _, widget, _ = await self.call("GET", "/api/widget/birthday", session=other)
+            self.assertEqual([], widget["coming"])                      # private now
+            self.assertFalse(widget["locked"])                          # OPs may change their own
+            _, admin, _ = await self.call("GET", "/api/widget/birthdays", session=other)
+            self.assertEqual(["Steve"], [b["name"] for b in admin["birthdays"]])
+            self.assertIn("{player}", admin["example"])
+            self.assertEqual(200, (await self.call("DELETE", "/api/admin/birthdays?name=steve", session=other))[0])
+        finally:
+            await other.close()
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertFalse(me["birthdayToday"])
+        self.assertEqual(404, (await self.call("GET", "/api/widget/birthdays"))[0])   # players: no admin widget
+
+    async def test_birthday_gifts(self) -> None:
+        today = date.today()
         other = self.client()
         try:
             await self.login("opal", "pw-opal", session=other)
-            _, widget, _ = await self.call("GET", "/api/widget/birthday", session=other)
-            self.assertEqual([], widget["coming"])
+            bad = await self.call("POST", "/api/admin/birthday-gifts", {"name": "x", "commands": "wait soon"}, session=other)
+            self.assertEqual(400, bad[0])
+            self.assertIn("第 1 行", bad[1]["error"])
+            status, saved, _ = await self.call("POST", "/api/admin/birthday-gifts", {
+                "name": "蛋糕", "servers": ["survival"],
+                "commands": "# 礼物\n/give {player} cake 1\nwait 2\ntellraw @a \"{player} @ {server}\"\n"}, session=other)
+            self.assertEqual(200, status, saved)
+            await self.call("POST", "/api/admin/birthday-gifts", {"name": "别处", "servers": ["nope"], "commands": "say hi"},
+                            session=other)
+            _, admin, _ = await self.call("GET", "/api/widget/birthdays", session=other)
+            self.assertEqual([2, 1], [g["count"] for g in admin["gifts"]])
+            self.assertEqual([], admin["gifts"][1]["servers"])          # unknown servers dropped → all servers
+            await self.call("PUT", f"/api/admin/birthday-gifts/{admin['gifts'][1]['id']}",
+                            {"name": "别处", "commands": "say hi", "enabled": False}, session=other)
+            status, ran, _ = await self.call("POST", f"/api/admin/birthday-gifts/{saved['id']}/test",
+                                             {"player": "Steve", "server": "survival"}, session=other)
+            self.assertEqual(200, status, ran)
+            sent = self.asked("web.birthday")[-1]
+            self.assertEqual("", sent["message"])
+            self.assertEqual([{"delay": 0, "command": "give Steve cake 1"}, {"delay": 2.0, "command": 'tellraw @a "Steve @ 生存服"'}],
+                             sent["commands"])
         finally:
             await other.close()
-        self.assertEqual(200, (await self.call("DELETE", "/api/birthday"))[0])
-        _, me, _ = await self.call("GET", "/api/me")
-        self.assertFalse(me["birthdayToday"])
+        await self.login("steve", "pw-steve")
+        await self.call("PUT", "/api/birthday", {"month": today.month, "day": today.day})
+        self.assertEqual(1, await self.web.app.greet_birthdays())
+        greeting = self.asked("web.birthday")[-1]
+        self.assertEqual(["give Steve cake 1", 'tellraw @a "Steve @ 生存服"'], [c["command"] for c in greeting["commands"]])
+        self.assertEqual(403, (await self.call("POST", "/api/admin/birthday-gifts", {"commands": "say x"}))[0])
+
+    async def test_share_pin_and_tag_rename(self) -> None:
+        import aiohttp
+        await self.login("boss", "pw-boss")
+        ids = []
+        for title in ("一", "二", "三"):
+            form = aiohttp.FormData()
+            for key, value in (("title", title), ("description", "d"), ("tag", "客户端/电脑")):
+                form.add_field(key, value)
+            form.add_field("file", b"data-" + title.encode(), filename=f"f{len(ids)}.zip")
+            async with self.session.post(self.base + "/api/share/files", data=form,
+                                         headers={"X-Requested-With": "mcweb"}) as response:
+                ids.append((await response.json())["id"])
+        self.assertEqual(200, (await self.call("POST", f"/api/share/files/{ids[0]}/pin", {"pinned": True}))[0])
+        _, data, _ = await self.call("GET", "/api/share?sort=time&order=desc")
+        self.assertEqual(["一", "三", "二"], [f["title"] for f in data["files"]])
+        self.assertTrue(data["files"][0]["pinned"])
+        tag = next(t for t in data["tags"] if t["name"] == "客户端")
+        _, data, _ = await self.call("GET", f"/api/share?tag={tag['id']}&sort=name&order=desc")
+        self.assertEqual("一", data["files"][0]["title"])                    # pinned in any tag and sort
+        status, renamed, _ = await self.call("PATCH", f"/api/share/tags/{tag['id']}", {"name": "客户端合集"})
+        self.assertEqual(200, status, renamed)
+        root = self.web.app.share_root
+        self.assertTrue((root / "客户端合集" / "电脑" / "f0.zip").is_file())
+        self.assertFalse((root / "客户端").exists())
+        _, data, _ = await self.call("GET", "/api/share")
+        self.assertEqual({"客户端合集/电脑"}, {f["tagPath"] for f in data["files"]})
+        async with self.session.get(self.base + f"/api/share/files/{ids[1]}/download") as response:
+            self.assertEqual("data-二".encode(), await response.read())
+        sub = next(t for t in data["tags"] if t["name"] == "电脑")
+        self.assertEqual(409, (await self.call("PATCH", f"/api/share/tags/{sub['id']}", {"name": "客户端合集"}))[0])
+        self.assertEqual(400, (await self.call("PATCH", f"/api/share/tags/{sub['id']}", {"name": "a/b"}))[0])
+
+    async def test_admin_and_audit_widgets(self) -> None:
+        await self.login("opal", "pw-opal")
+        _, admin, _ = await self.call("GET", "/api/widget/admin")
+        self.assertNotIn("entries", admin)
+        status, audit, _ = await self.call("GET", "/api/widget/audit")
+        self.assertEqual(200, status, audit)
+        self.assertIn("entries", audit)
 
     async def test_birthdays_turned_off(self) -> None:
         self.web.app.options = replace(self.web.app.options, birthdays_enabled=False)

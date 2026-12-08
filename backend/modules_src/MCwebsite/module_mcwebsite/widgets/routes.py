@@ -163,5 +163,7 @@ class WidgetRoutes:
                 "entries": self.store.audit_entries(about=session.name, limit=20)}
 
     async def _widget_admin(self, session: Session) -> dict[str, Any]:
-        return {"canChange": self.options.password_change, "minLength": self.options.password_min_length,
-                "canDelete": session.role == "owner", "entries": self.store.audit_entries(limit=30)}
+        return {"canChange": self.options.password_change, "minLength": self.options.password_min_length}
+
+    async def _widget_audit(self, session: Session) -> dict[str, Any]:
+        return {"canDelete": session.role == "owner", "entries": self.store.audit_entries(limit=30)}

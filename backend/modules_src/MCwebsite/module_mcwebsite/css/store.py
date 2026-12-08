@@ -24,7 +24,7 @@ class CssStore:
         updated REAL NOT NULL
     );
     """
-    # 1.5.0-beta.3: entries published by players wait for an OP (approved = 0);
+    # 2.0.0-alpha.1: entries published by players wait for an OP (approved = 0);
     # a player's new content for an approved entry waits in pending_css.
     COLUMNS = (("css_library", "approved", "INTEGER NOT NULL DEFAULT 1"),
                ("css_library", "pending_css", "TEXT"))

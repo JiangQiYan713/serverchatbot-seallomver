@@ -26,6 +26,7 @@ ACTIONS = {
     "css.reject": "驳回公共 CSS",
     "leaderboard.rename": "修改排行榜显示名称",
     "birthday.set": "设置生日",
+    "birthday.gift": "设置 / 试发生日礼物",
     "skin.library.add": "上传皮肤到皮肤库",
     "skin.library.request": "申请删除皮肤库里的皮肤",
     "skin.library.delete": "删除皮肤库里的皮肤",

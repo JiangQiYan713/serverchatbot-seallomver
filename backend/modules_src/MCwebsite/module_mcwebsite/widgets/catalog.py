@@ -48,8 +48,12 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
-    Widget("admin", "管理员", "op", requires="AuthMe", description="修改玩家密码、全部敏感操作记录",
-           min_w=3, min_h=3, w=5, h=5),
+    Widget("admin", "管理员", "op", requires="AuthMe", description="修改玩家的 AuthMe 密码",
+           min_w=3, min_h=3, w=4, h=4),
+    Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
+           min_w=4, min_h=3, w=6, h=5),
+    Widget("birthdays", "生日管理", "op", description="修改所有玩家的生日、设置生日礼物（当天上线时在指定服务器执行命令）",
+           min_w=4, min_h=4, w=6, h=6),
     Widget("plugins", "插件检测", "op", description="全部插件的版本、启用状态、最新版本、与网页的关系",
            min_w=4, min_h=3, w=6, h=6),
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
@@ -117,7 +121,7 @@ def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: boo
             continue
         if widget.id == "css" and not css:
             continue
-        if widget.id == "birthday" and not birthday:
+        if widget.id in ("birthday", "birthdays") and not birthday:
             continue
         result.append(widget)
     return result

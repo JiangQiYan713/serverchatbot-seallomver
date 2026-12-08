@@ -502,3 +502,8 @@ table.audit td, table.audit th { font-size: 13px; }
 .birthday-cake { font-size: 22px; animation: cake 1.2s ease-in-out infinite alternate; }
 @keyframes cake { from { transform: rotate(-10deg) scale(1); } to { transform: rotate(10deg) scale(1.15); } }
 .birthday-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
+.badge.pin { color: #b45309; border-color: #f59e0b; margin-right: 6px; }
+.share-card .badge.pin { justify-self: start; }
+.birthday-mine { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 16px; }
+.birthday-table tr.today td { background: color-mix(in srgb, #f5c542 22%, transparent); }
+.gift-list li { align-items: flex-start; }

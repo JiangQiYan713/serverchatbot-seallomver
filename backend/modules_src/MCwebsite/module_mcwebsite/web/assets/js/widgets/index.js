@@ -3,6 +3,7 @@
 "use strict";
 import { account, online, server, site } from "./basic.js";
 import { renderBirthday } from "./birthday.js";
+import { renderBirthdayAdmin } from "./birthdayadmin.js";
 import { renderCss } from "./css.js";
 import { renderExport } from "./export.js";
 import { renderFeedback } from "./feedback.js";
@@ -10,7 +11,7 @@ import { renderInventories, renderOwnInventory } from "./inventory.js";
 import { renderLeaderboard } from "./leaderboard.js";
 import { renderMap } from "./map.js";
 import { renderPlugins } from "./plugins.js";
-import { renderAdmin, renderSecurity } from "./security.js";
+import { renderAdmin, renderAudit, renderSecurity } from "./security.js";
 import { renderSkinWidget } from "./skin.js";
 
 export const RENDERERS = {
@@ -23,8 +24,10 @@ export const RENDERERS = {
   export: renderExport,
   security: renderSecurity,
   admin: renderAdmin,
+  audit: renderAudit,
   css: renderCss,
   feedback: renderFeedback,
   leaderboard: renderLeaderboard,
   birthday: renderBirthday,
+  birthdays: renderBirthdayAdmin,
 };
