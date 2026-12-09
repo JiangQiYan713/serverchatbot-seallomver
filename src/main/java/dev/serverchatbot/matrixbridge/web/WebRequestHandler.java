@@ -189,8 +189,9 @@ public final class WebRequestHandler {
         } catch (IllegalArgumentException error) {
             plugin.sendModuleResponse(requestId, null, error.getMessage());
         } catch (Exception | LinkageError error) {
-            plugin.getLogger().warning("处理网页请求失败: " + error);
-            plugin.sendModuleResponse(requestId, null, "插件内部错误");
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "处理网页请求失败: " + error, error);
+            plugin.sendModuleResponse(requestId, null,
+                    "插件内部错误（" + error.getClass().getSimpleName() + "，详见游戏服务器控制台）");
         }
     }
 }

@@ -438,7 +438,7 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 
 | `action` | `data` | 结果 |
 |---|---|---|
-| `web.residences`（2.0.0-alpha.2） | `player`、`all` | `residences`：玩家拥有或是成员的 Residence 领地（`all`：全部）`{name, owner, members, flags（玩家被允许的权限）, mine, member, world, dimension, min, max}`，`total`，`plugin` |
+| `web.residences`（2.0.0-alpha.2） | `player`、`all` | `residences`：玩家拥有或是成员的 Residence 领地（`all`：全部）`{name, owner, members, flags（玩家被允许的权限）, mine, member, world, dimension, min, max}`，`total`，`plugin`（支持 Residence 5.x / 6.x，经 `ResidenceApi` 反射读取；2.0.0-alpha.3 修复） |
 | `jcoin.sync`（2.0.0-alpha.2） | `coin`、`players`（`name_key → [名称, 余额, 排名]`，排名 0 = 不参与）、`top` | `operators`、`players`：更新 `%jcoin_value%` `%jcoin_top%` `%jcoin_name%` `%jcoin_top_N_name|value%` 的缓存（第一次同步时注册变量） |
 | `jcoin.check`（2.0.0-alpha.2） | `placeholders`、`boards`（`{board, type}`） | `players`：每个在线玩家的 `{name, placeholders, boards}`；`events`：上次检测以来完成的跑酷 `{player, course, timeMs, at}`；`operators`、`papi`、`parkour` |
 | `jcoin.notify`（2.0.0-alpha.2） | `player`、`message`（`&` 颜色代码） | `online` |

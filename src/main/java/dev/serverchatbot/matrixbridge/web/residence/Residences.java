@@ -23,6 +23,7 @@ import java.util.UUID;
  */
 public final class Residences {
     private static final int MAX = 500;
+    private static final String API = "com.bekvon.bukkit.residence.api.ResidenceApi";
 
     private Residences() {
     }
@@ -37,8 +38,12 @@ public final class Residences {
         OfflinePlayer viewer = name.isBlank() ? null : Players.find(name);
         UUID viewerId = viewer != null ? viewer.getUniqueId() : null;
 
-        Object residence = plugin.getClass().getMethod("getInstance").invoke(null);
-        Object manager = residence.getClass().getMethod("getResidenceManager").invoke(residence);
+        // Never reflect on the Residence main class itself: its public methods mention
+        // WorldEdit / WorldGuard types, so getMethod() throws NoClassDefFoundError on a
+        // server without them. ResidenceApi only exposes Residence's own interfaces.
+        Class<?> api = Class.forName(API, true, plugin.getClass().getClassLoader());
+        Object manager = api.getMethod("getResidenceManager").invoke(null);
+        Object players = call(api, null, "getPlayerManager");
         Map<?, ?> claims = (Map<?, ?>) manager.getClass().getMethod("getResidences").invoke(manager);
         JsonArray result = new JsonArray();
         int total = 0;
@@ -46,7 +51,7 @@ public final class Residences {
             if (claim == null) {
                 continue;
             }
-            JsonObject row = describe(residence, claim, name, viewerId, all);
+            JsonObject row = describe(players, claim, name, viewerId, all);
             if (row == null) {
                 continue;
             }
@@ -62,7 +67,7 @@ public final class Residences {
         return answer;
     }
 
-    private static JsonObject describe(Object residence, Object claim, String viewerName, UUID viewerId, boolean all)
+    private static JsonObject describe(Object players, Object claim, String viewerName, UUID viewerId, boolean all)
             throws Exception {
         Class<?> type = claim.getClass();
         String owner = String.valueOf(call(claim, "getOwner"));
@@ -72,13 +77,19 @@ public final class Residences {
         List<String> members = new ArrayList<>();
         Map<String, Boolean> myFlags = null;
         Object raw = call(permissions, "getPlayerFlags");
-        if (raw instanceof Map<?, ?> byUuid) {
-            for (Map.Entry<?, ?> entry : byUuid.entrySet()) {
-                if (!(entry.getKey() instanceof UUID id) || id.equals(ownerId)) {
+        if (raw instanceof Map<?, ?> byPlayer) {
+            // Residence 6 keys members by UUID, Residence 5 by player name (or UUID text).
+            for (Map.Entry<?, ?> entry : byPlayer.entrySet()) {
+                Object key = entry.getKey();
+                UUID id = key instanceof UUID uuid ? uuid : uuidOf(String.valueOf(key));
+                String memberName = id != null ? playerName(players, id) : String.valueOf(key);
+                boolean isOwner = id != null ? id.equals(ownerId) : memberName.equalsIgnoreCase(owner);
+                if (isOwner || memberName.isBlank()) {
                     continue;
                 }
-                members.add(playerName(residence, id));
-                if (id.equals(viewerId) && entry.getValue() instanceof Map<?, ?> flags) {
+                members.add(memberName);
+                boolean isViewer = id != null ? id.equals(viewerId) : memberName.equalsIgnoreCase(viewerName);
+                if (isViewer && entry.getValue() instanceof Map<?, ?> flags) {
                     myFlags = new java.util.TreeMap<>();
                     for (Map.Entry<?, ?> flag : flags.entrySet()) {
                         myFlags.put(String.valueOf(flag.getKey()), Boolean.TRUE.equals(flag.getValue()));
@@ -152,29 +163,47 @@ public final class Residences {
     }
 
     /** Bukkit's name for the player, else Residence's own record, else "未知玩家 (uuid…)". */
-    private static String playerName(Object residence, UUID id) {
+    private static String playerName(Object players, UUID id) {
         String known = Bukkit.getOfflinePlayer(id).getName();
         if (known != null) {
             return known;
         }
         try {
-            Object players = residence.getClass().getMethod("getPlayerManager").invoke(residence);
+            if (players == null) {
+                throw new IllegalStateException();
+            }
             Object player = players.getClass().getMethod("getResidencePlayer", UUID.class).invoke(players, id);
             Object name = player == null ? null : call(player, "getName");
             if (name != null && !String.valueOf(name).isBlank()) {
                 return String.valueOf(name);
             }
-        } catch (ReflectiveOperationException | RuntimeException error) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             // older Residence: fall through
         }
         return "未知玩家 (" + id.toString().substring(0, 8) + ")";
+    }
+
+    private static UUID uuidOf(String text) {
+        try {
+            return text.length() == 36 ? UUID.fromString(text) : null;
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
+    }
+
+    private static Object call(Class<?> type, Object target, String method) {
+        try {
+            return type.getMethod(method).invoke(target);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            return null;
+        }
     }
 
     private static Object call(Object target, String method) {
         try {
             Method found = target.getClass().getMethod(method);
             return found.invoke(target);
-        } catch (ReflectiveOperationException | RuntimeException error) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             return null;
         }
     }

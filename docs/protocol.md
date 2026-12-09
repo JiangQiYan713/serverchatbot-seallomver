@@ -253,7 +253,7 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 
 | `action` | `data` | Result |
 |---|---|---|
-| `web.residences` (2.0.0-alpha.2) | `player`, `all` | `residences`: `{name, owner, members, flags (the player's allowed flags), mine, member, world, dimension, min {x,y,z}, max {x,y,z}}` the player owns or belongs to (`all`: every claim), `total`, `plugin` (Residence, read by reflection) |
+| `web.residences` (2.0.0-alpha.2) | `player`, `all` | `residences`: `{name, owner, members, flags (the player's allowed flags), mine, member, world, dimension, min {x,y,z}, max {x,y,z}}` the player owns or belongs to (`all`: every claim), `total`, `plugin` (Residence 5.x / 6.x, read by reflection through `ResidenceApi`; fixed in 2.0.0-alpha.3) |
 | `jcoin.sync` (2.0.0-alpha.2) | `coin`, `players` (`name_key → [name, balance, rank]`, rank 0 = not ranked), `top` (`[[name, balance]]`) | `operators`, `players`: fills the cache behind `%jcoin_value%`, `%jcoin_top%`, `%jcoin_name%`, `%jcoin_top_N_name|value%` (the expansion is registered on the first sync) |
 | `jcoin.check` (2.0.0-alpha.2) | `placeholders`, `boards` (`{board, type}`) | `players`: `{name, placeholders, boards ("board|type" → score)}` for every online player, `events`: Parkour finishes since the last check `{player, course, timeMs, at}`, `operators`, `papi`, `parkour` |
 | `jcoin.notify` (2.0.0-alpha.2) | `player`, `message` (`&` colours) | `online` |

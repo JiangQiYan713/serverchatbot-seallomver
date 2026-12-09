@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0-alpha.3 - 2026-12-09
+
+Pre-release (alpha). Shell and plugin 2.0.0-alpha.3 (plugin fix only; no
+shell code change besides the version). Modules unchanged (MCwebsite
+2.0.0-alpha.2, jcoin 1.0.0-alpha.1, MCserver 1.4.0).
+
+Plugin
+- Fixed: the map's Residence list failed with "插件内部错误" on servers
+  without WorldEdit / WorldGuard (`NoClassDefFoundError:
+  com/sk89q/worldedit/bukkit/WorldEditPlugin`). Reflecting on Residence's main
+  class resolves every method signature, some of which use those plugins'
+  types; the plugin now goes through `ResidenceApi` instead.
+- Residence 5.x keys claim members by player name (6.x by UUID): both are
+  read, so members and "我的权限" also show on 5.x.
+- Tested on Paper 1.21.4 with Residence 5.1.7.7 and 6.0.4.2 (CMILib
+  1.6.1.4), including upgrading 5.1.7.7 claim data to 6.0.4.2.
+- Unexpected errors while answering the website are logged with their stack
+  trace, and the website shows the error type ("插件内部错误（…，详见游戏服务器
+  控制台）").
+
 ## 2.0.0-alpha.2 - 2026-12-08
 
 Pre-release (alpha). Shell and plugin 2.0.0-alpha.2 (no shell code change
