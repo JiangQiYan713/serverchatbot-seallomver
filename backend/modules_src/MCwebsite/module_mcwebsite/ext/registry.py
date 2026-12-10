@@ -22,9 +22,13 @@ The extension is any object with:
     it may import ``/assets/js/core.js`` and ``/assets/js/codeedit.js``.
 ``async widget(widget_id, viewer) -> dict``
     data for one widget (viewer: :class:`Viewer`).
-``async handle(method, path, viewer, data, query) -> dict``
+``async handle(method, path, viewer, data, query) -> dict | website.File``
     ``/api/ext/<name>/<path>``; ``data`` is the JSON body (or {}); raise
-    ``website.Error(status, message)`` for an error answer.
+    ``website.Error(status, message)`` for an error answer. A request whose
+    Content-Type is not JSON (a file upload, at most ``upload_max_bytes`` of
+    the extension) gets ``{"_body": bytes, "_type": content type, "_name":
+    X-File-Name header}``. Return ``website.File(body, content_type)`` to send
+    a file / image instead of JSON (2.1.0+).
 ``async account_rows(viewer) -> list[(label, value)]`` (optional)
     extra lines for the 账号信息 widget.
 ``visible(widget_id, role) -> bool`` (optional)
@@ -45,17 +49,48 @@ TIERS = ("guest", "player", "op", "owner")
 
 
 @dataclass(frozen=True, slots=True)
+class File:
+    """An extension's non-JSON answer: an image, a download."""
+
+    body: bytes
+    content_type: str
+    filename: str = ""          # set: a download (Content-Disposition: attachment)
+    cache_seconds: int = 0      # private cache time
+
+
+@dataclass(frozen=True, slots=True)
 class Viewer:
-    """Who is asking (for an extension)."""
+    """Who is asking (for an extension).
+
+    ``role``: owner = an owner who entered an elevation token (everything);
+    op = in the op-list of at least one server (``ops``); player; guest.
+    Server data is managed only by OPs of that server (:meth:`server_op`);
+    website-wide functions by :meth:`can` (``management.<area>`` in
+    config_MCwebsite.yml: owner by default, or op)."""
 
     name: str
     role: str        # guest / player / op / owner
     guest: bool
     ip: str = ""
+    ops: frozenset[str] = frozenset()
+    manage: frozenset[str] = frozenset()
 
     @property
     def is_op(self) -> bool:
+        """OP of at least one server, or an elevated owner."""
         return rank(self.role) >= rank("op")
+
+    @property
+    def is_owner(self) -> bool:
+        """An elevated owner."""
+        return self.role == "owner"
+
+    def server_op(self, server_id: str) -> bool:
+        return self.is_owner or server_id in self.ops
+
+    def can(self, area: str) -> bool:
+        """May manage the website-wide function ``area`` (e.g. "jcoin")."""
+        return self.is_owner or area in self.manage
 
 
 class WebsiteAPI:
@@ -64,11 +99,13 @@ class WebsiteAPI:
     #: raise website.Error(status, message) from an extension's handle()
     Error = ApiError
     Viewer = Viewer
+    File = File
 
     def __init__(self) -> None:
         self._extensions: dict[str, Any] = {}
         self._audit: Callable[..., None] | None = None
         self._owners: Callable[[], frozenset[str]] = frozenset
+        self._app: Any = None
 
     # ------------------------------------------------------------ extensions
 
@@ -110,9 +147,63 @@ class WebsiteAPI:
             self._audit(viewer.name, viewer.role, action, target=target, ip=viewer.ip, detail=detail or {})
 
     def owners(self) -> frozenset[str]:
-        """Names (case-folded) configured as website owners."""
+        """Case-folded owner IDs (``owner id add``), elevated or not."""
         return self._owners()
 
-    def bind(self, audit: Callable[..., None] | None, owners: Callable[[], frozenset[str]]) -> None:
+    def bind(self, audit: Callable[..., None] | None, owners: Callable[[], frozenset[str]], app: Any = None) -> None:
         self._audit = audit
         self._owners = owners
+        self._app = app
+
+    # ------------------------------------------------------------ more helpers (2.1.0)
+
+    def avatar_url(self, name: str) -> str:
+        """The player's head (from the skin) as shown on the website."""
+        from urllib.parse import quote
+        return f"/api/head/{quote(name)}.png"
+
+    def inventory_shared(self, owner: str, viewer: str, server_id: str) -> bool:
+        """Whether an extension lets ``viewer`` see ``owner``'s inventory on that
+        server (module_social: the owner put {{inventory}} on a profile the
+        viewer may open)."""
+        for extension in self._extensions.values():
+            method = getattr(extension, "shares_inventory", None)
+            try:
+                if callable(method) and method(owner, viewer, server_id):
+                    return True
+            except Exception:   # noqa: BLE001 - an extension must not break the inventory
+                continue
+        return False
+
+    def remember_skin(self, name: str, texture_url: str) -> None:
+        """A skin texture a server reported for a player (keeps heads current)."""
+        if self._app is not None:
+            self._app.remember_skin_texture(name, texture_url)
+
+    def birthday(self, name: str) -> str:
+        """``MM-DD`` (or ``YYYY-MM-DD``) the player set, or ""."""
+        app = self._app
+        if app is None:
+            return ""
+        try:
+            return app.birthday_text(name)
+        except Exception:   # noqa: BLE001 - optional
+            return ""
+
+    def online_sessions(self, name: str) -> float:
+        """When the player last used the website (0: not in the session table)."""
+        app = self._app
+        if app is None:
+            return 0.0
+        rows = app.store.sessions_of(name)
+        return max((row["last_seen"] for row in rows), default=0.0)
+
+    def servers(self) -> list[dict[str, Any]]:
+        """Connected data servers (``serverId``, ``displayName``, ``integrations``, ``features``)."""
+        return self._app.data_servers() if self._app is not None else []
+
+    async def request(self, server_id: str, action: str, data: dict[str, Any], timeout: float = 10) -> dict[str, Any]:
+        """A plugin request (raises Error 503 when it fails)."""
+        if self._app is None:
+            raise ApiError(503, "网页没有运行")
+        return await self._app._request(server_id, action, data, timeout=timeout)

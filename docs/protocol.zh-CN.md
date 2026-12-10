@@ -444,3 +444,22 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `jcoin.notify`（2.0.0-alpha.2） | `player`、`message`（`&` 颜色代码） | `online` |
 
 支持 `jcoin.*` 的插件在 `hello.features` 里带 `jcoin`。
+
+## 2.1.0-alpha.1 新增
+
+| `action` | `data` | 结果 |
+|---|---|---|
+| `social.enable` | `chat`、`whisper`、`join`（布尔） | `online`（在线玩家名）。之后直到连接断开，插件发送下面的事件（尽力发送、不需要 `ack`，不受 Matrix 桥接设置影响） |
+| `social.say` | `prefix`（`&` 颜色）、`name`、`html`（允许的 HTML 子集）或 `text` | `players`：向本服所有玩家（和控制台）显示 `prefix 名字: 消息`（公共频道） |
+| `social.tell` | `to`、`from`、`prefix`、`html` 或 `text` | `delivered`：`to` 在线时向 TA 显示 `prefix 发送者 → 你: 消息`（私信） |
+| `web.player`（变化） | — | 在线玩家多返回 `skinTexture`（网页头像） |
+
+插件发出的事件（信封类型，用 `sendControl` 发送，不需要 `ack`）：
+
+| `type` | `payload` |
+|---|---|
+| `social_chat` | `player`、`uuid`、`skinTexture`?、`text`（消息）、`line`（按桥接 chat 格式渲染的整行）、`html`?（这一行的 Matrix HTML） |
+| `social_whisper` | `player`、`uuid`、`skinTexture`?、`to`、`text`：来自 `/msg /tell /w /whisper /m /t /pm /dm` 及 EssentialsX / CMI 的同类命令，只在目标在线时发送 |
+| `social_join` | `player`、`uuid`、`skinTexture`? |
+
+module_MCserver 1.5.0 把类型带有已注册前缀的消息交给其它模块：`minecraft.add_event_listener("social_", callback)` → `await callback(server_id, type, payload)`。能回答 `social.*` 的插件在 `hello.features` 里带 `social`。

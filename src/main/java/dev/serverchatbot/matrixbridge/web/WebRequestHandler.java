@@ -104,6 +104,9 @@ public final class WebRequestHandler {
             case "jcoin.sync" -> sync(requestId, () -> jcoin.sync(data));
             case "jcoin.check" -> sync(requestId, () -> jcoin.check(data));
             case "jcoin.notify" -> sync(requestId, () -> jcoin.notify(data));
+            case "social.enable" -> sync(requestId, () -> plugin.social().enable(data));
+            case "social.say" -> sync(requestId, () -> plugin.social().say(data));
+            case "social.tell" -> sync(requestId, () -> plugin.social().tell(data));
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);

@@ -32,7 +32,7 @@ class LayoutTest(unittest.TestCase):
     def test_default_is_home_with_server_overview(self) -> None:
         layout = normalise_layout(None, self.SIZES)
         self.assertEqual(default_layout(), layout)
-        self.assertEqual(["server"], [w["id"] for w in layout["tabs"][0]["widgets"]])
+        self.assertEqual(["server", "sessions"], [w["id"] for w in layout["tabs"][0]["widgets"]])
 
     def test_sizes_are_clamped_and_overlaps_pushed_down(self) -> None:
         layout = normalise_layout({"tabs": [{"id": "a", "name": "A", "widgets": [

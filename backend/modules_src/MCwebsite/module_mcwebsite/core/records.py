@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -64,16 +65,41 @@ def rank(role: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Session:
+    """``role`` is what the session may see overall: owner (an owner ID that
+    entered an elevation token), op (in the op-list of at least one server),
+    player or guest. ``ops`` are the servers whose op-list has the player:
+    server data is only managed there."""
+
     token_hash: str
     name: str
     uuid: str
     role: str
     expires: float
     role_checked: float
+    ops: frozenset[str] = field(default_factory=frozenset)
+    elevated: bool = False
 
     @property
     def guest(self) -> bool:
         return self.role == "guest"
+
+    @property
+    def owner(self) -> bool:
+        """An elevated owner: every server, every website-wide function."""
+        return self.role == "owner"
+
+    def server_op(self, server_id: str) -> bool:
+        return self.owner or server_id in self.ops
+
+    @classmethod
+    def from_row(cls, row) -> "Session":
+        keys = row.keys()
+        try:
+            ops = frozenset(str(s) for s in json.loads(row["ops"])) if "ops" in keys else frozenset()
+        except (TypeError, ValueError):
+            ops = frozenset()
+        return cls(row["token_hash"], row["name"], row["uuid"], row["role"], row["expires"], row["role_checked"],
+                   ops, bool(row["elevated"]) if "elevated" in keys else False)
 
 
 def _hash(token: str) -> str:

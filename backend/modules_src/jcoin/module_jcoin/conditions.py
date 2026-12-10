@@ -10,6 +10,7 @@ must hold at the same check for the task to complete::
     parkour finish any 1                       # finished any Parkour course once in this period
     parkour finish course1 3                   # finished course1 three times in this period
     parkour best course1 <= 1:30               # personal best on course1 at most 1 min 30 s
+    team contribute >= 500                     # module_social: coins given to one's team in this period
     server survival lobby                      # checked only on these servers (default: all)
     start 0                                    # where the progress bar starts (default 0)
     start period                               # count from the value at the first check of the period
@@ -39,7 +40,7 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Condition:
-    kind: str                  # papi / ajlb / parkour_finish / parkour_best
+    kind: str                  # papi / ajlb / parkour_finish / parkour_best / team_contribute
     op: str
     values: tuple[Any, ...]    # floats, or one string for text comparisons
     placeholder: str = ""      # papi, parkour_best
@@ -59,7 +60,8 @@ class Condition:
 
     def describe(self) -> str:
         what = {"papi": self.placeholder, "ajlb": f"ajlb {self.board} {self.period}",
-                "parkour_finish": f"跑酷 {self.course} 完成次数", "parkour_best": f"跑酷 {self.course} 最好成绩(ms)"}[self.kind]
+                "parkour_finish": f"跑酷 {self.course} 完成次数", "parkour_best": f"跑酷 {self.course} 最好成绩(ms)",
+                "team_contribute": "团队贡献"}[self.kind]
         return f"{what} {self.op} {' '.join(_fmt(v) for v in self.values)}"
 
 
@@ -174,6 +176,13 @@ def parse(text: str) -> Rules:
                     placeholder=f"%parkour_player_personal_best_{words[2]}_milliseconds%", line=n))
             else:
                 raise ConditionError(f"第 {n} 行：写法是 parkour finish 跑酷名|any [次数]，或 parkour best 跑酷名 <= 分:秒")
+        elif head == "team":
+            if len(words) < 4 or words[1].lower() != "contribute" or words[2] not in (">=", ">", "between", "<=", "<"):
+                raise ConditionError(f"第 {n} 行：写法是 team contribute >= 数量（本周期内给自己团队贡献的代币，需要 module_social）")
+            values = _compare_values(words[2], words[3:], n)
+            if not all(isinstance(v, float) for v in values):
+                raise ConditionError(f"第 {n} 行：team contribute 只能和数比较")
+            rules.conditions.append(Condition("team_contribute", words[2], values, line=n))
         elif head == "server":
             if len(words) < 2 or not all(_NAME.fullmatch(w) for w in words[1:]):
                 raise ConditionError(f"第 {n} 行：写法是 server 服务器ID [服务器ID…]")
@@ -192,9 +201,9 @@ def parse(text: str) -> Rules:
                 raise ConditionError(f"第 {n} 行：写法是 progress hidden / progress auto / progress 条件序号")
             rules.progress = int(words[1]) if words[1].isdigit() else words[1].lower()
         else:
-            raise ConditionError(f"第 {n} 行：不认识“{words[0]}”（可以用 papi、ajlb、parkour、server、start、progress）")
+            raise ConditionError(f"第 {n} 行：不认识“{words[0]}”（可以用 papi、ajlb、parkour、team、server、start、progress）")
     if not rules.conditions:
-        raise ConditionError("至少要写一个条件（papi、ajlb 或 parkour）")
+        raise ConditionError("至少要写一个条件（papi、ajlb、parkour 或 team）")
     if isinstance(rules.progress, int) and not (1 <= rules.progress <= len(rules.conditions)):
         raise ConditionError(f"progress {rules.progress}：没有第 {rules.progress} 个条件")
     return rules

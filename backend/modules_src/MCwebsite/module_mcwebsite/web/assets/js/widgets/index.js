@@ -12,10 +12,12 @@ import { renderLeaderboard } from "./leaderboard.js";
 import { renderMap } from "./map.js";
 import { renderPlugins } from "./plugins.js";
 import { renderAdmin, renderAudit, renderSecurity } from "./security.js";
+import { renderSessions } from "./sessions.js";
 import { renderSkinWidget } from "./skin.js";
 
 export const RENDERERS = {
   server, account, online, site,
+  sessions: renderSessions,
   map: renderMap,
   plugins: renderPlugins,
   skin: renderSkinWidget,

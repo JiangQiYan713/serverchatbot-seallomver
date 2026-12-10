@@ -244,6 +244,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 | `MCserver` | Minecraft 服务器桥接：插件连接（`/minecraft`）、绑定、`#list` `#online` `#ping` `#server` `#avatar` `#reconnect`、跨服转发、头像、断线告警、插件版本检查 | `config_MCserver.yml` |
 | `MCwebsite` | 玩家网页（HTTPS）：AuthMe 密码或游客登录，账号信息、3D 皮肤库、背包、OP / owner 组件、设置同步、自定义 CSS。会开放一个端口，需要先配置 | `config_MCwebsite.yml` |
 | `jcoin` | 游戏代币与任务（前置模组：MCwebsite）：余额与游戏名绑定，转账（可设税率），任务满足条件自动完成并发放代币，游戏内变量 `%jcoin_value%` `%jcoin_top%`；见下面的“游戏代币” | `config_jcoin.yml` |
+| `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 
@@ -266,7 +267,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 ### 游戏代币（module_jcoin）
 
-安装：`module install jcoin`（需要先装 MCwebsite；任务检测和游戏内变量还需要 MCserver 和 2.0.0-alpha.2+ 插件）。数据保存在后台的 `DataAndConfig/data_jcoin/jcoin.db`。
+安装：`module install jcoin`（需要先装 MCwebsite；任务检测和游戏内变量还需要 MCserver 和 2.0.0-alpha.2+ 插件）。“代币管理”由 `config_MCwebsite.yml` 的 `management.jcoin` 决定谁能用（默认只有已提权的 owner）。任务条件还可以写 `team contribute >= 数`（本周期内给自己团队贡献的代币，需要 module_social）。数据保存在后台的 `DataAndConfig/data_jcoin/jcoin.db`。
 
 - **代币** 组件（玩家）：余额、排名、转账给其他玩家（对方要在服务器里玩过；税从转账金额里扣，向下取整）、排行榜、收支记录。余额是 [-2147483646, 2147483647] 的整数，与游戏名绑定。“账号信息”组件里多一行“代币余额”。
 - **任务** 组件（玩家）：按标签筛选的任务列表、进度条（例如目标 `%player_level% >= 15`、起始值 0、当前 2 → 2/15）、完成历史。玩家在线时每 `tasks.check_seconds` 秒（默认 60）检测一次，满足条件就自动完成、发放奖励并在游戏里提示。OP / owner 可以查看他人的完成历史。
@@ -279,9 +280,29 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
   - `server 服务器ID`（只在这些服务器检查）、`start 0`（进度起始值）、`start period`（只算本周期增加的部分）、`progress hidden`（进度显示 0/1 或 1/1）、`progress 2`（进度跟随第 2 个条件）。
 - 游戏内变量（需要 PlaceholderAPI）：`%jcoin_value%` 余额、`%jcoin_top%` 排名（管理员不参与排名：服务器 OP 和网页 owner）、`%jcoin_name%` 代币名称、`%jcoin_top_<1-10>_name%` / `%jcoin_top_<1-10>_value%`。数值由后台推送给插件缓存，有变化时立即更新。
 
+### 社交（module_social）
+
+安装：`module install social`（需要先装 MCwebsite 2.1.0+；与游戏聊天 / 悄悄话互通需要 MCserver 1.5.0+ 和 2.1.0+ 插件；红包、团队代币需要 jcoin）。数据保存在后台的 `DataAndConfig/data_social/social.db`，网页只保留最近 `history.keep_days` 天（默认 30）的消息。组件都比较小，功能多的拆成几个（团队-主页、团队-频道、团队-贡献榜、团队-管理），可以自由安排布局。
+
+- **个人主页**：本质是一个弹窗（点任何地方的玩家名或头像打开），内容是自己写的 Markdown，可以用变量：
+  - `{{name}}` `{{status}}`（状态 / 个性签名）`{{gender}}`（不愿透露 / 男 / 女 / 非二元）`{{birthday}}` `{{online}}`
+  - `{{jcoin}}` `{{jcoin.top}}` `{{jcoin.name}}`、`{{team}}` `{{team.level}}`、`{{followers}}` `{{following}}` `{{friends}}`
+  - `{{papi %player_level% server=服务器ID}}`：主页主人自己的 PlaceholderAPI 变量
+  - `{{head}}` 头像、`{{skin}}` 整个皮肤（正面）、`{{inventory server=服务器ID}}` 主页主人的背包（可以点开潜影盒等，和“我的背包”一样）
+  - `{{image 文件名}}` `{{gif 文件名}}` `{{file 文件名}}`：自己上传的附件。附件压缩后（图片重新编码、所有文件再试 LZMA，取更小的）总共不超过 `profiles.attachment_quota_mb`（默认 15 MB），额度在附件窗口里可见。
+  - 编辑时可以插入示例模板，或调用别人的 Markdown（对方隐私设置允许时）。性别、状态、生日也在这里设置。
+- **公共频道**：置顶的消息列，可以发文字或富文本（粗体、斜体、下划线、删除线、颜色）。权限：所有人 20，owner 100，游客 0（看不到）；owner 可以把人设为协管（50）。协管和 owner 可以给权限更低的人禁言（0 = 永久，禁言后仍能看）或拉黑（权限变 0，看不到之后的消息也不能发言），可以把别人的消息设为“仅协管和发送者可见”，并设置**与游戏聊天互通**覆盖哪些服务器（每台服务器分“网页 → 游戏”“游戏 → 网页”）。各服务器的聊天会带格式显示在频道里并标注服务器；网页消息在游戏里显示为 `[网页] 名字: 消息`。自己的消息可以随时编辑 / 删除（都留下记录）。消息是左右气泡（自己的在右边），可以用自定义 CSS 改样式（`.social-msg.mine .social-bubble` 等，见 `social.css` 开头的注释）。只有 owner 可以不加入频道直接读取历史消息。
+- **代币红包**（需要 jcoin）：设置个数、总金额、平均或拼手气（随机时可以设标准差，默认是平均值的 50%）；点红包看领取情况和手气最佳；`red_packets.refund_hours`（默认 24）小时内没领完的退还。
+- **关注与好友**：互相关注就是好友，不需要同意；可以回关、拒绝被关注（移除粉丝）、单向拉黑。
+- **私信**：好友之间的私有消息列。对方在线时网页私信会以悄悄话发到游戏里（`[网页私信] 发送者 → 你: …`），两个好友在游戏里互相 `/msg`（`/tell` `/w` 及 EssentialsX / CMI 的私聊命令）的悄悄话也会实时出现在网页上并标注服务器；未读和历史只在网页上看。
+- **团队**：任何人都可以创建团队并成为队长（消耗 `teams.create_cost`，默认 5000 代币），每人只能加入一个团队。队长和副队长可以改名称、头像（裁成正方形，原图最大 1000×1000，自动生成 100×100 缩略图）、加入方式（所有人 / 不允许 / 满足条件，条件如 `papi %player_level% >= 10`、`jcoin >= 1000`）、公告（Markdown，有示例）、移出队员；队长可以转让。任何队员都可以向贡献库贡献不超过自己余额的代币（进入贡献库的部分要交转账税），形成贡献榜，也能作为代币任务的条件。队长和副队长用贡献库升级（i 级最多 floor(2 + 0.2i) 个副队长、floor(10 + 5i) 人，升一级花 `teams.upgrade_cost` × 当前等级）或补助队员（同样收税）。贡献库记录最多保留 30 天，只有 owner 能删除。队长 `teams.inactive_days`（默认 90）天没有任何活动（网页访问、进服）会被移出团队，由贡献最多的副队长（没有就是贡献最多的队员）接任。退出或被移出后贡献记录不清空。
+- **隐私设置**：个人主页谁可以看、谁可以调用我的主页 Markdown、谁可以关注我、谁可以给我发私信，每项可选“仅自己（和 owner）/ 仅好友 / 所有人但粉丝除外 / 所有人但我关注的人除外 / 所有人”，**默认全部仅自己**。
+- **黑名单**：我单向拉黑的人，点“原谅”取消。
+- **聊天记录导出**：公共频道、加入过的团队频道、私信都可以导出为 HTML 或 TXT（即使已被拉黑或退出，也能导出当时能看到的部分）。
+
 ### 玩家网页（module_MCwebsite）
 
-需要 `module_MCserver` 和 1.3.0 以上的插件（1.4 的新功能需要 1.4.0 插件），**认证服和每台子服都要装插件**。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
+需要 `module_MCserver` 和 1.3.0 以上的插件（1.4 的新功能需要 1.4.0 插件），**认证服和每台子服都要装插件**。安装：`module install MCwebsite`，然后修改生成的 `DataAndConfig/config_MCwebsite.yml`（至少端口、`owners`（第一次启动 2.1.0 时导入 owner 列表）、`https`），再 `reload`。插件会把服务器上的插件报告给后台：
 
 - **必选**：AuthMe（BungeeCord 群组服用 AuthMeBungee 时，指登录服上的 AuthMe）、PlaceholderAPI。缺少时网页只能游客进入。
 - **可选**：
@@ -300,23 +321,26 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 |---|---|---|
 | 游客 | “以游客身份进入” | 服务器概况、排行榜（`leaderboards.guests`） |
 | 玩家 | 游戏名 + 游戏内 AuthMe 密码 | + 账号信息（UUID、Matrix 绑定、在线状态、配置的 PAPI 变量）、皮肤、我的背包、数据导出、账号安全、自定义 CSS、用户反馈、地图、生日；“文件分享”标签页 |
-| OP | 该服务器 `ops.json` 里的玩家 | + 在线玩家（延迟、TPS）、玩家背包（查看任意玩家）、管理员（修改 AuthMe 密码）、敏感操作记录、生日管理、插件检测；上传和管理分享文件（置顶、标签重命名） |
-| owner | 列在 `config_MCwebsite.yml` 的 `owners` 里**并且**是 OP | + 网站状态（会话、登录记录、证书） |
+| OP | 至少一台服务器 `ops.json` 里的玩家 | + 在线玩家、玩家背包、插件检测（**只有自己是 OP 的那几台服务器**）、管理员（修改 AuthMe 密码，要求是登录服的 OP）；排行榜改名、领地全部列表也只限自己是 OP 的服务器 |
+| owner | owner 列表里的玩家，登录后在“会话管理”里**输入提权 token** | 所有服务器 + 全站管理 + 网站状态（会话、登录记录、证书）；没提权时和普通玩家 / OP 一样 |
 
-- 权限每 5 分钟按 `ops.json` 重新确认一次；玩家看不到、也请求不到 OP / owner 组件和别人的背包（服务器端拒绝）。OP 查看别人背包会记在后台日志里。
-- **网页风格设计**（顶栏右上角按钮，点一下进入编辑，再点“保存并使用”）：
+- **OP 按服务器隔离（2.1.0）**：每台服务器的 OP 列表各自独立，OP 只能管理自己在其 OP 列表里的服务器的数据（背包、在线玩家、插件、领地、排行榜名称、生日礼物要执行命令的服务器）。权限每 5 分钟向每台服务器重新确认一次；请求不到的数据服务器端直接拒绝。OP 查看别人背包会记在敏感操作记录里。
+- **owner 提权**：游戏名在 owner 列表里还不够，每次登录后要在“会话管理”组件里输入一次性 token 才有 owner 权限（放弃提权或退出登录后恢复）。token 只能在后台控制台获取：`owner token get`（10 分钟内有效，只能激活一个会话一次，到期自动从数据库删除）；`owner token list` 列出有效的 token。owner 列表用 `owner id list` / `owner id add <游戏名>` / `owner id remove <游戏名>` 管理（移除后该玩家已提权的会话立刻失去 owner 权限）。`config_MCwebsite.yml` 的 `owners` 只在第一次启动 2.1.0 时导入一次。
+- **全站管理**（不属于某一台服务器的功能）由 `management` 决定谁可以管理，每项可以是 `owner`（只有已提权的 owner，默认）或 `op`（任一服务器的 OP 也可以）：`css` CSS 公共库审核、`skins` 服务器皮肤库、`share` 文件分享管理、`birthdays` 生日管理、`feedback` 用户反馈、`audit` 全部敏感操作记录、`jcoin` 代币管理、`social` 社交管理（频道协管、团队贡献库记录）。
+- **会话管理** 组件（2.1.0，所有人默认放在首页，可以移走）：退出当前账号、这个账号在其它设备上的登录（逐个或全部退出）、owner 提权 / 放弃提权。
+- **组件箱**（原“组件箱”，顶栏右上角按钮，点一下进入编辑，再点“保存并使用”）：
   - 顶栏的**标签页**（大类）由每个人自己新建、命名、排序、隐藏，例如 首页 / 仪表盘 / 个人游戏信息 / 账号安全 / 管理运维；“文件分享”固定在最后，也可以隐藏。
   - 把组件放进当前标签页：每个组件只能放在一个标签页里，放好后它就不在“未分配”列表里了，移除后才回来。
   - 页面是一行 10 格的正方形网格，只在拖动或改大小时显示网格线。拖动标题栏移动，拖动右下角改大小；编辑时组件照常显示真实内容，上面盖一层灰色蒙版（点不到组件），方便按实际内容判断尺寸；每个组件有自己的最小格数，宽度最多 10 格，高度不限。组件不会重叠，挤到的组件自动往下让。每个组件可以单独设置“组件与网格线之间留间隙”（全局开关在“自定义 CSS”组件里）。
   - 手机上组件按位置顺序排成一列。布局随账号同步，只属于自己，不会分享给别人；游客的只存在浏览器里。
   - 默认只有“首页”标签页，里面只有“服务器概况”。只有放进标签页、并且正在显示该标签页的组件才会加载，每个组件加载时都有进度条。
   - OP / owner 点组件标题栏的“依赖”，可以看到这个组件依赖哪些后台模块、需要至少一台 MC 服务器装有哪些插件（或者只依赖网页），以及可选的联动插件。
-  - 编辑面板里还有**会话**：第一行“退出当前账号”，下面列出这个账号在其它设备上的登录，可以逐个或全部退出。
+  - 外观（主题、全局间隙）在“自定义 CSS”组件里，退出登录和其它设备在“会话管理”组件里。
 - **自定义 CSS** 组件：CSS 只对自己生效。
   - **我的 CSS 是 3 个槽位**：每个槽位可以编辑（弹窗里的编辑器）、下载、启用、请求上传、清空。启用中的槽位按钮变灰并显示“启用中”；启用空槽位就是网页默认外观。
   - 编辑器类似记事本 / Notepad++：行号、CSS 语法着色、自动换行（不用左右滚动），底部显示行列号；配色来自 `--code-*` 变量。
   - “下载示例 CSS”：网页所有可以改的变量和元素（颜色、圆角、字体、顶栏、按钮、弹窗、各组件），带说明。
-  - **公共 CSS 库**不能直接编辑或使用：先“预览”，再“加载”到自己的某个槽位（覆盖原内容），在槽位里随意修改。库里内置 **跟随系统 / 浅色 / 深色** 三种外观（原来网页风格设计里的主题选项移到了这里）。
+  - **公共 CSS 库**不能直接编辑或使用：先“预览”，再“加载”到自己的某个槽位（覆盖原内容），在槽位里随意修改。库里内置 **跟随系统 / 浅色 / 深色** 三种外观（原来组件箱里的主题选项移到了这里）。
   - **请求上传**：把槽位里的 CSS 以不重复的名称、浅色 / 深色 / 其它分类上传；从自己上传的那一份加载来的槽位可以选择“更新”它。上传数量不限，但每人同时等待审核的最多 `customization.max_pending_per_player` 份（默认 5，OP / owner 不限）。作者和 OP / owner 可以修改名称、分类、简介或删除；删除后已经加载到槽位里的副本不受影响。
   - **审核**（`customization.review`，默认开启）：玩家上传的 CSS 要 OP / owner 点“通过”才进入公共库，审核前只有作者和 OP 能看到、加载；更新已上架的 CSS 也要审核，通过前大家看到的仍是原来的内容（可以“预览更新”）。
   - “组件与网格线之间留出间隙”的全局开关也在这个组件里。
@@ -324,7 +348,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 - 所有弹窗的标题栏和筛选固定在上方，上传、保存等按钮固定在下方，只有中间内容滚动（例如皮肤库）。
 - **服务器概况**：装了 ViaVersion（以及 ViaBackwards / ViaRewind）的服务器，版本一栏同时显示原始版本和可以进入的客户端版本范围（例如 `1.21.1`，`兼容 1.7.2-1.7.5 – 26.3`），鼠标悬停显示跨版本插件和版本。
 - **生日** 组件（`birthdays.enabled`）：玩家设置自己的生日（月、日，绑定游戏名），**每人只能设置一次**，要修改请联系 OP / owner；可以选择是否公开；组件里列出未来 `birthdays.upcoming_days` 天内（默认 30）过生日的公开玩家。生日当天：打开网页时顶部出现祝福横幅和彩纸、烟花特效（每天一次，组件里可以“再放一次”）；进入任意一台服务器时收到标题和聊天祝福、粒子和音效（每台服务器每天一次，`birthdays.greet_in_game`），并向这台服务器的所有在线玩家广播（`birthdays.announce`）。文字可以在 `birthdays` 里修改（`{player}`、`&` 颜色代码）。2 月 29 日的生日在平年 2 月 28 日庆祝。需要 2.0.0-alpha.1 或更新的插件。
-- **生日管理** 组件（OP / owner）：列出所有人的生日，修改、清除（清除后玩家可以重新设置一次）或替玩家设置。
+- 装了 module_social 时，生日在“个人主页”的编辑里设置，“生日”组件只列出最近过生日的人。
+- **生日管理** 组件（`management.birthdays`）：列出所有人的生日，修改、清除（清除后玩家可以重新设置一次）或替玩家设置。
   - **生日礼物**：玩家生日当天在选定的服务器上线时，由控制台依次执行一组命令（每台服务器每天一次；不选服务器 = 全部）。写法和 mcfunction 相似但有区别：每行一条命令（开头的 / 可写可不写），`#` 开头是注释，`wait 秒数` 表示等几秒再执行后面的命令（合计最多 600 秒），`{player}` `{server}` `{date}` 会被替换。“放入示例”提供原版标题、聊天栏全服公告、粒子、烟花、PlayerParticles 联动和送蛋糕的写法；“试发”立即为一名在线玩家执行一次。
   - 礼物以控制台身份执行命令，`birthdays.gift_role` 决定谁可以编辑（`op` 或只有 `owner`），每次修改和试发都记在敏感操作记录里。
 - **用户反馈** 组件：显示后台外壳、各模块和各服务器插件的版本（“复制版本信息”），“前往反馈”打开本仓库的 issue 模板（反馈类型 / 版本 / 问题描述 / 期望效果）。OP / owner 打开网页时会显示新的 issue（`feedback.check_minutes`），有新反馈时所在标签页会出现红点。
@@ -689,6 +714,9 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `update confirm` | 下载并安装最新后台外壳，然后自动重启（不改动 `module/`） |
 | `help` | 命令列表（含模块注册的控制台命令） |
 | `website` / `website renew` | （module_MCwebsite）网页状态 / 立即续期 HTTPS 证书 |
+| `owner token get` / `owner token list` | （module_MCwebsite）生成一次性 owner 提权 token（10 分钟有效）/ 列出有效的 token |
+| `owner id list` / `owner id add <游戏名>` / `owner id remove <游戏名>` | （module_MCwebsite）owner 列表 |
+| `social` | （module_social）游戏互通的服务器、团队数、公共频道人数 |
 
 > `reload` 与 `stop` 后重新启动的区别：`reload` 在同一进程内重建机器人（Matrix 会话、模块、监听端口），不会重新安装依赖、不会替换启动脚本；更新了后端本体（`app/`）时仍需重启。
 
@@ -723,7 +751,7 @@ backend/modules_src/MCserver/module_mcserver/
 backend/modules_src/MCwebsite/module_mcwebsite/
   core/ auth/ servers/ widgets/(含 layout.py 网格布局) settings/ css/ skins/ inventory/icons/
   plugins/ map/ feedback/ export/ share/ audit/ https/ config/ bundled/
-  web/assets/js/  main.js dashboard.js(标签页与网格) design.js(网页风格设计) layout.js widgets/
+  web/assets/js/  main.js dashboard.js(标签页与网格) design.js(组件箱) layout.js widgets/
 src/main/java/dev/serverchatbot/matrixbridge/   插件
   command/ event/ bridge/ config/ net/ protocol/ format/ placeholder/ platform/
   bind/ register/ skin/ web/{auth,player,inventory,skin,files,plugins,pack}/

@@ -21,7 +21,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "modules_src" / "MCwebsite" / "c
 class PureTest(unittest.TestCase):
     def test_example_config(self) -> None:
         raw = load_yaml(EXAMPLE)
-        self.assertEqual(10, raw["config_version"])
+        self.assertEqual(11, raw["config_version"])
         options = WebsiteOptions.from_config(raw, Path("/tmp/d"), Path("/tmp"))
         self.assertTrue(options.css_library_review)
         self.assertTrue(options.birthdays_enabled)
@@ -133,13 +133,12 @@ class Website152Test(WebsiteTest):
                 "name": "蛋糕", "servers": ["survival"],
                 "commands": "# 礼物\n/give {player} cake 1\nwait 2\ntellraw @a \"{player} @ {server}\"\n"}, session=other)
             self.assertEqual(200, status, saved)
-            await self.call("POST", "/api/admin/birthday-gifts", {"name": "别处", "servers": ["nope"], "commands": "say hi"},
-                            session=other)
+            # unknown servers are dropped → all servers, which (2.1.0) only an elevated owner may choose
+            status, error, _ = await self.call("POST", "/api/admin/birthday-gifts",
+                                               {"name": "别处", "servers": ["nope"], "commands": "say hi"}, session=other)
+            self.assertEqual(403, status, error)
             _, admin, _ = await self.call("GET", "/api/widget/birthdays", session=other)
-            self.assertEqual([2, 1], [g["count"] for g in admin["gifts"]])
-            self.assertEqual([], admin["gifts"][1]["servers"])          # unknown servers dropped → all servers
-            await self.call("PUT", f"/api/admin/birthday-gifts/{admin['gifts'][1]['id']}",
-                            {"name": "别处", "commands": "say hi", "enabled": False}, session=other)
+            self.assertEqual([2], [g["count"] for g in admin["gifts"]])
             status, ran, _ = await self.call("POST", f"/api/admin/birthday-gifts/{saved['id']}/test",
                                              {"player": "Steve", "server": "survival"}, session=other)
             self.assertEqual(200, status, ran)
@@ -269,7 +268,7 @@ class Website152Test(WebsiteTest):
         try:
             await self.login("opal", "pw-opal", session=other)
             _, widget, _ = await self.call("GET", "/api/widget/leaderboard", session=other)
-            self.assertTrue(widget["canRename"])
+            self.assertTrue(widget["renameServers"])   # OP of the server it shows
             status, renamed, _ = await self.call("PUT", "/api/leaderboards/names",
                                                  {"board": "statistic_player_kills", "label": "  人头榜 "}, session=other)
             self.assertEqual(200, status, renamed)

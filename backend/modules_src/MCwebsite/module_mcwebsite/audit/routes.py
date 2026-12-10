@@ -7,7 +7,6 @@ from datetime import datetime
 from aiohttp import web
 
 from ..core.http import ApiError
-from ..core.records import rank
 
 
 class AuditRoutes:
@@ -16,8 +15,8 @@ class AuditRoutes:
     async def list_audit(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
         scope = request.query.get("scope", "mine")
-        if scope == "all" and rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 可以查看全部敏感操作记录")
+        if scope == "all":
+            self.require_manage(session, "audit")
         try:
             before = int(request.query.get("before", "0") or 0)
             limit = min(200, max(1, int(request.query.get("limit", "50") or 50)))

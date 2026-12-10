@@ -80,6 +80,12 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     private final Set<UUID> unboundHinted = ConcurrentHashMap.newKeySet();
     private final dev.serverchatbot.matrixbridge.web.WebRequestHandler webRequests =
             new dev.serverchatbot.matrixbridge.web.WebRequestHandler(this);
+    private final dev.serverchatbot.matrixbridge.social.Social social =
+            new dev.serverchatbot.matrixbridge.social.Social(this);
+
+    public dev.serverchatbot.matrixbridge.social.Social social() {
+        return social;
+    }
 
     @Override
     public void onEnable() {

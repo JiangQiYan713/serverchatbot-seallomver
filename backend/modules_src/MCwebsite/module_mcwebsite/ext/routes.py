@@ -9,17 +9,26 @@ from aiohttp import web
 from ..core.http import LOGGER, ApiError
 from ..core.records import rank
 from ..widgets.catalog import Widget, allowed
-from .registry import Viewer
+from .registry import File, Viewer
 
 
 class ExtensionRoutes:
     """Extension widgets, API calls and static files."""
 
     def _viewer(self, session: Any, request: web.Request) -> Viewer:
-        return Viewer(session.name, session.role, bool(session.guest), self.client_ip(request))
+        from ..auth.access import MANAGEMENT_AREAS
+        manage = frozenset(a for a in MANAGEMENT_AREAS if self.can_manage(session, a))
+        return Viewer(session.name, session.role, bool(session.guest), self.client_ip(request),
+                      frozenset(session.ops), manage)
 
-    def extension_widgets(self, role: str) -> list[Widget]:
-        """Widgets of registered extensions this role may see."""
+    def _extension_area(self, widget_id: str) -> str:
+        """``area`` of an extension widget: only those who may manage it see it."""
+        owner = self.website_api.widget_owner(widget_id)
+        return str(owner[1].get("area", "")) if owner else ""
+
+    def extension_widgets(self, session) -> list[Widget]:
+        """Widgets of registered extensions this session (or role) may see."""
+        role = session if isinstance(session, str) else session.role
         result = []
         for extension in self.website_api.extensions():
             visible = getattr(extension, "visible", None)
@@ -37,7 +46,7 @@ class ExtensionRoutes:
 
     async def extension_widget(self, session: Any, request: web.Request, widget_id: str) -> dict[str, Any]:
         owner = self.website_api.widget_owner(widget_id)
-        if owner is None or widget_id not in {w.id for w in self.visible_widgets(session.role)}:
+        if owner is None or widget_id not in {w.id for w in self.visible_widgets(session)}:
             raise ApiError(404, "没有这个组件")
         return await owner[0].widget(widget_id, self._viewer(session, request))
 
@@ -48,9 +57,30 @@ class ExtensionRoutes:
         session = await self._refresh_role(self._require(request))
         data: dict[str, Any] = {}
         if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.can_read_body:
-            data = await self._json(request)
+            if request.content_type in ("application/json", ""):
+                data = await self._json(request)
+            else:   # a file upload, streamed (not limited by the JSON body size)
+                limit = int(getattr(extension, "upload_max_bytes", 0) or 0)
+                if not limit:
+                    raise ApiError(415, "请求格式错误")
+                body = bytearray()
+                async for chunk in request.content.iter_chunked(65536):
+                    body += chunk
+                    if len(body) > limit:
+                        raise ApiError(413, f"文件不能超过 {max(1, limit // 1024 // 1024)} MB")
+                from urllib.parse import unquote
+                data = {"_body": bytes(body), "_type": request.content_type,
+                        "_name": unquote(request.headers.get("X-File-Name", ""))[:200]}
         result = await extension.handle(request.method, request.match_info["path"], self._viewer(session, request),
                                         data, dict(request.query))
+        if isinstance(result, File):
+            from urllib.parse import quote
+            headers = {"Cache-Control": f"private, max-age={result.cache_seconds}" if result.cache_seconds else "no-store"}
+            if result.filename:
+                headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(result.filename)}"
+            else:
+                headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            return web.Response(body=result.body, content_type=result.content_type, headers=headers)
         return web.json_response(result)
 
     async def extension_file(self, request: web.Request) -> web.StreamResponse:

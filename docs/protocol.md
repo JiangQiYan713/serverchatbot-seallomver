@@ -259,3 +259,22 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 | `jcoin.notify` (2.0.0-alpha.2) | `player`, `message` (`&` colours) | `online` |
 
 Plugins that answer the `jcoin.*` actions add `jcoin` to `hello.features`.
+
+## 2.1.0-alpha.1 additions
+
+| `action` | `data` | Result |
+|---|---|---|
+| `social.enable` | `chat`, `whisper`, `join` (booleans) | `online` (names). Until the connection drops, the plugin sends the events below (best effort, not acknowledged, independent of the Matrix bridge settings) |
+| `social.say` | `prefix` (`&` colours), `name`, `html` (the allow-listed subset) or `text` | `players`: a public-channel line `prefix name: message` for everyone on the server (and the console) |
+| `social.tell` | `to`, `from`, `prefix`, `html` or `text` | `delivered`: a private message `prefix from → 你: message` if `to` is online |
+| `web.player` (changed) | — | also `skinTexture` of an online player (website heads) |
+
+Events from the plugin (envelope types, sent with `sendControl`, no `ack`):
+
+| `type` | `payload` |
+|---|---|
+| `social_chat` | `player`, `uuid`, `skinTexture`?, `text` (the message), `line` (the whole chat line with the bridge's chat format), `html`? (that line as Matrix HTML) |
+| `social_whisper` | `player`, `uuid`, `skinTexture`?, `to`, `text` — from `/msg /tell /w /whisper /m /t /pm /dm` and the EssentialsX / CMI variants, only when the target is online |
+| `social_join` | `player`, `uuid`, `skinTexture`? |
+
+module_MCserver 1.5.0 passes message types with a registered prefix to other modules: `minecraft.add_event_listener("social_", callback)` → `await callback(server_id, type, payload)`. Plugins that answer `social.*` add `social` to `hello.features`.

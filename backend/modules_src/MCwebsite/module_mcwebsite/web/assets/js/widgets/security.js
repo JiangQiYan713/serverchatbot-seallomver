@@ -70,7 +70,7 @@ export function renderAdmin(data) {
   } else {
     box.append(el("p", { class: "muted", text: "本站没有开放在网页上修改密码（password.allow_change）。" }));
   }
-  box.append(el("p", { class: "muted small", text: "敏感操作记录在“敏感操作记录”组件里（网页风格设计 → 放进标签页）。" }));
+  box.append(el("p", { class: "muted small", text: "敏感操作记录在“敏感操作记录”组件里（组件箱 → 放进标签页）。" }));
   return box;
 }
 

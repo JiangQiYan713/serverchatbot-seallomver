@@ -15,7 +15,7 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import ApiError
-from ..core.records import Session, rank
+from ..core.records import Session
 from .builtin import BUILTINS
 from .store import CATEGORIES
 
@@ -75,11 +75,10 @@ class CssRoutes:
         slots, active = self._css_state(session.name)
         return slots.get(active, {}).get("css", "")
 
-    @staticmethod
-    def _css_visible(entry: dict[str, Any], session: Session) -> bool:
-        """Entries waiting for review are seen only by their author and OPs."""
+    def _css_visible(self, entry: dict[str, Any], session: Session) -> bool:
+        """Entries waiting for review are seen only by their author and reviewers."""
         return bool(entry.get("approved", 1)) or entry["author"] == session.name.casefold() \
-            or rank(session.role) >= rank("op")
+            or self.can_manage(session, "css")
 
     def _check_css(self, text: str) -> str:
         if len(text.encode("utf-8")) > self.options.max_css_bytes:
@@ -114,7 +113,7 @@ class CssRoutes:
             source = slot["source"]
             if source.startswith("public:") and source[7:].isdigit():
                 entry = self.store.css_entry(int(source[7:]))
-                if entry and (entry["author"] == session.name.casefold() or rank(session.role) >= rank("op")):
+                if entry and (entry["author"] == session.name.casefold() or self.can_manage(session, "css")):
                     own_entries[source] = entry["name"]
         return {
             "slots": [{
@@ -131,7 +130,7 @@ class CssRoutes:
             "maxBytes": self.options.max_css_bytes,
             "library": self.options.css_library,
             "review": self.options.css_library_review,
-            "maxPending": None if rank(session.role) >= rank("op") else self.options.css_pending_per_player,
+            "maxPending": None if self.can_manage(session, "css") else self.options.css_pending_per_player,
             "pending": self.store.css_pending_by(session.name),
         }
 
@@ -235,7 +234,7 @@ class CssRoutes:
         if not css.strip():
             raise ApiError(400, "这个槽位是空的")
         self._check_css(css)
-        is_op = rank(session.role) >= rank("op")
+        is_op = self.can_manage(session, "css")
         review = self.options.css_library_review and not is_op
         limit = self.options.css_pending_per_player
         if review and self.store.css_pending_by(session.name) >= limit:
@@ -282,7 +281,7 @@ class CssRoutes:
 
     def _entry_view(self, entry: dict[str, Any], session: Session) -> dict[str, Any]:
         mine = entry["author"] == session.name.casefold()
-        is_op = rank(session.role) >= rank("op")
+        is_op = self.can_manage(session, "css")
         return {
             "id": entry["id"], "key": f"public:{entry['id']}", "url": f"/api/css/library/{entry['id']}.css",
             "name": entry["name"], "category": entry["category"],
@@ -316,7 +315,7 @@ class CssRoutes:
                        if (not category or e["category"] == category) and self._css_visible(e, session)]
             # waiting for review first (OPs see them all; players only their own)
             entries.sort(key=lambda e: 0 if not e["approved"] or e["has_pending"] else 1)
-        is_op = rank(session.role) >= rank("op")
+        is_op = self.can_manage(session, "css")
         return web.json_response({
             "entries": builtins + [self._entry_view(e, session) for e in entries],
             "review": self.options.css_library_review, "library": self.options.css_library,
@@ -338,7 +337,7 @@ class CssRoutes:
             raise ApiError(404, "公共库里没有这份 CSS")
         text = entry["css"]
         if request.query.get("pending") == "1" and entry.get("pending_css") is not None and (
-                entry["author"] == session.name.casefold() or rank(session.role) >= rank("op")):
+                entry["author"] == session.name.casefold() or self.can_manage(session, "css")):
             text = entry["pending_css"]
         return web.Response(text=text, content_type="text/css", headers={"Cache-Control": "no-store"})
 
@@ -362,7 +361,7 @@ class CssRoutes:
         entry = self.store.css_entry(int(request.match_info["id"]))
         if entry is None:
             raise ApiError(404, "公共库里没有这份 CSS")
-        if entry["author"] != session.name.casefold() and rank(session.role) < rank("op"):
+        if entry["author"] != session.name.casefold() and not self.can_manage(session, "css"):
             raise ApiError(403, "只能修改自己发布的 CSS")
         return session, entry
 
@@ -384,8 +383,7 @@ class CssRoutes:
         """OP: {"approve": true} publishes the entry / its new content; false rejects it
         (a new entry is deleted, a change is dropped)."""
         session = await self._refresh_role(self._library_session(request))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP / owner 可以审核")
+        self.require_manage(session, "css")
         entry = self.store.css_entry(int(request.match_info["id"]))
         if entry is None:
             raise ApiError(404, "公共库里没有这份 CSS")

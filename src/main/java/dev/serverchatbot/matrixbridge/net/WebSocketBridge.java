@@ -260,7 +260,10 @@ public final class WebSocketBridge implements AutoCloseable {
         features.add("module_request");
         // 2.0.0-alpha.2: answers module_jcoin's jcoin.sync / jcoin.check / jcoin.notify
         features.add("jcoin");
+        // 2.1.0: answers module_social's social.enable / social.say / social.tell
+        features.add("social");
         hello.add("features", features);
+        plugin.social().reset();
         hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
         transmit(webSocket, codec.encode(codec.create("hello", config.serverId(), hello)));
 

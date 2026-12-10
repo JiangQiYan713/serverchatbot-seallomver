@@ -109,7 +109,7 @@ export function tokenizeCommands(source) {
   return out;
 }
 
-// 代币任务的条件（每行一个）：# 注释、第一个词（papi / ajlb / parkour / server / start / progress）、
+// 代币任务的条件（每行一个）：# 注释、第一个词（papi / ajlb / parkour / team / server / start / progress）、
 // %变量%、比较符、数字和时间。
 export function tokenizeConditions(source) {
   const out = [];
@@ -129,7 +129,7 @@ export function tokenizeConditions(source) {
       else if ((match = /^%[^%\s]+%/.exec(part))) push("variable", match[0]);
       else if ((match = /^(>=|<=|==|!=|>|<)/.exec(part)) || (match = /^(between|contains)\b/.exec(part))) push("important", match[0]);
       else if ((match = /^-?\d+(?::\d+)?(?:\.\d+)?(?:ms|s|m)?\b/.exec(part))) push("number", match[0]);
-      else if ((match = /^\S+/.exec(part))) push(first ? "atrule" : /^(finish|best|any|period|hidden|auto|alltime|hourly|daily|weekly|monthly|yearly)$/.test(match[0]) ? "property" : "value", match[0]);
+      else if ((match = /^\S+/.exec(part))) push(first ? "atrule" : /^(finish|best|any|contribute|period|hidden|auto|alltime|hourly|daily|weekly|monthly|yearly)$/.test(match[0]) ? "property" : "value", match[0]);
       if (!/^\s/.test(match[0])) first = false;
       i += match[0].length;
     }

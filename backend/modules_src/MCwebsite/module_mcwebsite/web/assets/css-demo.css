@@ -22,7 +22,7 @@
   --radius: 10px;           /* 卡片和弹窗的圆角 */
   --gap: 16px;              /* 大块之间的间距 */
   --cell-gap: 6px;          /* 组件与网格线之间的间隙 */
-  --grid-line: rgb(59 130 246 / .25);  /* 网页风格设计时的网格线 */
+  --grid-line: rgb(59 130 246 / .25);  /* 组件箱时的网格线 */
   --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;  /* 字体 */
 
   /* CSS 编辑区（本组件）的配色 */
@@ -72,7 +72,7 @@ h2 { font-size: 18px; }  h3 { font-size: 15px; }
 .tab-button { }                                    标签页按钮
 .tab-button.active { background: var(--accent); }  当前标签页
 .tab-button.share-tab { }                          “文件分享”
-.design-button { }                                 “网页风格设计”
+.design-button { }                                 “组件箱”
 .account .badge { }                                右上角的身份标记
 */
 

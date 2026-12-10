@@ -1,6 +1,6 @@
 # module_jcoin：游戏代币（与游戏名绑定）、代币任务、PlaceholderAPI 变量 %jcoin_value% / %jcoin_top%
 name: jcoin
-version: 1.0.0-alpha.1
+version: 1.1.0-alpha.1
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
 min_shell: 1.3.0-alpha.1

@@ -125,6 +125,10 @@ class PluginConnection:
         if message_type == "module_response":
             self._accept_plugin_response(server_id, payload)
             return
+        for prefix, callback in list(self.event_listeners.items()):
+            if message_type.startswith(prefix):
+                self._spawn(self._call_listener(callback, server_id, message_type, payload))
+                return
 
         source = (
             "minecraft"
@@ -169,6 +173,12 @@ class PluginConnection:
                 LOGGER.warning("忽略来自 %s 的未知消息类型: %s", server_id, message_type)
         except Exception:
             LOGGER.exception("处理来自 %s 的 %s 消息失败", server_id, message_type)
+
+    async def _call_listener(self, callback: Any, server_id: str, message_type: str, payload: dict[str, Any]) -> None:
+        try:
+            await callback(server_id, message_type, payload)
+        except Exception:
+            LOGGER.exception("模块处理来自 %s 的 %s 失败", server_id, message_type)
 
     def _validate_hello(self, server_id: str, payload: dict[str, Any]) -> None:
         server = self.database.get_server(server_id)

@@ -7,7 +7,7 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import ApiError
-from ..core.records import Session, rank
+from ..core.records import Session
 from .catalog import CATEGORY_NAMES, classify, dynmap_addons
 from .latest import compare
 
@@ -58,7 +58,8 @@ class PluginRoutes:
 
     async def _widget_plugins(self, session: Session) -> dict[str, Any]:
         placeholder_plugins = set(self.options.integration_placeholders)
-        servers = self._servers()
+        # plugin lists are server data: only the servers whose op-list has this player
+        servers = [s for s in self._servers() if session.server_op(s["serverId"])]
         reports = await asyncio.gather(*(self.server_plugins(s) for s in servers))
         result = []
         everything: list[dict[str, Any]] = []
@@ -92,12 +93,13 @@ class PluginRoutes:
     async def check_plugins(self, request: web.Request) -> web.StreamResponse:
         """Looks every plugin up again, ignoring the cache."""
         session = await self._refresh_role(self._require(request, player=True))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 和 owner 可以检查插件")
+        servers = [s for s in self._servers() if session.server_op(s["serverId"])]
+        if not servers:
+            raise ApiError(403, "只有服务器的 OP 可以检查插件")
         if not self.options.plugins_check_latest:
             raise ApiError(403, "本站关闭了插件最新版本查询（plugins.check_latest）")
         everything = []
-        for server in self._servers():
+        for server in servers:
             report = await self.server_plugins(server)
             everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
         started = self.latest_versions.schedule(everything, force=True)

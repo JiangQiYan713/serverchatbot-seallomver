@@ -15,7 +15,7 @@
 #         ajLeaderboards（排行榜组件）、
 #         ViaVersion / ViaBackwards / ViaRewind 等跨版本插件（服务器概况里的兼容客户端版本范围）
 
-config_version: 10
+config_version: 11
 
 site:
   # 网页标题
@@ -52,10 +52,29 @@ login:
   max_failures_per_ip: 10
   max_failures_per_account: 5
 
-# 网站 owner：在这里列出游戏名，并且必须同时是该服务器的 OP（ops.json）。
-# 组件权限：player 组件所有登录玩家可见；op 组件只有 OP 可见；owner 组件只有 owner 可见。
+# 权限（2.1.0 起）：
+# - OP 只能管理自己在其 OP 列表（ops.json）里的服务器的数据（背包、领地、排行榜、在线玩家……），
+#   每台服务器的 OP 列表各自独立。
+# - owner：游戏名在 owner 列表里的玩家，登录后还要在“会话管理”组件里输入提权 token
+#   才有 owner 权限（所有服务器 + 全站管理）；没提权时和普通玩家 / OP 一样，只看各服务器的 OP 列表。
+#   token 只能在后台控制台获取：owner token get（10 分钟内有效，只能激活一个会话一次）。
+#   owner 列表用后台命令管理：owner id list / owner id add <游戏名> / owner id remove <游戏名>。
+# 下面的 owners 只在第一次启动 2.1.0+ 时导入 owner 列表，之后修改这里不再生效。
 owners: []
 #  - "Steve"
+
+# 全站管理（不属于某一台服务器的功能）由谁管理：
+#   owner  只有已提权的 owner（默认）
+#   op     任一服务器的 OP 也可以
+management:
+  css: owner          # CSS 公共库审核、编辑别人的公共 CSS
+  skins: owner        # 服务器皮肤库管理
+  share: owner        # 文件分享：标签、删除别人的文件
+  birthdays: owner    # 生日管理（修改别人的生日、生日礼物）
+  feedback: owner     # 用户反馈：处理与提醒
+  audit: owner        # 全部敏感操作记录
+  jcoin: owner        # 代币管理（module_jcoin）
+  social: owner       # 社交管理（module_social：频道协管、团队贡献库记录）
 
 player_info:
   # 账号信息组件中显示的 PlaceholderAPI 变量（名称: 变量）。插件逐个解析，

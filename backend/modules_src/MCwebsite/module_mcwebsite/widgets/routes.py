@@ -41,7 +41,7 @@ class WidgetRoutes:
         # Unknown and forbidden widgets look the same to the browser.
         if widget is None or not allowed(widget, session.role):
             raise ApiError(404, "没有这个组件")
-        if widget.id not in {w.id for w in self.visible_widgets(session.role)}:
+        if widget.id not in {w.id for w in self.visible_widgets(session)}:
             raise ApiError(404, "没有这个组件")
         handler = getattr(self, f"_widget_{widget.id}")
         if widget.id == "account":
@@ -136,17 +136,25 @@ class WidgetRoutes:
         return {"name": session.name, "servers": self._inventory_servers()}
 
     async def _widget_inventories(self, session: Session) -> dict[str, Any]:
+        # other players' inventories: only on the servers whose op-list has this player
         online = []
         for server, data in await self._overviews():
-            online += [{"name": p["name"], "server": server["serverId"]} for p in (data or {}).get("players") or []]
-        return {"online": online, "servers": self._inventory_servers()}
+            if session.server_op(server["serverId"]):
+                online += [{"name": p["name"], "server": server["serverId"]} for p in (data or {}).get("players") or []]
+        return {"online": online,
+                "servers": [s for s in self._inventory_servers() if session.server_op(s["id"])]}
 
     async def _widget_online(self, session: Session) -> dict[str, Any]:
         servers = [{"id": server["serverId"], "name": server["displayName"], **(data or {"error": "无法连接"})}
-                   for server, data in await self._overviews()]
+                   for server, data in await self._overviews() if session.server_op(server["serverId"])]
         if not servers:
             raise ApiError(503, "MC 服务器当前没有连接")
         return {"servers": servers}
+
+    async def _widget_sessions(self, session: Session) -> dict[str, Any]:
+        return {"name": session.name, "guest": session.guest, "role": session.role,
+                "ownerId": not session.guest and self.is_owner_id(session.name), "elevated": session.owner,
+                "opServers": [s["displayName"] for s in self.op_server_list(session)]}
 
     async def _widget_site(self, session: Session) -> dict[str, Any]:
         return {
@@ -170,4 +178,4 @@ class WidgetRoutes:
         return {"canChange": self.options.password_change, "minLength": self.options.password_min_length}
 
     async def _widget_audit(self, session: Session) -> dict[str, Any]:
-        return {"canDelete": session.role == "owner", "entries": self.store.audit_entries(limit=30)}
+        return {"canDelete": session.owner, "entries": self.store.audit_entries(limit=30)}

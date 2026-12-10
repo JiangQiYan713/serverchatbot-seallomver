@@ -57,6 +57,8 @@ class MinecraftModule(PluginConnection, ServerHealth, ServerStartup, PlayerEvent
         self.expired_board_queries: dict[str, float] = {}
         self.board_last_request: dict[str, float] = {}
         self.ingame_commands: dict[str, InGameCommand] = {}
+        # message type prefix (e.g. "social_") → async callback(server_id, type, payload), 1.5.0+
+        self.event_listeners: dict[str, Any] = {}
         self.plugin_requests: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         saved_avatar_mode = self.database.get_setting("avatar_display_mode")
         self.avatar_display_mode = (

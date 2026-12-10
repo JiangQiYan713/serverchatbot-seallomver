@@ -12,7 +12,7 @@
   --ok: #16a34a;
   --radius: 10px;
   --gap: 16px;
-  --cell-gap: 6px;          /* 组件与网格线之间的间隙（网页风格设计里可以关掉） */
+  --cell-gap: 6px;          /* 组件与网格线之间的间隙（组件箱里可以关掉） */
   --grid-line: rgb(59 130 246 / .25);
   --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   /* CSS 编辑区的配色（类似 Notepad++ 的默认样式） */
@@ -135,7 +135,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
   .board > .card.no-gap { border-radius: var(--radius); }
 }
 
-/* 网页风格设计（编辑状态） */
+/* 组件箱（编辑状态） */
 .design-panel { margin: 0 var(--cell-gap) 12px; }
 .design-head { flex-wrap: wrap; align-items: center !important; }
 .design-head h2 { margin: 0; }
@@ -170,6 +170,9 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .other-sessions { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
 .other-sessions > p { margin: 0; }
 .session-row.first { border-color: var(--danger); }
+.owner-box { display: grid; gap: 6px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; }
+.owner-box.elevated { border-style: solid; border-color: var(--accent); }
+.owner-box input { flex: 1; min-width: 0; }
 button.danger:not(.ghost) { background: var(--danger); border-color: var(--danger); color: #fff; }
 .big { font-size: 32px; font-weight: 600; line-height: 1.1; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
@@ -510,7 +513,7 @@ table.audit td, table.audit th { font-size: 13px; }
 .birthday-mine { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 16px; }
 .birthday-table tr.today td { background: color-mix(in srgb, #f5c542 22%, transparent); }
 .gift-list li { align-items: flex-start; }
-/* 网页风格设计：组件依赖（OP / owner 点标题栏的“依赖”展开） */
+/* 组件箱：组件依赖（OP / owner 点标题栏的“依赖”展开） */
 .design-deps { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; padding: 8px 10px; font-size: 13px;
   background: var(--card); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); }
 .design-deps p { margin: 0 0 4px; }

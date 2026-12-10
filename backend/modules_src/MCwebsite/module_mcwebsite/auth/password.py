@@ -16,7 +16,6 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import PLAYER_NAME, ApiError
-from ..core.records import rank
 
 RULE_MESSAGES = {
     "PASSWORD_LENGTH": "密码长度不符合服务器要求",
@@ -87,22 +86,21 @@ class PasswordRoutes:
 
     async def change_password_as_admin(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
-        if rank(session.role) < rank("op"):
-            raise ApiError(404, "没有这个功能")
         server = self._password_server()
+        if not session.server_op(server["serverId"]):
+            raise ApiError(403, f"只有 {server['displayName']}（登录用的服务器）的 OP 可以修改别人的密码")
         data = await self._json(request)
         target = str(data.get("player", "")).strip()
         if not PLAYER_NAME.fullmatch(target):
             raise ApiError(400, "玩家名无效")
         new = self._check_new_password(target, data.get("new"))
         info = await self._request(server["serverId"], "web.player", {"player": target})
-        target_role = self._role_for({**info, "name": target})
+        protected = bool(info.get("op")) or self.is_owner_id(target)
         ip = self.client_ip(request)
-        if target.casefold() != session.name.casefold() and rank(target_role) >= rank("op") \
-                and session.role != "owner":
+        if target.casefold() != session.name.casefold() and protected and not session.owner:
             self.store.audit(session.name, session.role, "password.admin", target=target,
                              server=server["serverId"], ip=ip, ok=False, detail={"error": "需要 owner 权限"})
-            raise ApiError(403, "修改 OP 或 owner 的密码需要 owner 权限")
+            raise ApiError(403, "修改 OP 或 owner 的密码需要已提权的 owner")
         try:
             await self._change(server, {"player": target, "newPassword": new})
         except ApiError as error:

@@ -29,6 +29,17 @@ class MinecraftAPI:
     def unregister_ingame_command(self, name: str) -> None:
         self._module.ingame_commands.pop(name.casefold(), None)
 
+    def add_event_listener(self, prefix: str, callback: Any) -> None:
+        """1.5.0+: messages from the plugins whose type starts with ``prefix``
+        (e.g. ``social_`` from module_social's plugin feature) go to
+        ``await callback(server_id, message_type, payload)`` instead of being
+        ignored as unknown. They are best-effort (not acknowledged)."""
+        self._module.event_listeners[prefix] = callback
+
+    def remove_event_listener(self, prefix: str, callback: Any = None) -> None:
+        if callback is None or self._module.event_listeners.get(prefix) is callback:
+            self._module.event_listeners.pop(prefix, None)
+
     def player_name_for(self, matrix_id: str) -> str | None:
         """The first Minecraft name bound to a Matrix account, if any."""
         binding = self._module.database.get_binding_by_matrix(matrix_id)

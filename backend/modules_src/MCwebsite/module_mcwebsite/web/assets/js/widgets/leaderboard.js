@@ -44,6 +44,7 @@ export function renderLeaderboard(data) {
     if (!last) return;
     const needle = search.value.trim().toLowerCase();
     const boards = last.boards.filter((b) => !needle || b.label.toLowerCase().includes(needle) || b.board.toLowerCase().includes(needle));
+    data.canRename = (data.renameServers || []).includes(server);   // OPs of this server
     result.replaceChildren(...boards.map((board) => boardCard(board, data, data.name, rename)));
     if (!last.boards.length) result.append(el("p", { class: "muted", text: "这台服务器还没有排行榜（用 /ajlb add <变量> 添加）。" }));
     else if (!boards.length) result.append(el("p", { class: "muted", text: "没有符合条件的排行榜。" }));
@@ -54,7 +55,7 @@ export function renderLeaderboard(data) {
     const label = prompt(`“${board.board}”在网页上显示的名称（留空恢复自动名称）：`, board.label === board.board ? "" : board.label);
     if (label === null) return;
     try {
-      const result = await api("PUT", "/api/leaderboards/names", { board: board.board, label });
+      const result = await api("PUT", "/api/leaderboards/names", { board: board.board, label, server });
       for (const b of last.boards) if (b.board === board.board) b.label = result.label;
       draw();
     } catch (error) { status.textContent = error.message; }

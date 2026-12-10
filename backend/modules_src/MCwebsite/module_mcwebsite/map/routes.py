@@ -26,7 +26,7 @@ import aiohttp
 from aiohttp import web
 
 from ..core.http import LOGGER, ApiError
-from ..core.records import Session, rank
+from ..core.records import Session
 
 MAP_CSP = (
     "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src * data: blob:; "
@@ -109,7 +109,7 @@ class MapRoutes:
                 "embed": f"/map/{key}/{entry['id']}/" if target and self.options.dynmap_embed else "",
             })
         link = self.options.dynmap_url if not self.options.dynmap_embed else ""
-        return {"servers": servers, "link": link, "isOp": rank(session.role) >= rank("op")}
+        return {"servers": servers, "link": link, "opServers": sorted(s["id"] for s in servers if session.server_op(s["id"]))}
 
     async def map_residences(self, request: web.Request) -> web.StreamResponse:
         """GET ?server=<id>: the Residence claims the player owns or is a member of on
@@ -119,7 +119,7 @@ class MapRoutes:
         server = next((s for s in self.data_servers("Residence") if s["serverId"] == server_id), None)
         if server is None:
             raise ApiError(404, "这台服务器没有安装 Residence")
-        is_op = rank(session.role) >= rank("op")
+        is_op = session.server_op(server_id)   # all claims: OPs of this server only
         data = await self._request(server_id, "web.residences", {"player": session.name, "all": is_op})
         claims = []
         for raw in (data.get("residences") or [])[:500]:

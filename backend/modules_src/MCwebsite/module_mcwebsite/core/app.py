@@ -26,6 +26,7 @@ from ..ext.registry import WebsiteAPI
 from ..ext.routes import ExtensionRoutes
 from ..export.routes import ExportRoutes
 from ..feedback.routes import FeedbackRoutes
+from ..heads.routes import HeadRoutes
 from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
@@ -47,7 +48,7 @@ from .http import (
 from .security import WebSecurity
 
 
-class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes,
+class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes, HeadRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
              LeaderboardRoutes, BirthdayRoutes, ExtensionRoutes):
@@ -107,6 +108,9 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_put("/api/settings", self.save_settings)
         app.router.add_get("/api/sessions", self.list_sessions)
         app.router.add_delete("/api/sessions/{id}", self.revoke_session)
+        app.router.add_post("/api/owner/elevate", self.owner_elevate)
+        app.router.add_post("/api/owner/drop", self.owner_drop)
+        app.router.add_get("/api/head/{name}", self.player_head)
         app.router.add_get("/api/css", self.get_css)
         app.router.add_get("/api/css/slots", self.css_slots)
         app.router.add_put(r"/api/css/slots/{slot:\d}", self.save_css_slot)

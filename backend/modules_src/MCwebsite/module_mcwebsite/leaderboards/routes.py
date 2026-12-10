@@ -66,14 +66,17 @@ class LeaderboardRoutes:
             raise ApiError(503, f"没有已连接的服务器装有 {PLUGIN}")
         return {"servers": servers, "types": TYPES, "top": self.options.leaderboards_top,
                 "signedIn": rank(session.role) >= rank("player"), "name": session.name,
-                "canRename": rank(session.role) >= rank("op")}
+                # labels are per board on each server: OPs of that server rename them
+                "renameServers": sorted(s["id"] for s in servers if session.server_op(s["id"]))}
 
     async def rename_leaderboard(self, request: web.Request) -> web.StreamResponse:
         """OP: {"board": "...", "label": "..."}; an empty label goes back to the automatic name."""
         session = await self._refresh_role(self._require(request, player=True))
-        if rank(session.role) < rank("op") or self.leaderboard_tier() is None:
-            raise ApiError(403, "只有 OP / owner 可以修改排行榜名称")
+        if self.leaderboard_tier() is None:
+            raise ApiError(404, "没有这个组件")
         data = await self._json(request)
+        server = self.server_for(str(data.get("server", "")) or None, PLUGIN)
+        self.require_server_op(session, server["serverId"])
         board = str(data.get("board", "")).strip()
         label = " ".join(str(data.get("label", "")).split())[:40]
         if not board or len(board) > 100:

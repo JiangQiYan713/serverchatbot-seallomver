@@ -20,6 +20,13 @@ _TAG_NAME = re.compile(r"[^\x00-\x1f\x7f/\\<>]{1,24}")
 _BRIDGE = "MatrixChatBridge"
 
 
+
+def admin(viewer: Any) -> bool:
+    """May manage coins: management.jcoin of module_MCwebsite 2.1.0+ (elevated
+    owners, or OPs of any server when set to op); older websites: any OP."""
+    can = getattr(viewer, "can", None)
+    return bool(can("jcoin")) if callable(can) else bool(viewer.is_op)
+
 class JcoinWeb:
     name = "jcoin"
     script = "jcoin.js"
@@ -32,7 +39,7 @@ class JcoinWeb:
          "min_w": 4, "min_h": 4, "w": 5, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "jcoin", "MCserver"], "plugins": [_BRIDGE],
                           "optional": ["PlaceholderAPI", "ajLeaderboards", "Parkour"]}},
-        {"id": "jcoin_admin", "title": "代币管理", "tier": "op",
+        {"id": "jcoin_admin", "title": "代币管理", "tier": "op", "area": "jcoin",
          "description": "代币名称、转账税率、修改玩家代币、任务标签和任务（条件、周期、奖励）",
          "min_w": 5, "min_h": 5, "w": 7, "h": 7,
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE]}},
@@ -83,13 +90,13 @@ class JcoinWeb:
                 return await self._transfer(viewer, data)
             if route == ("GET", "tasks"):
                 player = query.get("player") or viewer.name
-                if player.casefold() != viewer.name.casefold() and not viewer.is_op:
-                    raise self._error(403, "只有 OP / owner 可以查看他人的任务历史")
+                if player.casefold() != viewer.name.casefold() and not admin(viewer):
+                    raise self._error(403, "只有代币管理员可以查看他人的任务历史")
                 if not PLAYER.fullmatch(player):
                     raise self._error(400, "玩家名无效")
                 return self._tasks_view(viewer, player)
-            if not viewer.is_op:
-                raise self._error(403, "只有 OP / owner 可以管理代币")
+            if not admin(viewer):
+                raise self._error(403, "只有代币管理员（management.jcoin）可以管理代币")
             return await self._admin(method, path, viewer, data, query)
         except BalanceError as error:
             raise self._error(409, str(error)) from error
@@ -186,13 +193,13 @@ class JcoinWeb:
             tasks.append({
                 "id": task["id"], "name": task["name"], "description": task["description"], "tag": task["tag_id"],
                 "tagPath": paths.get(task["tag_id"], ""), "period": task["period"], "periodName": period_name(task["period"]),
-                "reward": None if task["reward_hidden"] and not viewer.is_op else task["reward"],
+                "reward": None if task["reward_hidden"] and not admin(viewer) else task["reward"],
                 "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": bar,
             })
         history = [{"task": c["task_name"], "tag": c["tag_id"], "tagPath": paths.get(c["tag_id"], ""), "at": int(c["at"] * 1000),
                     "reward": c["reward"], "period": c["period_key"], "server": c["server"]}
                    for c in store.completions(player, limit=200)]
-        return {"player": player, "self": player.casefold() == viewer.name.casefold(), "canViewOthers": viewer.is_op,
+        return {"player": player, "self": player.casefold() == viewer.name.casefold(), "canViewOthers": admin(viewer),
                 "coin": self.module.coin_name, "tags": store.tags(), "tasks": tasks, "history": history,
                 "checkSeconds": self.module.options.check_seconds,
                 "checking": bool(self.module.jcoin_servers())}
@@ -338,7 +345,7 @@ class JcoinWeb:
                 "conditions": text, "enabled": int(enabled), "sort": int(data.get("sort") or 0) if not isinstance(data.get("sort"), bool) else 0}
 
 
-EXAMPLE_CONDITIONS = """# 每行一个条件或设置，全部条件同时满足时任务自动完成；# 后面是注释。只有 OP / owner 能看到这里。
+EXAMPLE_CONDITIONS = """# 每行一个条件或设置，全部条件同时满足时任务自动完成；# 后面是注释。只有代币管理员能看到这里。
 # —— 条件 ——
 # papi %变量% 比较符 值        PlaceholderAPI 变量（玩家在线的那台服务器上解析）
 #     比较符：>= > <= < == != between（两个数） contains（包含文字）
@@ -351,6 +358,8 @@ papi %player_level% >= 15
 # parkour finish any 1
 # parkour best 跑酷名 <= 分:秒      Parkour 的个人最好成绩（%parkour_player_personal_best_<跑酷名>_milliseconds%）
 # parkour best course1 <= 1:30
+# team contribute >= 数     本周期内给自己的团队贡献的代币（需要 module_social）
+# team contribute >= 500
 # —— 设置 ——
 # server 服务器ID …     只在这些服务器上检查（默认全部）
 # start 0               进度条起始值：目标 >= 15、起始 0、当前 2 → 显示 2/15

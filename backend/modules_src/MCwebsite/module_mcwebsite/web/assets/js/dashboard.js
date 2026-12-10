@@ -112,7 +112,7 @@ export function renderBoard(layout, tabId) {
   const app = document.getElementById("app");
   if (!tab) {
     loaded.clear();
-    app.replaceChildren(el("p", { class: "muted center", text: "还没有可以显示的标签页。点右上角“网页风格设计”添加。" }));
+    app.replaceChildren(el("p", { class: "muted center", text: "还没有可以显示的标签页。点右上角“组件箱”添加。" }));
     return;
   }
   const known = new Map(me.widgets.map((w) => [w.id, w]));
@@ -120,7 +120,7 @@ export function renderBoard(layout, tabId) {
   if (!items.length) {
     loaded.clear();
     app.replaceChildren(el("p", { class: "muted center",
-      text: `“${tab.name}”里还没有组件。点右上角“网页风格设计”，把组件放进这个标签页。` }));
+      text: `“${tab.name}”里还没有组件。点右上角“组件箱”，把组件放进这个标签页。` }));
     return;
   }
   const grid = board(items);

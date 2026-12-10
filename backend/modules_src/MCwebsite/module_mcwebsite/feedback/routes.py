@@ -10,7 +10,7 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import LOGGER
-from ..core.records import Session, rank
+from ..core.records import Session
 
 TEMPLATE = "feedback.yml"
 NEW_ISSUE_GRACE = 7 * 86400  # never-seen accounts: issues of the last week count as new
@@ -80,7 +80,7 @@ class FeedbackRoutes:
         self._issues = {"checked": time.time(), "items": issues, "error": ""}
 
     def feedback_unread(self, session: Session) -> int:
-        if session.guest or rank(session.role) < rank("op"):
+        if not self.can_manage(session, "feedback"):
             return 0
         self.refresh_issues()
         seen = self._feedback_seen(session.name)
@@ -104,7 +104,7 @@ class FeedbackRoutes:
             "servers": servers,
             "links": self._repository_links(),
         }
-        if rank(session.role) >= rank("op") and not session.guest:
+        if self.can_manage(session, "feedback"):
             self.refresh_issues()
             seen = self._feedback_seen(session.name)
             items = [{**issue, "new": issue["created"] > seen, "created": int(issue["created"] * 1000)}

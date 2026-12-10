@@ -25,6 +25,8 @@ class Widget:
 
 WIDGETS: tuple[Widget, ...] = (
     Widget("server", "服务器概况", "guest", description="在线人数、版本", min_w=3, min_h=2, w=4, h=3),
+    Widget("sessions", "会话管理", "guest", description="退出当前账号、其它设备的登录、owner 提权",
+           min_w=3, min_h=2, w=4, h=4),
     Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量",
            min_w=3, min_h=3, w=4, h=5),
     Widget("skin", "皮肤", "player", requires="SkinsRestorer",
@@ -60,12 +62,13 @@ WIDGETS: tuple[Widget, ...] = (
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
 
-# What each widget needs, shown to OPs in 网页风格设计 (the "依赖" button on a
+# What each widget needs, shown to OPs in 组件箱 (the "依赖" button on a
 # widget's title bar): backend modules, plugins that at least one connected MC
 # server must have (MatrixChatBridge = this project's plugin), optional ones.
 _BRIDGE = "MatrixChatBridge"
 DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
     "server": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("ViaVersion",)},
+    "sessions": {"modules": ("MCwebsite",)},
     "account": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("PlaceholderAPI",)},
     "skin": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "SkinsRestorer")},
     "inventory": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
@@ -191,6 +194,7 @@ def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
     layout = normalise_layout(raw.get("layout"), sizes(visible), keep_hidden=hidden)
     for tab in layout["tabs"]:
         tab["widgets"] = [item for item in tab["widgets"] if item["id"] not in hidden]
+    _place_sessions(raw, layout, visible)
     # 2.0.0-alpha.2: the theme is chosen with the built-in looks of the CSS library
     return {"theme": "auto", "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
             "css": _css_choice(raw.get("css"))}
@@ -231,4 +235,18 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
         "layout": normalise_layout(layout, sizes(visible), keep_hidden=hidden),
         "css": _css_choice(previous.get("css")),
         **({key: previous[key] for key in ("feedbackSeen", "cssSlots") if key in previous}),
+        # the 会话管理 widget was offered once (2.1.0); removing it afterwards is the player's choice
+        "sessionsPlaced": True,
     }
+
+
+def _place_sessions(raw: dict[str, Any], layout: dict[str, Any], visible: list[Widget]) -> None:
+    """2.1.0: logging out moved from the design panel into the 会话管理 widget;
+    it is put on the first tab once, below what is there."""
+    if raw.get("sessionsPlaced") or not layout["tabs"] or "sessions" not in {w.id for w in visible}:
+        return
+    if any(item["id"] == "sessions" for tab in layout["tabs"] for item in tab["widgets"]):
+        return
+    tab = layout["tabs"][0]
+    bottom = max((item["y"] + item["h"] for item in tab["widgets"]), default=0)
+    tab["widgets"].append({"id": "sessions", "x": 0, "y": bottom, "w": 4, "h": 4, "gap": None})

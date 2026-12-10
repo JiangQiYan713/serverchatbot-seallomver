@@ -34,10 +34,22 @@ ACTIONS = {
     "skin.library.import": "从游戏服务器导入皮肤库",
     "https.change": "修改 HTTPS 证书设置",
     "session.revoke": "退出其它设备的登录",
+    "owner.elevate": "owner 提权",
+    "owner.drop": "放弃 owner 提权",
+    "owner.token": "生成 owner 提权 token（后台）",
+    "owner.id.add": "加入 owner 列表（后台）",
+    "owner.id.remove": "移出 owner 列表（后台）",
     # module_jcoin
     "jcoin.balance": "修改玩家的代币",
     "jcoin.settings": "修改代币设置（名称、税率）",
     "jcoin.task": "管理代币任务和标签",
+    # module_social
+    "social.moderator": "设置 / 取消频道协管",
+    "social.mute": "频道禁言 / 解除禁言",
+    "social.ban": "频道拉黑 / 解除拉黑",
+    "social.hide": "隐藏他人的频道消息",
+    "social.bridge": "修改公共频道的服务器桥接",
+    "social.team": "管理团队（解散、贡献库记录）",
 }
 
 

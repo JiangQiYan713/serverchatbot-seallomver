@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -39,6 +41,9 @@ class WebsiteModule(BridgeModule):
         self.website_api = WebsiteAPI()
         context.provide("website", self.website_api)
         context.console_command("website", self._console, "website [status|renew]  网页模块状态 / 立即续期证书")
+        context.console_command(
+            "owner", self._owner_console,
+            "owner token get|list  /  owner id list|add <游戏名>|remove <游戏名>  网页 owner 提权 token 与 owner 列表")
 
     def _minecraft(self) -> Any | None:
         return self.context.service("minecraft")
@@ -64,8 +69,9 @@ class WebsiteModule(BridgeModule):
             self.website_api,
         )
         store = self.store
-        self.website_api.bind(lambda *args, **kwargs: store.audit(*args, **kwargs),
-                              lambda: frozenset(self.options.owners))
+        self._import_owners()
+        self.website_api.bind(lambda *args, **kwargs: store.audit(*args, **kwargs), store.owner_keys,
+                              self.app)
         self.app.https_admin = self
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()
@@ -99,6 +105,68 @@ class WebsiteModule(BridgeModule):
         if self.store is not None:
             self.store.close()
             self.store = None
+
+    # ------------------------------------------------------- owners
+
+    def _import_owners(self) -> None:
+        """2.1.0: the owner list moved from config_MCwebsite.yml (owners) into
+        website.db, managed with ``owner id add/remove``; imported once."""
+        store = self.store
+        assert store is not None
+        if store.site_flag("owners_imported"):
+            return
+        for name in sorted(self.options.owners):
+            store.add_owner_id(name, "config")
+        store.set_site_flag("owners_imported", "1")
+        if self.options.owners:
+            self.context.logger.info("已把 config_MCwebsite.yml 的 owners（%s）导入 owner 列表；"
+                                     "之后用后台命令 owner id add/remove 管理。", "、".join(sorted(self.options.owners)))
+
+    async def _owner_console(self, args: str) -> None:
+        log = self.context.logger
+        store = self.store
+        if store is None:
+            log.warning("网页模块没有运行")
+            return
+        words = args.split()
+        if words[:2] == ["token", "get"]:
+            token, expires = store.create_owner_token()
+            log.warning("owner 提权 token（%s 前有效，只能激活一个会话一次）：%s",
+                        time.strftime("%H:%M:%S", time.localtime(expires)), token)
+            log.info("在网页“会话管理”组件里输入它。后台只保存它的哈希，10 分钟后自动删除。")
+            store.audit("后台控制台", "console", "owner.token")
+            return
+        if words[:2] == ["token", "list"]:
+            tokens = store.owner_tokens()
+            if not tokens:
+                log.info("没有有效的提权 token")
+            for item in tokens:
+                state = (f"已被 {item['used_by']} 于 {time.strftime('%H:%M:%S', time.localtime(item['used_at']))} 使用"
+                         if item["used_by"] else "未使用")
+                log.info("token %s…  创建 %s，%s 过期，%s", item["token_hash"][:8],
+                         time.strftime("%H:%M:%S", time.localtime(item["created"])),
+                         time.strftime("%H:%M:%S", time.localtime(item["expires"])), state)
+            return
+        if words[:2] == ["id", "list"]:
+            owners = store.owner_ids()
+            log.info("owner 列表（%d）：%s", len(owners), "、".join(o["name"] for o in owners) or "空")
+            return
+        if len(words) == 3 and words[:2] in (["id", "add"], ["id", "remove"]):
+            name = words[2]
+            if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,32}", name):
+                log.warning("游戏名无效：%s", name)
+                return
+            if words[1] == "add":
+                added = store.add_owner_id(name, "console")
+                log.info("%s %s owner 列表", name, "已加入" if added else "已经在")
+            else:
+                removed = store.remove_owner_id(name)
+                dropped = store.drop_elevation(name)
+                log.info("%s %s owner 列表%s", name, "已移出" if removed else "不在",
+                         f"，{dropped} 个已提权的会话失去 owner 权限" if dropped else "")
+            store.audit("后台控制台", "console", f"owner.id.{words[1]}", target=name)
+            return
+        log.info("用法：owner token get | owner token list | owner id list | owner id add <游戏名> | owner id remove <游戏名>")
 
     # ------------------------------------------------------- HTTPS from the website
 

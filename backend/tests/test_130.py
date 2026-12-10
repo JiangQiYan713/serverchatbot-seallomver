@@ -123,7 +123,7 @@ class FeatureBase(unittest.IsolatedAsyncioTestCase):
         from tests.test_website import free_port
         self.port = free_port()
         self.web.options = replace(
-            self.web.options, host="127.0.0.1", port=self.port, owners=frozenset({"boss"}),
+            self.web.options, host="127.0.0.1", port=self.port, owners=frozenset({"boss"}), management=__import__("tests.test_website", fromlist=["x"]).OLD_MANAGEMENT,
             server_id="lobby", vanilla_textures=False, export_step_delay=0, export_cooldown_seconds=600,
         )
         self.web.certs.options = self.web.options.https
@@ -190,7 +190,7 @@ class PasswordAuditTest(FeatureBase):
         self.assertEqual(401, (await self.call("POST", "/api/admin/password", {"player": "opal", "new": "x"},
                                                session=self.session))[0])  # not logged in
         await self.login("steve", "pw-steve")
-        self.assertEqual(404, (await self.call("POST", "/api/admin/password", {"player": "opal", "new": "x"}))[0])
+        self.assertEqual(403, (await self.call("POST", "/api/admin/password", {"player": "opal", "new": "x"}))[0])
         status, _, _ = await self.call("POST", "/api/admin/password", {"player": "Steve", "new": "reset123"}, session=op)
         self.assertEqual(200, status)
         self.assertEqual("reset123", self.minecraft.passwords["steve"])
@@ -208,7 +208,7 @@ class PasswordAuditTest(FeatureBase):
         owner = self.client()
         await self.login("boss", "pw-boss", session=owner)
         status, result, _ = await self.call("DELETE", "/api/audit", {"before": "2100-01-01"}, session=owner)
-        self.assertEqual((200, 2), (status, result["removed"]))
+        self.assertEqual((200, 3), (status, result["removed"]))   # 2 password changes + the owner elevation
         _, log, _ = await self.call("GET", "/api/audit?scope=all", session=owner)
         self.assertEqual(["audit.delete"], [e["action"] for e in log["entries"]])  # the deletion is recorded
         await owner.close()

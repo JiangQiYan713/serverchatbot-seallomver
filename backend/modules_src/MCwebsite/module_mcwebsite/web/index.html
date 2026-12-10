@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/assets/style.css">
   <!-- 已登录玩家选用的 CSS（“自定义 CSS”组件：自己的 CSS 或公共库里的一份），只对他自己生效 -->
   <link rel="stylesheet" href="/api/css" id="user-css">
-  <!-- 前端按功能拆成 ES 模块：assets/js/main.js 是入口，widgets/ 是各组件，design.js 是网页风格设计 -->
+  <!-- 前端按功能拆成 ES 模块：assets/js/main.js 是入口，widgets/ 是各组件，design.js 是组件箱 -->
   <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
@@ -17,7 +17,7 @@
     <nav class="tabs-bar" id="tabs" aria-label="标签页" hidden></nav>
     <div class="account" id="account" hidden>
       <span class="who"><span id="who-name"></span><span class="badge" id="who-role"></span></span>
-      <button type="button" class="design-button" id="design" title="编辑标签页、组件布局、外观与会话">网页风格设计</button>
+      <button type="button" class="design-button" id="design" title="编辑标签页和组件布局">组件箱</button>
     </div>
   </header>
   <main id="app" aria-live="polite"><p class="muted center">加载中…</p></main>

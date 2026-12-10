@@ -1,4 +1,4 @@
-"""Page layout ("网页风格设计"): tabs, and where each widget sits on the grid.
+"""Page layout ("组件箱"): tabs, and where each widget sits on the grid.
 
 The page is a grid of square cells, COLUMNS per row. Every tab holds its own
 widgets; a widget sits in at most one tab, at (x, y) with size (w, h) in
@@ -28,7 +28,8 @@ def default_layout() -> dict[str, Any]:
     """New accounts: one tab (首页) with the server overview."""
     return {
         "tabs": [{"id": "home", "name": "首页", "hidden": False,
-                  "widgets": [{"id": "server", "x": 0, "y": 0, "w": 4, "h": 3, "gap": None}]}],
+                  "widgets": [{"id": "server", "x": 0, "y": 0, "w": 4, "h": 3, "gap": None},
+                              {"id": "sessions", "x": 4, "y": 0, "w": 4, "h": 4, "gap": None}]}],
         "gap": True,
         "share": {"hidden": False},
     }

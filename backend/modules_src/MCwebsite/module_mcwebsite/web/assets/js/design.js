@@ -1,8 +1,9 @@
-// 网页风格设计（编辑状态）：标签页的新建 / 改名 / 排序 / 隐藏，把组件放进当前标签页，
-// 在 10 列的正方形网格上拖动位置、拖动右下角改大小（拖动时才显示网格线），组件与网格线的间隙，
-// 以及会话（主题和全局间隙在“自定义 CSS”组件里）（第一行是“退出当前账号”）。点顶栏右上角按钮进入，再点一次保存并使用。
+// 组件箱（编辑状态）：标签页的新建 / 改名 / 排序 / 隐藏，把组件放进当前标签页，
+// 在 10 列的正方形网格上拖动位置、拖动右下角改大小（拖动时才显示网格线），每个组件的间隙。
+// 外观（主题、全局间隙）在“自定义 CSS”组件里，退出登录和其它设备在“会话管理”组件里。
+// 点顶栏右上角按钮进入，再点一次保存并使用。
 "use strict";
-import { LOCAL_KEY, api, applyTheme, el, me, time } from "./core.js";
+import { LOCAL_KEY, api, applyTheme, el, me } from "./core.js";
 import { SHARE_TAB, board, cardFrame, keepLoaded, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
 import { COLUMNS, freeSpot, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
 
@@ -47,7 +48,7 @@ export async function finishDesign(save) {
   view.editing = false;
   draft = null;
   document.body.classList.remove("designing");
-  button.textContent = "网页风格设计";
+  button.textContent = "组件箱";
   button.classList.remove("active");
   applyTheme(me.settings.theme);
   if (onFinish) onFinish();
@@ -146,33 +147,10 @@ function palette(tab) {
   })));
 }
 
-function sessionsSection() {
-  const box = el("div", { class: "sessions" });
-  const logout = el("button", {
-    type: "button", class: "danger", text: "退出当前账号",
-    onclick: async () => { await api("POST", "/api/logout").catch(() => {}); location.hash = ""; location.reload(); },
-  });
-  box.append(el("div", { class: "session-row first" }, el("span", { text: `${me.name}（${me.roleName}）· 当前设备` }), logout));
-  if (me.guest) return box;
-  const list = el("div", { class: "muted small other-sessions", text: "读取其它设备…" });
-  box.append(list);
-  api("GET", "/api/sessions").then((data) => {
-    const others = data.sessions.filter((s) => !s.current);
-    if (!others.length) { list.replaceChildren(el("p", { class: "muted small", text: "没有其它设备登录这个账号。" })); return; }
-    list.replaceChildren(el("p", { class: "muted small", text: `其它设备（${others.length}）` }), ...others.map((s) => el("div", { class: "session-row" },
-      el("span", { text: `${s.ip || "未知 IP"} · 登录于 ${time(s.created)} · 最近活动 ${time(s.lastSeen)}` }),
-      el("button", { type: "button", class: "ghost small", text: "退出该设备",
-        onclick: async () => { await api("DELETE", `/api/sessions/${s.id}`).catch((e) => alert(e.message)); draw(); } }))),
-    el("button", { type: "button", class: "ghost small", text: "退出其它全部设备",
-      onclick: async () => { await api("DELETE", "/api/sessions/others").catch((e) => alert(e.message)); draw(); } }));
-  }).catch((error) => list.replaceChildren(el("p", { class: "error", text: error.message })));
-  return box;
-}
-
 function panel(tab) {
   return el("div", { class: "design-panel card" },
     el("header", { class: "design-head" },
-      el("h2", { text: "网页风格设计" }),
+      el("h2", { text: "组件箱" }),
       el("span", { class: "muted small", text: me.canSync ? "保存后在你所有设备上同步；布局只属于你，不会分享给别人。" : "游客的设计只保存在这个浏览器里。" }),
       el("span", { class: "row gap" },
         el("button", { type: "button", class: "ghost", text: "放弃修改", onclick: () => finishDesign(false) }),
@@ -181,10 +159,7 @@ function panel(tab) {
     el("div", { class: "design-grid" },
       section("标签页", ...tabRows()),
       section(tab ? `未分配的组件（点击放进“${tab.name}”）` : "未分配的组件", palette(tab),
-        el("p", { class: "muted small", text: "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。" })),
-      section("外观",
-        el("p", { class: "muted small", text: "主题（跟随系统 / 浅色 / 深色）和“组件与网格线之间留出间隙”已移到“自定义 CSS”组件：主题在公共 CSS 库里加载到槽位后启用。每个组件的间隙仍可在组件标题栏上单独设置。" })),
-      section("会话", sessionsSection())));
+        el("p", { class: "muted small", text: "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。外观在“自定义 CSS”组件里，退出登录在“会话管理”组件里。" }))));
 }
 
 // ------------------------------------------------------------------ board

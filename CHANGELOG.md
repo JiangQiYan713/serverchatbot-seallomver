@@ -1,5 +1,69 @@
 # Changelog
 
+## 2.1.0-alpha.1 - 2026-12-09
+
+Pre-release (alpha). Shell and plugin 2.1.0-alpha.1 (no shell code change
+besides the version), module MCwebsite 2.1.0-alpha.1, MCserver
+1.5.0-alpha.1, jcoin 1.1.0-alpha.1 and the new module social 1.0.0-alpha.1.
+config_MCwebsite.yml config_version 11 (`management`; `owners` is now only
+imported once).
+
+Permissions (MCwebsite)
+- OPs are per server: an OP manages only the data of servers whose op-list
+  has them (other players' inventories, online players, plugin check,
+  claims of everyone, leaderboard names, servers that birthday gifts run
+  commands on). Every data server is asked; re-checked every 5 minutes.
+- Owners: owner IDs (console `owner id list|add|remove`, the old `owners`
+  list is imported once) must enter a one-time token from the console
+  (`owner token get`, valid 10 minutes, activates one session once, then
+  deleted; `owner token list`) in the 会话管理 widget. Without it they are
+  players / OPs like everyone else. Removing an owner ID ends its elevation.
+- Website-wide functions follow `management.<area>` (css, skins, share,
+  birthdays, feedback, audit, jcoin, social): `owner` (default) or `op`.
+- Extensions get `viewer.ops`, `viewer.server_op(id)`, `viewer.can(area)`,
+  file uploads and file answers (`website.File`), heads (`/api/head/<name>.png`,
+  `?body=1` for the whole skin), shared inventories and the birthday text.
+
+Website
+- 网页风格设计 is now 组件箱; the looks note is gone (it is in the Custom
+  CSS widget). Logging out, other devices and owner elevation moved to the
+  new 会话管理 widget (put on the first tab once).
+- With module_social the birthday is set in the profile; the 生日 widget
+  lists the coming birthdays.
+
+module_social 1.0.0-alpha.1 (new)
+- 个人主页: a Markdown popup with variables (profile fields, coins, team,
+  counts, online, PlaceholderAPI values of the owner, head, whole skin, the
+  owner's inventory, attachments); template and reuse of others' Markdown;
+  gender, status, birthday; attachments compressed (re-encoded pictures,
+  LZMA) into a visible 15 MB quota.
+- 公共频道: rich text, powers (everyone 20, moderators 50, owner 100, guests
+  0), mute (0 = forever), ban, hiding others' messages for moderators and
+  the sender, edit / delete with history; every server's chat with its
+  format and server name, web lines in game, per-server bridge settings;
+  red packets (even / random with a standard deviation, refunded after 24 h).
+- 关注与好友, 私信 (friends only; whispers in game ⇄ website), 隐私设置
+  (default: only yourself), 黑名单 (原谅), 聊天记录导出 (HTML / TXT, also for
+  banned or former members), owners read channels without joining.
+- 团队-主页 / 团队-频道 / 团队-贡献榜 / 团队-管理: create for 5000 coins,
+  join modes and conditions, leader / vice leaders / members with level
+  caps, avatar (1000×1000 and 100×100), notice, contribution pool (tax),
+  upgrades, subsidies, a pool log only owners delete (kept 30 days),
+  inactive leaders (90 days) replaced by the top contributor.
+
+jcoin 1.1.0-alpha.1
+- 代币管理 follows `management.jcoin`; task condition `team contribute`;
+  `spend` / `grant` / `BalanceError` for other modules.
+
+MCserver 1.5.0-alpha.1
+- `minecraft.add_event_listener(prefix, callback)` for plugin messages of
+  other modules (social_chat / social_whisper / social_join).
+
+Plugin
+- `social.enable` / `social.say` / `social.tell`; feature `social`; chat
+  lines, whispers between players and joins for module_social; `web.player`
+  reports an online player's skin texture.
+
 ## 2.0.0-alpha.3 - 2026-12-09
 
 Pre-release (alpha). Shell and plugin 2.0.0-alpha.3 (plugin fix only; no

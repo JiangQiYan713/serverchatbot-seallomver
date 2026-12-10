@@ -1,0 +1,45 @@
+# module_social 配置（DataAndConfig/config_social.yml）
+# 频道协管、桥接服务器、团队等都在网页上管理，保存在后台数据库 data_social/social.db 里；
+# 这里只有限额和游戏内显示格式。修改后在后台控制台输入 reload 生效。
+config_version: 1
+
+# 需要前置模组 module_MCwebsite 2.1.0+。
+# 与游戏聊天 / 悄悄话互通需要 module_MCserver 1.5.0+ 和 2.1.0+ 的插件；红包和团队代币需要 module_jcoin。
+
+history:
+  # 网页只保留最近多少天的消息（公共频道、团队频道、私信）；导出也只能导出这些
+  keep_days: 30
+
+channel:
+  # 一条消息最多多少个字（不算格式）
+  max_chars: 2000
+  # 网页公共频道的消息在游戏里显示的前缀（& 颜色代码）；后面是“玩家名: 消息”
+  game_prefix: "&8[&b网页&8] "
+  # 网页私信在游戏里显示的前缀；后面是“发送者 → 你: 消息”
+  whisper_prefix: "&d[网页私信] "
+
+red_packets:
+  # 一个红包最多拆成多少份
+  max_count: 100
+  # 多少小时内没领完的部分退还给发红包的人
+  refund_hours: 24
+  # 随机红包的默认标准差（平均每份金额的百分比）
+  default_sigma_percent: 50
+
+teams:
+  # 创建团队消耗的代币（需要 module_jcoin；没装时创建免费）
+  create_cost: 5000
+  # 升级一级消耗贡献库里的代币：当前等级 × 这个数
+  upgrade_cost: 5000
+  # 最高等级
+  max_level: 30
+  # 队长连续多少天没有任何活动（网页访问、进服）就自动让位
+  inactive_days: 90
+  # 贡献库使用记录最多保留多少天
+  log_days: 30
+
+profiles:
+  # 每人附件（图片、GIF、文件）压缩后总共最多多少 MB
+  attachment_quota_mb: 15
+  # 个人主页 Markdown 最多多少个字
+  max_markdown_chars: 20000

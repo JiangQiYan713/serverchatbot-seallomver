@@ -12,7 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import ApiError
-from ..core.records import Session, rank
+from ..core.records import Session
 from .gifts import EXAMPLE, GiftError, fill, parse_commands
 
 LOGGER = logging.getLogger(__name__)
@@ -49,6 +49,13 @@ class BirthdayRoutes:
     def _today(self) -> date:
         return date.today()
 
+    def birthday_text(self, name: str) -> str:
+        """"M月D日" for a public birthday (profiles of module_social), else ""."""
+        entry = self.store.birthday(name) if self.options.birthdays_enabled else None
+        if entry is None or not entry["public"]:
+            return ""
+        return f"{entry['month']}月{entry['day']}日"
+
     def is_birthday(self, name: str) -> bool:
         if not self.options.birthdays_enabled:
             return False
@@ -74,16 +81,18 @@ class BirthdayRoutes:
             "coming": coming[:50], "days": self.options.birthdays_upcoming_days,
             "greetInGame": self.options.birthdays_greet, "announce": self.options.birthdays_announce,
             "date": today.isoformat(),
-            # players set their birthday once; changing it is up to an OP / owner
-            "locked": mine is not None and rank(session.role) < rank("op"),
+            # players set their birthday once; changing it is up to whoever manages birthdays
+            "locked": mine is not None and not self.can_manage(session, "birthdays"),
+            # module_social: the birthday is set in the profile (个人主页); this widget only lists them
+            "inProfile": self.website_api.extension("social") is not None,
         }
 
     async def set_birthday(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
         if not self.options.birthdays_enabled:
             raise ApiError(404, "本站没有开启生日功能")
-        if self.store.birthday(session.name) is not None and rank(session.role) < rank("op"):
-            raise ApiError(403, "生日只能设置一次，需要修改请联系管理员（OP / owner）")
+        if self.store.birthday(session.name) is not None and not self.can_manage(session, "birthdays"):
+            raise ApiError(403, "生日只能设置一次，需要修改请联系管理员")
         data = await self._json(request)
         month, day = valid_day(data.get("month"), data.get("day"))
         public = bool(data.get("public", True))
@@ -94,8 +103,8 @@ class BirthdayRoutes:
 
     async def delete_birthday(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "生日只能设置一次，需要修改请联系管理员（OP / owner）")
+        if not self.can_manage(session, "birthdays"):
+            raise ApiError(403, "生日只能设置一次，需要修改请联系管理员")
         self.store.delete_birthday(session.name)
         return web.json_response({"ok": True})
 
@@ -105,10 +114,13 @@ class BirthdayRoutes:
         session = await self._refresh_role(self._require(request, player=True))
         if not self.options.birthdays_enabled:
             raise ApiError(404, "本站没有开启生日功能")
-        needed = self.options.birthdays_gift_role if gifts else "op"
-        if rank(session.role) < rank(needed):
-            raise ApiError(403, "只有 owner 可以设置生日礼物" if needed == "owner" else "只有 OP / owner 可以管理生日")
+        self.require_manage(session, "birthdays")
+        if gifts and not self._can_edit_gifts(session):
+            raise ApiError(403, "只有已提权的 owner 可以设置生日礼物")
         return session
+
+    def _can_edit_gifts(self, session: Session) -> bool:
+        return session.owner or (self.options.birthdays_gift_role == "op" and self.can_manage(session, "birthdays"))
 
     async def _widget_birthdays(self, session: Session) -> dict[str, Any]:
         today = self._today()
@@ -119,7 +131,9 @@ class BirthdayRoutes:
             "birthdays": entries,
             "gifts": [self._gift_view(g) for g in self.store.birthday_gifts()],
             "servers": [{"id": s["serverId"], "name": s["displayName"]} for s in self.data_servers()],
-            "canEditGifts": rank(session.role) >= rank(self.options.birthdays_gift_role),
+            "canEditGifts": self._can_edit_gifts(session),
+            # gift commands run on servers: OPs only for the servers whose op-list has them
+            "giftServers": None if session.owner else sorted(session.ops),
             "example": EXAMPLE, "date": today.isoformat(),
         }
 
@@ -178,6 +192,8 @@ class BirthdayRoutes:
         if gift_id is not None and self.store.birthday_gift(gift_id) is None:
             raise ApiError(404, "没有这份礼物")
         name, servers, commands, enabled = self._clean_gift(await self._json(request))
+        if not session.owner and (not servers or any(not session.server_op(s) for s in servers)):
+            raise ApiError(403, "生日礼物会在服务器上执行命令：只能选择你是 OP 的服务器（全部服务器需要已提权的 owner）")
         gift_id = self.store.save_birthday_gift(gift_id, name, servers, commands, enabled, session.name)
         self.store.audit(session.name, session.role, "birthday.gift", ip=self.client_ip(request),
                          detail={"id": gift_id, "name": name, "servers": servers, "enabled": enabled,
@@ -189,6 +205,8 @@ class BirthdayRoutes:
         gift = self.store.birthday_gift(int(request.match_info["id"]))
         if gift is None:
             raise ApiError(404, "没有这份礼物")
+        if not session.owner and (not gift["servers"] or any(not session.server_op(x) for x in gift["servers"])):
+            raise ApiError(403, "这份礼物会在你不是 OP 的服务器上执行，只有已提权的 owner 可以删除")
         self.store.delete_birthday_gift(gift["id"])
         self.store.audit(session.name, session.role, "birthday.gift", ip=self.client_ip(request),
                          detail={"id": gift["id"], "name": gift["name"], "deleted": True})
@@ -205,6 +223,7 @@ class BirthdayRoutes:
         if not _PLAYER.fullmatch(player):
             raise ApiError(400, "玩家名无效")
         server = self.server_for(str(data.get("server", "")) or None)
+        self.require_server_op(session, server["serverId"])
         commands = fill(parse_commands(gift["commands"]), player, server["displayName"], self._today().isoformat())
         answer = await self._request(server["serverId"], "web.birthday",
                                      {"player": player, "title": "", "subtitle": "", "message": "", "announce": "",

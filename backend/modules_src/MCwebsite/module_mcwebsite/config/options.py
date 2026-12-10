@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -110,6 +110,8 @@ class WebsiteOptions:
     birthdays_subtitle: str = "&e{player}，祝你生日快乐"
     birthdays_message: str = "&d✿ {player}，今天是你的生日，祝你生日快乐！"
     birthdays_announce_message: str = "&e✦ 今天是 &6{player} &e的生日，大家一起祝 TA 生日快乐吧！"
+    #: website-wide area → "owner" (elevated owners only) or "op" (also OPs of any server)
+    management: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -162,6 +164,13 @@ class WebsiteOptions:
                 proxies.append(ipaddress.ip_network(str(item), strict=False))
             except ValueError as error:
                 raise ValueError(f"server.trusted_proxies 中的 {item!r} 不是 IP 或网段") from error
+        management_raw = _section(raw, "management")
+        management = {}
+        for area, who in management_raw.items():
+            value = str(who).strip().lower()
+            if value not in {"owner", "op"}:
+                raise ValueError(f"management.{area} 只能是 owner 或 op")
+            management[str(area)] = value
         owners = raw.get("owners") or []
         if not isinstance(owners, list):
             raise ValueError("owners 必须是游戏名列表")
@@ -238,4 +247,5 @@ class WebsiteOptions:
             birthdays_subtitle=str(birthdays.get("subtitle", cls.birthdays_subtitle))[:100],
             birthdays_message=str(birthdays.get("message", cls.birthdays_message))[:300],
             birthdays_announce_message=str(birthdays.get("announce_message", cls.birthdays_announce_message))[:300],
+            management=management,
         )

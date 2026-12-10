@@ -11,7 +11,7 @@ from typing import Any
 from app.modapi import BridgeModule, ModuleContext, ModuleError
 
 from . import conditions as cond
-from .store import JcoinStore
+from .store import BalanceError, JcoinStore
 from .tasks import EXAMPLES, period_key, period_start
 
 FEATURE = "jcoin"           # what a plugin that answers jcoin.* announces in hello.features
@@ -40,6 +40,8 @@ class JcoinOptions:
 
 
 class JcoinModule(BridgeModule):
+    #: raised by spend() / grant() (余额不足, 超过上限); catch it as ``jcoin.BalanceError``
+    BalanceError = BalanceError
     def __init__(self, context: ModuleContext, options: JcoinOptions):
         super().__init__(context)
         self.options = options
@@ -119,6 +121,26 @@ class JcoinModule(BridgeModule):
     @property
     def tax_percent(self) -> float:
         return float(self.store.setting("tax_percent", 0)) if self.store else 0.0
+
+    # ------------------------------------------------------------ for other modules (module_social)
+
+    def spend(self, name: str, amount: int, kind: str, *, other: str = "", note: str = "") -> int:
+        """Takes coins from a player (raises store.BalanceError, e.g. 余额不足)."""
+        if self.store is None:
+            raise ModuleError("代币模块没有运行")
+        balance = self.store.spend(name, amount, kind, other=other, note=note)
+        self.changed()
+        return balance
+
+    def grant(self, name: str, amount: int, kind: str, *, other: str = "", note: str = "") -> int:
+        if self.store is None:
+            raise ModuleError("代币模块没有运行")
+        balance = self.store.grant(name, amount, kind, other=other, note=note)
+        self.changed()
+        return balance
+
+    def balance(self, name: str) -> int:
+        return self.store.balance(name) if self.store is not None else 0
 
     def tax_for(self, amount: int) -> int:
         """Rounded down: 10 % of 15 is 1."""
@@ -289,6 +311,9 @@ class JcoinModule(BridgeModule):
         for index, condition in enumerate(rules.conditions):
             if condition.kind == "parkour_finish":
                 raw: Any = store.parkour_count(name, condition.course, since, rules.servers)
+            elif condition.kind == "team_contribute":
+                social = self.context.service("social")
+                raw = social.contributed(name, since) if social is not None else None
             elif condition.kind == "ajlb":
                 raw = scores.get(f"{condition.board}|{condition.period}")
             else:

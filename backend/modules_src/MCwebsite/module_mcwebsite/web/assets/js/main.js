@@ -1,4 +1,4 @@
-// 入口：读取 /api/me，显示登录页，或顶栏标签页 + 当前标签页的组件；“网页风格设计”按钮进入 / 退出编辑。
+// 入口：读取 /api/me，显示登录页，或顶栏标签页 + 当前标签页的组件；“组件箱”按钮进入 / 退出编辑。
 // 地址栏 #tab=<id> 记住当前标签页，#share 是文件分享。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, me, setMe } from "./core.js";

@@ -12,7 +12,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from ..core.http import ApiError
-from ..core.records import Session, rank
+from ..core.records import Session
 from .files import UPLOADS, clean_name, extension, inside, parse_tag_path, unique_path
 from .store import TagConflict
 
@@ -37,8 +37,7 @@ class ShareRoutes:
         if not self.options.share_enabled:
             raise ApiError(404, "本站未开放文件分享")
         session = await self._refresh_role(self._require(request, player=True))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 和 owner 可以管理分享文件")
+        self.require_manage(session, "share")
         return session
 
     def _tag_view(self) -> list[dict[str, Any]]:
@@ -87,7 +86,7 @@ class ShareRoutes:
         return web.json_response({
             "files": [self._file_view(f, paths) for f in files], "tags": tags,
             "extensions": extensions, "uploaders": uploaders,
-            "canManage": rank(session.role) >= rank("op"),
+            "canManage": self.can_manage(session, "share"),
             "maxUploadBytes": self.options.share_max_bytes,
         })
 

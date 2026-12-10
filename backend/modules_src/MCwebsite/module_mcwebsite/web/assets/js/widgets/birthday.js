@@ -13,7 +13,8 @@ function whenText(entry) {
   return `${entry.inDays} 天后`;
 }
 
-export function renderBirthday(data, { reload } = {}) {
+// 设置 / 修改自己的生日（也被 module_social 的“个人主页”编辑器使用）。
+export function birthdayEditor(data, { reload } = {}) {
   const month = el("select", { "aria-label": "月" }, el("option", { value: "", text: "月" }),
     ...DAYS.map((_, i) => el("option", { value: String(i + 1), text: `${i + 1} 月` })));
   const day = el("select", { "aria-label": "日" });
@@ -47,6 +48,19 @@ export function renderBirthday(data, { reload } = {}) {
     try { await api("DELETE", "/api/birthday"); if (reload) reload(); } catch (error) { message.textContent = error.message; }
   } }) : null;
 
+  const form = data.locked
+    ? el("div", { class: "stack" },
+      el("p", { class: "birthday-mine" }, el("strong", { text: `${data.mine.month} 月 ${data.mine.day} 日` }),
+        el("span", { class: "badge", text: data.mine.public ? "公开" : "不公开" })),
+      el("p", { class: "muted small", text: "生日只能设置一次；需要修改请联系管理员。" }))
+    : el("div", {},
+      el("div", { class: "row gap wrap" }, month, day, save, clear),
+      el("label", { class: "check" }, visible, "公开（显示在“最近生日”和个人主页里）"),
+      data.mine ? null : el("p", { class: "muted small", text: "注意：生日只能设置一次，之后修改需要联系管理员。" }));
+  return el("div", { class: "birthday-editor" }, form, message);
+}
+
+export function renderBirthday(data, { reload } = {}) {
   const greet = [data.greetInGame ? "生日当天进服时会收到祝福" : "", data.announce ? "全服玩家也会看到" : ""].filter(Boolean).join("，");
   const today = data.today ? el("div", { class: "birthday-today" },
     el("strong", { text: `🎂 ${data.name}，生日快乐！` }),
@@ -61,18 +75,13 @@ export function renderBirthday(data, { reload } = {}) {
   }
   if (!data.coming.length) list.append(el("li", { class: "muted", text: data.days ? `未来 ${data.days} 天内没有人过生日。` : "今天没有人过生日。" }));
 
-  const form = data.locked
-    ? el("div", { class: "stack" },
-      el("p", { class: "birthday-mine" }, el("strong", { text: `${data.mine.month} 月 ${data.mine.day} 日` }),
-        el("span", { class: "badge", text: data.mine.public ? "公开" : "不公开" })),
-      el("p", { class: "muted small", text: "生日只能设置一次；需要修改请联系管理员（OP / owner）。" }))
-    : el("div", {},
-      el("div", { class: "row gap wrap" }, month, day, save, clear),
-      el("label", { class: "check" }, visible, "公开（显示在“最近生日”里）"),
-      data.mine ? null : el("p", { class: "muted small", text: "注意：生日只能设置一次，之后修改需要联系管理员。" }));
+  // module_social: the birthday is set in 个人主页; this widget only lists the coming ones
+  const mine = data.inProfile
+    ? el("p", { class: "muted small", text: data.mine
+      ? `我的生日：${data.mine.month} 月 ${data.mine.day} 日（在“个人主页”组件里查看）。${greet ? greet + "。" : ""}`
+      : `在“个人主页”组件里设置自己的生日。${greet ? greet + "。" : ""}` })
+    : el("div", {}, el("h3", { text: "我的生日" }), birthdayEditor(data, { reload }),
+      el("p", { class: "muted small", text: `生日绑定游戏名 ${data.name}，只记月和日。${greet ? greet + "。" : ""}` }));
   return el("div", { class: "birthday" }, today,
-    el("h3", { text: "我的生日" }), form,
-    el("p", { class: "muted small", text: `生日绑定游戏名 ${data.name}，只记月和日。${greet ? greet + "。" : ""}` }),
-    message,
-    el("h3", { text: data.days ? `最近生日（${data.days} 天内）` : "今天的生日" }), list);
+    el("h3", { text: data.days ? `最近生日（${data.days} 天内）` : "今天的生日" }), list, mine);
 }

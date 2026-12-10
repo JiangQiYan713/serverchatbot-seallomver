@@ -114,6 +114,10 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+# The tests before 2.1.0 let OPs manage the website-wide functions; keep that for them.
+OLD_MANAGEMENT = {area: "op" for area in ("css", "skins", "share", "birthdays", "feedback", "audit", "jcoin", "social")}
+
+
 class WebsiteTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -125,7 +129,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.port = free_port()
         self.web.options = replace(
             self.web.options, host="127.0.0.1", port=self.port, owners=frozenset({"boss"}),
-            dynmap_url="https://map.example.org",
+            dynmap_url="https://map.example.org", management=OLD_MANAGEMENT,
             vanilla_textures=False,  # no Mojang downloads in tests
         )
         self.web.certs.options = self.web.options.https
@@ -163,8 +167,15 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
                 data = text
             return response.status, data, response.headers
 
-    async def login(self, name, password, session=None):
-        return await self.call("POST", "/api/login", {"name": name, "password": password}, session=session)
+    async def login(self, name, password, session=None, elevate=True):
+        """Logs in; an owner ID (2.1.0+) then also elevates with a fresh token
+        from the backend, as an owner would with ``owner token get``."""
+        result = await self.call("POST", "/api/login", {"name": name, "password": password}, session=session)
+        if elevate and result[0] == 200 and name.casefold() in self.web.store.owner_keys():
+            token, _ = self.web.store.create_owner_token()
+            status, body, _ = await self.call("POST", "/api/owner/elevate", {"token": token}, session=session)
+            assert status == 200, body
+        return result
 
     async def test_https_certificate_and_security_headers(self) -> None:
         pem = await asyncio.to_thread(ssl.get_server_certificate, ("127.0.0.1", self.port))
@@ -200,8 +211,8 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
-        self.assertEqual(["server", "account", "skin", "inventory", "export", "security", "css", "feedback", "birthday"],
-                         ids)  # no dynmap
+        self.assertEqual(["server", "sessions", "account", "skin", "inventory", "export", "security", "css", "feedback",
+                          "birthday"], ids)  # no dynmap
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)
@@ -231,11 +242,16 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(not item["ok"] for item in site["recentLogins"]))
         await owner.close()
 
-    async def test_owner_needs_op(self) -> None:
+    async def test_owner_needs_elevation_not_op(self) -> None:
+        # 2.1.0: owners are owner IDs that entered a token; OP status does not matter
         self.minecraft.ops.discard("boss")
-        await self.login("boss", "pw-boss")
+        await self.login("boss", "pw-boss", elevate=False)
         _, me, _ = await self.call("GET", "/api/me")
-        self.assertEqual("player", me["role"])
+        self.assertEqual(("player", True), (me["role"], me["ownerId"]))
+        token, _ = self.web.store.create_owner_token()
+        self.assertEqual(200, (await self.call("POST", "/api/owner/elevate", {"token": token}))[0])
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertEqual("owner", me["role"])
 
     async def test_failed_logins_are_rate_limited(self) -> None:
         for _ in range(self.web.options.max_failures_account):
@@ -254,7 +270,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         status, _, _ = await self.call("POST", "/api/guest")
         self.assertEqual(200, status)
         _, me, _ = await self.call("GET", "/api/me")
-        self.assertEqual(["server"], [w["id"] for w in me["widgets"]])
+        self.assertEqual(["server", "sessions"], [w["id"] for w in me["widgets"]])
         self.assertFalse(me["canSync"])
         self.assertEqual(403, (await self.call("PUT", "/api/settings", {"widgets": []}))[0])
         self.assertEqual(403, (await self.call("PUT", "/api/css/slots/1", {"css": "body{}"}))[0])

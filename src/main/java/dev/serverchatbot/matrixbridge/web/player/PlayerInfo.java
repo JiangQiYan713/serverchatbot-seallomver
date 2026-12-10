@@ -45,6 +45,10 @@ public final class PlayerInfo {
         Player online = player.getPlayer();
         if (online != null) {
             result.addProperty("world", online.getWorld().getName());
+            String skin = plugin.platform().skinUrl(online);   // 2.1.0: the website's player heads
+            if (skin != null) {
+                result.addProperty("skinTexture", skin);
+            }
         }
         JsonElement rawPlaceholders = data.get("placeholders");
         if (rawPlaceholders != null && rawPlaceholders.isJsonObject()) {

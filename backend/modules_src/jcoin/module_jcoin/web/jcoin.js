@@ -5,7 +5,10 @@ import { codeEditor } from "/assets/js/codeedit.js";
 import { api, el, openDialog, time } from "/assets/js/core.js";
 
 const BASE = "/api/ext/jcoin/";
-const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务" };
+const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务",
+  // module_social
+  redpacket_send: "发红包", redpacket_claim: "领红包", redpacket_refund: "红包退还",
+  team_create: "创建团队", team_contribute: "团队贡献", team_subsidy: "团队补助" };
 
 const call = (method, path, body) => api(method, BASE + path, body);
 const signed = (n) => (n > 0 ? `+${n}` : String(n));

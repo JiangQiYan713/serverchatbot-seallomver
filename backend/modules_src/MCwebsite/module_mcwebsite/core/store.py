@@ -10,6 +10,7 @@ from ..auth.logins import LoginStore
 from ..auth.sessions import SessionStore
 from ..css.store import CssStore
 from ..export.store import ExportStore
+from ..heads.store import HeadStore
 from ..leaderboards.store import LeaderboardStore
 from ..settings.accounts import AccountStore
 from ..share.store import ShareStore
@@ -19,7 +20,7 @@ from .records import SCHEMA
 
 class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, ExportStore,
                ShareStore, CssStore, LeaderboardStore,
-               BirthdayStore):
+               BirthdayStore, HeadStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(path)

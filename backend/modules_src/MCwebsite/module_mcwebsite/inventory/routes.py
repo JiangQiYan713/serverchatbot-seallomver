@@ -18,7 +18,6 @@ from ..core.http import (
     TRUSTED_SKIN,
     ApiError,
 )
-from ..core.records import rank
 from .icons.download import ItemAssets, PackSource, remove_unused_packs, url_pack
 from .icons.layers import AssetError
 from .icons.render import DYE_COLORS, render_head
@@ -235,13 +234,15 @@ class InventoryRoutes:
         target = request.query.get("player", "").strip() or session.name
         if not PLAYER_NAME.fullmatch(target):
             raise ApiError(400, "玩家名无效")
-        if target.casefold() != session.name.casefold() and rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 可以查看别人的背包")
         server = self.server_for(request.query.get("server") or None)
+        shared = target.casefold() != session.name.casefold() and not session.server_op(server["serverId"]) \
+            and not session.guest and self.website_api.inventory_shared(target, session.name, server["serverId"])
+        if target.casefold() != session.name.casefold() and not session.server_op(server["serverId"]) and not shared:
+            raise ApiError(403, f"只有 {server['displayName']} 的 OP 可以查看别人在这台服务器上的背包")
         overview = await self._overview_data(server)
         assets = await self._assets_for(server, overview[1]) if overview is not None else None
         data = await self._request(server["serverId"], "web.inventory", {"player": target})
-        if target.casefold() != session.name.casefold():
+        if target.casefold() != session.name.casefold() and not shared:   # shared: shown on the owner's profile
             LOGGER.info("%s 在网页查看了 %s 在 %s 的背包", session.name, target, server["serverId"])
             self.store.audit(session.name, session.role, "inventory.view", target=target,
                              server=server["serverId"], ip=self.client_ip(request))

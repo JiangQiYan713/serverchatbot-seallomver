@@ -27,7 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from ..core.http import LOGGER, MAX_SKIN_BYTES, TRUSTED_SKIN, ApiError
-from ..core.records import VARIANTS, Session, rank
+from ..core.records import VARIANTS, Session
 
 TEXTURE_HASH = re.compile(r"[0-9a-f]{32,128}")
 TEXTURE_CACHE = 512
@@ -65,7 +65,7 @@ class ServerSkinRoutes:
         return entry
 
     def _add_to_library(self, session: Session, ip: str, name: str, variant: str, png: bytes, **extra: Any) -> int:
-        manager = rank(session.role) >= rank("op")
+        manager = self.can_manage(session, "skins")
         limit = self.options.library_per_player
         if not manager and limit and self.store.library_count_by(session.name) >= limit:
             raise ApiError(409, f"每人最多上传 {limit} 个皮肤到皮肤库")
@@ -82,7 +82,7 @@ class ServerSkinRoutes:
 
     async def list_library(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._library_session(request))
-        manager = rank(session.role) >= rank("op")
+        manager = self.can_manage(session, "skins")
         me = session.name.casefold()
         saved = {copy["sha256"]: copy["label"] for copy in self.store.skins(session.name)}
         entries = []
@@ -171,7 +171,7 @@ class ServerSkinRoutes:
         session = await self._refresh_role(self._library_session(request))
         entry = self._entry(request)
         data = await self._json(request) if request.can_read_body else {}
-        if rank(session.role) >= rank("op"):
+        if self.can_manage(session, "skins"):
             self.store.delete_library_skin(entry["id"])
             self.store.audit(session.name, session.role, "skin.library.delete", target=entry["uploader"],
                              ip=self.client_ip(request), detail={"name": entry["name"]})
@@ -186,8 +186,7 @@ class ServerSkinRoutes:
 
     async def reject_library_request(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._library_session(request))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 和 owner 可以处理删除申请")
+        self.require_manage(session, "skins")
         entry = self._entry(request)
         self.store.clear_library_request(entry["id"])
         self.store.audit(session.name, session.role, "skin.library.reject", target=entry["uploader"],
@@ -198,8 +197,7 @@ class ServerSkinRoutes:
 
     async def start_library_import(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._library_session(request))
-        if rank(session.role) < rank("op"):
-            raise ApiError(403, "只有 OP 和 owner 可以导入")
+        self.require_manage(session, "skins")
         if self._import_task is not None and not self._import_task.done():
             raise ApiError(409, "正在导入，请稍候")
         self.store.audit(session.name, session.role, "skin.library.import", ip=self.client_ip(request))

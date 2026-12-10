@@ -14,6 +14,7 @@ from ..core.http import (
     ApiError,
 )
 from ..widgets.catalog import normalise_settings
+from .access import MANAGEMENT_AREAS
 from ..widgets.layout import COLUMNS
 
 
@@ -49,9 +50,11 @@ class AuthRoutes:
         api = self.minecraft()
         if self.options.require_binding and api.binding_for_player(server["serverId"], canonical) is None:
             raise ApiError(403, "该游戏账号还没有绑定 Matrix 账号，请先在游戏中用 /matrixbind 绑定")
-        role = self._role_for({**info, "name": canonical})
+        ops = await self.op_servers(canonical, {server["serverId"]: info})
+        role = self.role_from(ops, False)   # owners elevate later with a token from the backend
         self.store.record_login(ip, canonical, True)
-        token = self.store.create_session(canonical, str(info.get("uuid", "")), role, self.options.session_hours, ip)
+        token = self.store.create_session(canonical, str(info.get("uuid", "")), role, self.options.session_hours, ip,
+                                          ops)
         LOGGER.info("网页登录：%s（%s，%s）", canonical, ROLE_NAMES[role], ip)
         response = web.json_response({"ok": True})
         self._set_cookie(response, token, self.options.session_hours)
@@ -88,7 +91,7 @@ class AuthRoutes:
         if session is None:
             return web.json_response({**base, "loggedIn": False})
         session = await self._refresh_role(session)
-        visible = self.visible_widgets(session.role)
+        visible = self.visible_widgets(session)
         saved = {} if session.guest else self.store.settings(session.name)
         return web.json_response({
             **base,
@@ -97,6 +100,9 @@ class AuthRoutes:
             "role": session.role,
             "roleName": ROLE_NAMES[session.role],
             "guest": session.guest,
+            "opServers": [{"id": s["serverId"], "name": s["displayName"]} for s in self.op_server_list(session)],
+            "ownerId": not session.guest and self.is_owner_id(session.name),
+            "manage": sorted(a for a in MANAGEMENT_AREAS if self.can_manage(session, a)),
             "widgets": [self.widget_info(w, session.role) for w in visible],
             "columns": COLUMNS,
             "settings": normalise_settings(saved, visible),
@@ -113,7 +119,37 @@ class AuthRoutes:
 
 
 class SessionRoutes:
-    """/api/sessions: the account's logins on other devices."""
+    """/api/sessions: the account's logins on other devices; /api/owner: elevation."""
+
+    async def owner_elevate(self, request: web.Request) -> web.StreamResponse:
+        """POST {token}: an owner ID turns this session into an owner session
+        with a one-time token from the backend console (``owner token get``)."""
+        session = self._require(request, player=True)
+        ip = self.client_ip(request)
+        if not self.is_owner_id(session.name):
+            raise ApiError(403, "你的游戏名不在 owner 列表里（后台命令 owner id add）")
+        since = time.time() - 600
+        if self.store.failures(account="owner-token:" + session.name.casefold(), since=since) >= 5:
+            raise ApiError(429, "提权失败次数过多，请 10 分钟后再试")
+        data = await self._json(request)
+        token = str(data.get("token", "")).strip()
+        if not token or len(token) > 100 or not self.store.use_owner_token(token, session.name):
+            self.store.record_login(ip, "owner-token:" + session.name.casefold(), False)
+            self.store.audit(session.name, session.role, "owner.elevate", ip=ip, ok=False,
+                             detail={"error": "token 无效、已使用或已过期"})
+            raise ApiError(400, "提权 token 无效、已被使用或已过期（有效 10 分钟，只能用一次）")
+        ops = await self.op_servers(session.name)
+        self.store.set_role(session, "owner", ops, True)
+        self.store.audit(session.name, "owner", "owner.elevate", ip=ip)
+        LOGGER.info("网页 owner 提权：%s（%s）", session.name, ip)
+        return web.json_response({"ok": True})
+
+    async def owner_drop(self, request: web.Request) -> web.StreamResponse:
+        session = self._require(request, player=True)
+        if session.elevated:
+            self.store.set_role(session, self.role_from(session.ops, False), session.ops, False)
+            self.store.audit(session.name, session.role, "owner.drop", ip=self.client_ip(request))
+        return web.json_response({"ok": True})
 
     async def list_sessions(self, request: web.Request) -> web.StreamResponse:
         session = self._require(request, player=True)
@@ -123,6 +159,7 @@ class SessionRoutes:
                 "id": row["token_hash"][:16], "current": row["token_hash"] == session.token_hash,
                 "created": int(row["created"] * 1000), "lastSeen": int(row["last_seen"] * 1000),
                 "expires": int(row["expires"] * 1000), "ip": row["ip"], "role": ROLE_NAMES.get(row["role"], row["role"]),
+                "elevated": bool(row["elevated"]),
             })
         return web.json_response({"sessions": items})
 

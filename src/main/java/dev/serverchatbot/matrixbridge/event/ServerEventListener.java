@@ -28,6 +28,7 @@ public final class ServerEventListener {
 
     public void join(Player player, Component joinMessage) {
         plugin.notePlayerJoin(player);
+        plugin.social().joined(player);
         if (!plugin.bridgeConfig().events().playerJoin()) {
             return;
         }
@@ -64,6 +65,7 @@ public final class ServerEventListener {
 
     /** {@code async}: called from the async chat thread. */
     public void chat(Player player, Component message, boolean async) {
+        socialChat(player, message, async);
         if (!plugin.bridgeConfig().events().playerChat()) {
             return;
         }
@@ -97,6 +99,23 @@ public final class ServerEventListener {
             plugin.getServer().getScheduler().runTask(plugin, publish);
         } else {
             publish.run();
+        }
+    }
+
+    /** module_social's public channel shows every chat line (not limited by the Matrix bridge settings). */
+    private void socialChat(Player player, Component message, boolean async) {
+        if (!plugin.social().wantsChat() || PLAIN.serialize(message).stripLeading().startsWith("/")) {
+            return;
+        }
+        Runnable send = () -> {
+            if (plugin.isEnabled()) {
+                plugin.social().chat(player, message, plugin.renderOutbound(player, placeholders().chatFormat(), message));
+            }
+        };
+        if (async) {
+            plugin.getServer().getScheduler().runTask(plugin, send);
+        } else {
+            send.run();
         }
     }
 

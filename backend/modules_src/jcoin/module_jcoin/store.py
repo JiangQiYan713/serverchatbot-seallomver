@@ -135,6 +135,25 @@ class JcoinStore:
             theirs = self._apply(recipient, amount - tax, "transfer_in", other=sender, actor=sender)
         return mine, theirs
 
+    def spend(self, name: str, amount: int, kind: str, *, other: str = "", note: str = "") -> int:
+        """Takes ``amount`` (> 0) from a balance that has it (module_social: red
+        packets, teams); returns the new balance."""
+        if amount <= 0:
+            raise BalanceError("金额必须是正整数")
+        with self._db:
+            if self.balance(name) < amount:
+                raise BalanceError("余额不足")
+            return self._apply(name, -amount, kind, other=other, note=note, actor=name)
+
+    def grant(self, name: str, amount: int, kind: str, *, other: str = "", note: str = "") -> int:
+        """Adds ``amount`` (>= 0) to a balance (claims, refunds, subsidies)."""
+        if amount < 0:
+            raise BalanceError("金额不能是负数")
+        with self._db:
+            if self.balance(name) + amount > MAX_BALANCE:
+                raise BalanceError("余额会超过上限")
+            return self._apply(name, amount, kind, other=other, note=note)
+
     def ledger(self, name: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
         if name is None:
             rows = self._db.execute("SELECT l.*, b.name AS name FROM ledger l LEFT JOIN balances b USING (name_key) "
