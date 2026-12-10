@@ -25,11 +25,14 @@ server:
   # 监听地址与端口。只给本机反向代理用时填 127.0.0.1
   host: "0.0.0.0"
   port: 8443
-  # 对外访问地址，如 https://mc.example.org:8443 ；用于检查请求来源（防 CSRF）。
-  # 留空时只接受与浏览器地址栏一致的来源。
+  # 对外访问地址，如 https://mc.example.org:8443 ；用于检查请求来源（防 CSRF）。一般不用填：
+  # 直接访问时认浏览器地址栏的地址；经本机的 Caddy / nginx 或 Cloudflare 转发时，认代理转发来的
+  # Host / X-Forwarded-Host。代理改写了 Host 又不带 X-Forwarded-Host 时才需要填。
   public_url: ""
-  # 位于 Cloudflare 或 nginx 等反向代理后面时，填代理的 IP，才会信任
-  # CF-Connecting-IP / X-Forwarded-For 里的真实访客 IP（用于登录失败限制）。
+  # 反向代理的 IP（或网段）：只有来自这些地址的请求，才信任其中 X-Forwarded-For / X-Forwarded-Host
+  # 里的访客 IP 和域名（敏感操作记录、登录失败限制用）。本机（127.0.0.1、::1）和 Cloudflare 的 IP
+  # 已自动信任，Caddy / nginx 和网页在同一台机器上时不用填；代理在别的机器或 Docker 里时填它的 IP。
+  # 经 Cloudflare 访问时，访客 IP 取 Cloudflare 给的 CF-Connecting-IP。
   trusted_proxies: []
 
 minecraft:

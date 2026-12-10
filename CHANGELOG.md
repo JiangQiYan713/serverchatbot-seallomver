@@ -1,5 +1,22 @@
 # Changelog
 
+## MCwebsite 2.1.0-alpha.2 - 2026-12-10
+
+Pre-release (alpha), module MCwebsite only (shell and plugin stay
+2.1.0-alpha.1).
+
+- Reverse proxies without `server.public_url`: requests from this machine
+  (Caddy / nginx on the same host), from Cloudflare and from
+  `server.trusted_proxies` may forward the host the visitor typed
+  (X-Forwarded-Host, Forwarded: host=), so the login no longer fails with
+  "请求来源无效" when the proxy rewrites Host. A refused request names the
+  browser's origin and the accepted ones (page and backend log).
+- The visitor's IP (sensitive-operation log, login limits, sessions):
+  X-Forwarded-For is read from the right past trusted proxies (the old
+  left-most entry could be forged by the visitor), CF-Connecting-IP only when
+  the request really came through Cloudflare (its published IP ranges). This
+  machine is trusted without settings.
+
 ## 2.1.0-alpha.1 - 2026-12-09
 
 Pre-release (alpha). Shell and plugin 2.1.0-alpha.1 (no shell code change

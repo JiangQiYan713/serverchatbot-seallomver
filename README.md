@@ -386,6 +386,8 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 **HTTPS 证书**：owner 可以在“网站状态”组件里点“修改证书设置”，在网页上切换证书方式（自签名 / 证书文件 / Cloudflare Origin CA），修改域名、Cloudflare API 令牌、有效期等，每种方式都有操作说明（Cloudflare 令牌权限、SSL 模式、Cloudflare 支持的端口）。保存时先拿到新证书并检查能否使用，成功后才改写 `config_MCwebsite.yml` 的 `https` 部分（保留注释，原文件备份到 `config-backups`），新连接立即使用新证书，不需要重启。令牌保存在 `data_MCwebsite/certs/cloudflare-token.txt`，网页上不会再显示。续期命令 `https.renew.command` 会执行系统命令，只能在配置文件里设置。
 
+**反向代理**（Caddy、nginx、Cloudflare 橙云等）：一般不用改设置。请求来自本机或 Cloudflare 时，网页认代理转发来的域名（Host / X-Forwarded-Host），所以不需要填 `server.public_url`；访客 IP 从 X-Forwarded-For 里从右往左跳过受信任的代理取得，请求确实经过 Cloudflare 时取 `CF-Connecting-IP`，敏感操作记录和登录失败限制里记的都是玩家的真实 IP。代理不在本机（另一台机器、Docker）时，把它的 IP 填进 `server.trusted_proxies`。被拒绝时网页和后台日志都会写明浏览器的地址和网页接受的地址。
+
 **多服务器（BungeeCord 等群组服）**：登录和 OP 判断只用一台**认证服务器**（`minecraft.server_id`，一般是装 AuthMe 的登录服）；账号信息里的变量、背包、数据导出从**数据服务器**读取（`minecraft.data_servers`，留空 = 所有已连接的服务器），网页上按服务器分栏或用下拉框切换。各子服可以装不同的联动插件（如只在生存服装 XConomy），某个插件只要有一台服务器装了，对应组件就会显示。皮肤用 `skins.server_id`（留空：认证服，没装 SkinsRestorer 就用第一台装了的）。
 
 **账号安全与敏感操作记录**：

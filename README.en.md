@@ -101,6 +101,7 @@ Configs (shell and modules) carry a `config_version`; when a newer version ships
 New in 1.5 (plugin 1.5.0 for the server-side parts):
 
 - **HTTPS from the website** (owner, site widget → 修改证书设置): self-signed, certificate files or Cloudflare Origin CA, with step-by-step instructions; the new certificate is obtained and checked first, then the `https` keys of config_MCwebsite.yml are rewritten in place (comments kept, backup in config-backups) and the running site switches without a restart. `https.renew.command` stays config-only.
+- **Reverse proxies** (Caddy, nginx, Cloudflare): no settings needed. Requests from this machine or from Cloudflare may forward the visitor's host (Host / X-Forwarded-Host), so `server.public_url` is not required; the visitor's IP is read from X-Forwarded-For right to left past trusted proxies, and from `CF-Connecting-IP` only when the request really came through Cloudflare. A proxy on another machine or in Docker goes into `server.trusted_proxies`.
 - **Skin library stored by the website**: upload PNGs or copies, download, save to your copies; uploaders request deletion, OP / owner decide. The first start imports every AuthMe-registered player's skin stored in SkinsRestorer (no Mojang lookups). Copies are applied to the servers you choose; the Mojang signature is kept so later applies skip MineSkin.
 - **Data package viewer**: upload your own export with its password to browse every file as a tree (NBT .dat decoded, JSON, CSV, text, images); nothing is kept.
 
