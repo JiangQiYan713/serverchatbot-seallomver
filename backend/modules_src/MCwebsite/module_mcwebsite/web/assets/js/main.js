@@ -8,8 +8,14 @@ import { normaliseLocal } from "./layout.js";
 import { celebrate } from "./effects.js";
 import { renderLogin, showMessage } from "./login.js";
 import { openShare } from "./share.js";
+import { initI18n, languageButton } from "./i18n.js";
+
+let languageReady = null;
 
 export async function boot() {
+  // the language first, so the page is drawn in it (also for guests and the login page)
+  languageReady = languageReady || initI18n().then(() => document.getElementById("lang").replaceChildren(languageButton()));
+  await languageReady;
   try {
     setMe(await api("GET", "/api/me"));
   } catch (error) {

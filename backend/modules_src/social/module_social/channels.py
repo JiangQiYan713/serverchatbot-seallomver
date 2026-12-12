@@ -183,6 +183,8 @@ class ChannelRoutes:
             "canModerate": power >= 50, "isAdmin": self.social_admin(viewer) and channel["kind"] != "dm",
             "redPackets": self.module.jcoin() is not None,
             "coin": self.module.jcoin().coin_name if self.module.jcoin() is not None else "",
+            "taxPercent": self.module.jcoin().tax_percent if self.module.jcoin() is not None else 0,
+            "keepDays": self.options.keep_days,
             "maxChars": self.options.max_chars, "maxPackets": self.options.packet_max_count,
             "sigmaPercent": self.options.packet_sigma_percent, "refundHours": self.options.packet_refund_hours,
             "readOnlyUntil": int(until * 1000) if until else 0,
@@ -215,7 +217,11 @@ class ChannelRoutes:
         action = parts[2] if len(parts) > 2 else ""
         store = self.store
         if method == "GET" and action == "":
+            if query.get("around"):
+                return self.messages_around(channel, viewer, query)
             return self.read_messages(channel, viewer, query)
+        if method == "GET" and action == "search":
+            return self.search(channel, viewer, query)
         if method == "POST" and action == "join":
             if channel["kind"] != "public":
                 raise self.error(400, "只有公共频道需要加入")
@@ -278,6 +284,61 @@ class ChannelRoutes:
                 gone.append(message["id"])
         return {"messages": views, "removed": gone, "now": int(now * 1000), "more": len(rows) == MAX_PAGE and not since,
                 "channel": self.channel_state(channel, viewer)}
+
+    def _views(self, channel: dict[str, Any], viewer: Any, rows: list[dict[str, Any]], *, blocked: bool = True) -> list[dict]:
+        power = self.power(channel, viewer)
+        hidden_senders = self.store.blocked_keys(viewer.name) if blocked else set()
+        powers: dict[str, int] = {}
+        views = (self.message_view(m, viewer, power, hidden_senders, channel, powers) for m in rows)
+        return [v for v in views if v is not None]
+
+    def messages_around(self, channel: dict[str, Any], viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+        """?around=<id>: 50 messages before it, it and 50 after (定位到原文)."""
+        store = self.store
+        allowed, from_time, until = self.read_window(channel, viewer)
+        if not allowed:
+            raise self.error(403, "加入频道后才能看到消息")
+        try:
+            target = int(query["around"])
+        except ValueError as error:
+            raise self.error(400, "消息编号无效") from error
+        before = store.messages(channel["id"], before=target + 1, limit=51, until=until, from_time=from_time)
+        after = store.messages(channel["id"], after=target, limit=50, until=until, from_time=from_time)
+        rows = before + after
+        first = rows[0]["id"] if rows else target
+        last = rows[-1]["id"] if rows else target
+        return {"messages": self._views(channel, viewer, rows), "now": int(time.time() * 1000),
+                "older": store.has_messages(channel["id"], below=first),
+                "newer": store.has_messages(channel["id"], above=last, until=until),
+                "channel": self.channel_state(channel, viewer)}
+
+    def search(self, channel: dict[str, Any], viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+        """?sender= &q= (keyword / emoji) &kind=redpacket|game &from= &to= (ms): newest first, at most 200.
+        Hidden messages only for their sender and moderators; deleted ones without their text."""
+        store = self.store
+        allowed, _from, until = self.read_window(channel, viewer)
+        if not allowed:
+            raise self.error(403, "加入频道后才能查找消息")
+        sender = str(query.get("sender", "")).strip()
+        if sender:
+            sender = self.player_name(sender)
+        kind = query.get("kind", "")
+        if kind not in ("", "redpacket", "game", "text"):
+            raise self.error(400, "类型无效")
+
+        def stamp(key: str) -> float:
+            try:
+                return max(0.0, float(query.get(key) or 0) / 1000)
+            except ValueError:
+                return 0.0
+
+        text = str(query.get("q", "")).strip()[:100]
+        if not (sender or text or kind or stamp("from") or stamp("to")):
+            raise self.error(400, "请至少填写一个条件")
+        rows = store.search_messages(channel["id"], sender=sender, text=text, kind=kind, start=stamp("from"),
+                                     end=stamp("to"), until=until, limit=201)
+        views = self._views(channel, viewer, rows[:200], blocked=False)
+        return {"messages": views, "more": len(rows) > 200}
 
     async def send_message(self, channel: dict[str, Any], viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
         store = self.store
@@ -465,16 +526,18 @@ class ChannelRoutes:
             raise self.error(400, "红包个数和总金额必须是整数")
         if not 1 <= count <= self.options.packet_max_count:
             raise self.error(400, f"红包个数是 1–{self.options.packet_max_count}")
-        if total < count:
-            raise self.error(400, "每个红包至少 1：总金额不能少于个数")
+        tax = jcoin.tax_for(total)          # like a transfer: the tax comes out of what is sent (rounded down)
+        sent = total - tax
+        if sent < count:
+            raise self.error(400, f"每个红包至少 1：扣税 {tax} 后发出 {sent}，不能少于个数" if tax else "每个红包至少 1：总金额不能少于个数")
         mode = data.get("mode", "random")
         sigma_raw = data.get("sigma")
-        mean = total / count
+        mean = sent / count
         sigma = mean * self.options.packet_sigma_percent / 100 if sigma_raw in (None, "") else sigma_raw
         if isinstance(sigma, bool) or not isinstance(sigma, (int, float)) or sigma < 0:
             raise self.error(400, "标准差必须是不小于 0 的数")
         try:
-            amounts = split(total, count, str(mode), float(sigma))
+            amounts = split(sent, count, str(mode), float(sigma))
         except ValueError as error:
             raise self.error(400, str(error)) from error
         try:
@@ -482,17 +545,18 @@ class ChannelRoutes:
         except rich.TextError as error:
             raise self.error(400, str(error)) from error
         try:
-            jcoin.spend(viewer.name, total, "redpacket_send", note=self.channel_title(channel, viewer.name))
+            jcoin.spend(viewer.name, total, "redpacket_send", note=self.channel_title(channel, viewer.name)
+                        + (f" · 税 {tax}" if tax else ""))
         except jcoin.BalanceError as error:
             raise self.error(409, str(error)) from error
         store = self.store
-        packet_id = store.add_red_packet(viewer.name.casefold(), total, amounts, str(mode), float(sigma))
+        packet_id = store.add_red_packet(viewer.name.casefold(), sent, amounts, str(mode), float(sigma))
         message_id = store.add_message(channel["id"], viewer.name, "redpacket", text, _plain,
                                        extra={"packet": packet_id})
         store.set_packet_message(packet_id, message_id)
         if channel["kind"] == "public" and store.member(channel["id"], viewer.name) is None:
             store.join(channel["id"], viewer.name)
-        return {"ok": True, "id": message_id, "packet": packet_id}
+        return {"ok": True, "id": message_id, "packet": packet_id, "tax": tax, "sent": sent}
 
     async def handle_redpacket(self, method, parts, viewer, data, query):
         store = self.store

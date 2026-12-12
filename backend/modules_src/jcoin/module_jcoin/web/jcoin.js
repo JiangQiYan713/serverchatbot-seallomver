@@ -2,7 +2,7 @@
 // 代币管理（OP / owner：名称、税率、修改余额、标签、任务）。由 module_MCwebsite 在第一次用到时加载。
 "use strict";
 import { codeEditor } from "/assets/js/codeedit.js";
-import { api, el, openDialog, time } from "/assets/js/core.js";
+import { api, el, moreButton, openDialog, pagedDialog, time } from "/assets/js/core.js";
 
 const BASE = "/api/ext/jcoin/";
 const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务",
@@ -63,7 +63,9 @@ function renderCoins(data, { reload } = {}) {
       ...data.top.map((p) => el("li", { class: p.name.toLowerCase() === data.name.toLowerCase() ? "mine" : "" },
         el("span", { text: p.name }), el("strong", { text: String(p.balance) })))));
   }
-  box.append(el("h3", { text: "收支记录" }), ledgerTable(data.ledger, false));
+  box.append(el("h3", { text: "收支记录" }), ledgerTable(data.ledger, false),
+    moreButton(data.ledgerTotal, data.ledger.length, () => pagedDialog("收支记录", {
+      load: (page, size) => call("GET", `myledger?page=${page}&size=${size}`), render: (rows) => ledgerTable(rows, false) })) || "");
   return box;
 }
 
@@ -135,6 +137,16 @@ function renderTasks(data, { reload } = {}) {
       ...history.map((h) => el("tr", {}, el("td", { class: "nowrap", text: time(h.at) }), el("td", { text: h.task }),
         el("td", { class: "muted small", text: h.tagPath }), el("td", { class: h.reward < 0 ? "jcoin-minus" : "jcoin-plus", text: signed(h.reward) }))))
       : el("p", { class: "muted small", text: "还没有完成记录。" });
+    const historyRows = (rows) => el("table", { class: "jcoin-ledger" },
+      el("tr", {}, el("th", { text: "完成时间" }), el("th", { text: "任务" }), el("th", { text: "标签" }), el("th", { text: "奖励" })),
+      ...rows.map((h) => el("tr", {}, el("td", { class: "nowrap", text: time(h.at) }), el("td", { text: h.task }),
+        el("td", { class: "muted small", text: h.tagPath }), el("td", { class: h.reward < 0 ? "jcoin-minus" : "jcoin-plus", text: signed(h.reward) }))));
+    const tagQuery = wanted === null ? "" : `&tags=${[...wanted].join(",")}`;
+    // the widget shows the 10 newest; the dialog pages through all of them (with the tag filter)
+    const moreHistory = moreButton(view.historyTotal, wanted === null ? history.length : 0,
+      () => pagedDialog(view.self ? "完成历史" : `${view.player} 的完成历史`, {
+        load: (page, size) => call("GET", `history?player=${encodeURIComponent(view.player)}&page=${page}&size=${size}${tagQuery}`),
+        render: historyRows }));
     const lookup = view.canViewOthers ? (() => {
       const who = el("input", { placeholder: "玩家名", maxlength: "32", value: view.self ? "" : view.player, "aria-label": "查看玩家" });
       return el("div", { class: "row gap wrap" }, who,
@@ -149,7 +161,7 @@ function renderTasks(data, { reload } = {}) {
       chips, lookup,
       view.self ? el("h3", { text: "任务" }) : el("h3", { text: `${view.player} 的完成历史` }),
       view.self ? list : null,
-      view.self ? el("h3", { text: "完成历史" }) : null, historyTable,
+      view.self ? el("h3", { text: "完成历史" }) : null, historyTable, moreHistory,
       reload && view.self ? el("button", { type: "button", class: "ghost small", text: "刷新", onclick: reload }) : null,
     ].filter(Boolean));
   }
@@ -344,11 +356,19 @@ function renderAdmin(data, { reload } = {}) {
   }
 
   function ledger() {
-    const box = el("div", {}, ledgerTable(data.ledger, true));
     const who = el("input", { placeholder: "只看某个玩家", maxlength: "32" });
+    const more = (total, shown) => moreButton(total, shown, () => {
+      const name = who.value.trim();
+      pagedDialog(name ? `${name} 的收支记录` : "全部收支记录", {
+        load: (page, size) => call("GET", `ledger?page=${page}&size=${size}${name ? `&name=${encodeURIComponent(name)}` : ""}`),
+        render: (rows) => ledgerTable(rows, true) });
+    }) || "";
+    const box = el("div", {}, ledgerTable(data.ledger, true), more(data.ledgerTotal, data.ledger.length));
     who.addEventListener("change", async () => {
-      try { box.replaceChildren(ledgerTable((await call("GET", `ledger?name=${encodeURIComponent(who.value.trim())}`)).ledger, true)); }
-      catch (error) { alert(error.message); }
+      try {
+        const result = await call("GET", `ledger?name=${encodeURIComponent(who.value.trim())}`);
+        box.replaceChildren(ledgerTable(result.ledger, true), more(result.total, result.ledger.length));
+      } catch (error) { alert(error.message); }
     });
     return el("div", {}, who, box);
   }

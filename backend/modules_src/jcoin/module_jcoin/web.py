@@ -45,6 +45,11 @@ class JcoinWeb:
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE]}},
     ]
 
+    @property
+    def version(self) -> str:
+        """The module's version (shown in the example CSS header)."""
+        return str(getattr(self.module.context, "version", "") or "")
+
     def __init__(self, module: JcoinModule):
         self.module = module
 
@@ -95,6 +100,10 @@ class JcoinWeb:
                 if not PLAYER.fullmatch(player):
                     raise self._error(400, "玩家名无效")
                 return self._tasks_view(viewer, player)
+            if route == ("GET", "history"):
+                return self._history_page(viewer, query)
+            if route == ("GET", "myledger"):
+                return self._ledger_page(viewer.name, query)
             if not admin(viewer):
                 raise self._error(403, "只有代币管理员（management.jcoin）可以管理代币")
             return await self._admin(method, path, viewer, data, query)
@@ -112,7 +121,8 @@ class JcoinWeb:
             "balance": self.store.balance(viewer.name), "rank": entry[2] if entry else None,
             "admin": key in self.module.admins(), "ranked": sum(1 for p in players.values() if p[2]),
             "top": [{"name": n, "balance": b} for n, b in top],
-            "ledger": [self._ledger_row(r) for r in self.store.ledger(viewer.name, 30)],
+            "ledger": [self._ledger_row(r) for r in self.store.ledger(viewer.name, 10)],
+            "ledgerTotal": self.store.ledger_count(viewer.name),
             "min": MIN_BALANCE, "max": MAX_BALANCE,
         }
 
@@ -196,13 +206,42 @@ class JcoinWeb:
                 "reward": None if task["reward_hidden"] and not admin(viewer) else task["reward"],
                 "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": bar,
             })
-        history = [{"task": c["task_name"], "tag": c["tag_id"], "tagPath": paths.get(c["tag_id"], ""), "at": int(c["at"] * 1000),
-                    "reward": c["reward"], "period": c["period_key"], "server": c["server"]}
-                   for c in store.completions(player, limit=200)]
+        history = [self._history_row(c, paths) for c in store.completions(player, limit=10)]
         return {"player": player, "self": player.casefold() == viewer.name.casefold(), "canViewOthers": admin(viewer),
                 "coin": self.module.coin_name, "tags": store.tags(), "tasks": tasks, "history": history,
+                "historyTotal": store.completions_count(player),
                 "checkSeconds": self.module.options.check_seconds,
                 "checking": bool(self.module.jcoin_servers())}
+
+    @staticmethod
+    def _history_row(c: dict[str, Any], paths: dict[Any, str]) -> dict[str, Any]:
+        return {"task": c["task_name"], "tag": c["tag_id"], "tagPath": paths.get(c["tag_id"], ""), "at": int(c["at"] * 1000),
+                "reward": c["reward"], "period": c["period_key"], "server": c["server"]}
+
+    def _paging(self, query: dict[str, str]) -> tuple[int, int]:
+        try:
+            return max(1, int(query.get("page") or 1)), min(100, max(1, int(query.get("size") or 20)))
+        except ValueError as error:
+            raise self._error(400, "页码或每页条数无效") from error
+
+    def _history_page(self, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+        """GET history?player= &page= &size= &tags=1,2: 完成历史 → 查看更多."""
+        player = query.get("player") or viewer.name
+        if player.casefold() != viewer.name.casefold() and not admin(viewer):
+            raise self._error(403, "只有代币管理员可以查看他人的任务历史")
+        if not PLAYER.fullmatch(player):
+            raise self._error(400, "玩家名无效")
+        page, size = self._paging(query)
+        raw = query.get("tags", "")
+        tags = [int(t) for t in raw.split(",") if t.strip().isdigit()] if raw else None
+        paths = self._tag_paths()
+        rows = self.store.completions(player, tags, limit=size, offset=(page - 1) * size)
+        return {"rows": [self._history_row(c, paths) for c in rows], "total": self.store.completions_count(player, tags)}
+
+    def _ledger_page(self, name: str | None, query: dict[str, str]) -> dict[str, Any]:
+        page, size = self._paging(query)
+        return {"rows": [self._ledger_row(r) for r in self.store.ledger(name, size, (page - 1) * size)],
+                "total": self.store.ledger_count(name)}
 
     # ------------------------------------------------------------ admin
 
@@ -221,7 +260,8 @@ class JcoinWeb:
                    for s in (minecraft.servers() if minecraft is not None else [])]
         return {"coin": self.module.coin_name, "taxPercent": self.module.tax_percent, "tags": store.tags(),
                 "tasks": tasks, "balances": store.balances(limit=50),
-                "ledger": [self._ledger_row(r) for r in store.ledger(None, 30)],
+                "ledger": [self._ledger_row(r) for r in store.ledger(None, 10)],
+                "ledgerTotal": store.ledger_count(None),
                 "servers": servers, "lastCheck": int(self.module.last_check * 1000) if self.module.last_check else None,
                 "admins": sorted(self.module.admins()), "min": MIN_BALANCE, "max": MAX_BALANCE,
                 "example": EXAMPLE_CONDITIONS}
@@ -248,7 +288,9 @@ class JcoinWeb:
             return {"balances": store.balances(query.get("q", "")[:32], 200)}
         if (method, path) == ("GET", "ledger"):
             name = query.get("name") or None
-            return {"ledger": [self._ledger_row(r) for r in store.ledger(name, 100)]}
+            if "page" in query:
+                return self._ledger_page(name, query)
+            return {"ledger": [self._ledger_row(r) for r in store.ledger(name, 10)], "total": store.ledger_count(name)}
         if (method, path) == ("PUT", "balance"):
             name = str(data.get("name", "")).strip()
             if not PLAYER.fullmatch(name):

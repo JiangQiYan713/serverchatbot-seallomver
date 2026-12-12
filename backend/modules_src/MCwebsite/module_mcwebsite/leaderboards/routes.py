@@ -64,7 +64,8 @@ class LeaderboardRoutes:
         servers = self._leaderboard_servers()
         if not servers:
             raise ApiError(503, f"没有已连接的服务器装有 {PLUGIN}")
-        return {"servers": servers, "types": TYPES, "top": self.options.leaderboards_top,
+        follow = [] if session.guest else self.store.settings(session.name).get("leaderboardFollow") or []
+        return {"servers": servers, "types": TYPES, "top": self.options.leaderboards_top, "follow": follow,
                 "signedIn": rank(session.role) >= rank("player"), "name": session.name,
                 # labels are per board on each server: OPs of that server rename them
                 "renameServers": sorted(s["id"] for s in servers if session.server_op(s["id"]))}
@@ -86,6 +87,27 @@ class LeaderboardRoutes:
                          detail={"board": board, "label": label})
         return web.json_response({"ok": True, "label": board_label(board, dict(self.options.leaderboards_names),
                                                                     self.store.leaderboard_names())})
+
+    async def follow_leaderboards(self, request: web.Request) -> web.StreamResponse:
+        """PUT {"follow": [{"server", "board"}, …]}: the boards this account watches, in order
+        (排行榜组件 → 设置排行榜查看; synced with the account, guests keep it in the browser)."""
+        session = self._require(request, player=True)
+        raw = (await self._json(request)).get("follow")
+        if not isinstance(raw, list) or len(raw) > 50:
+            raise ApiError(400, "最多关注 50 个排行榜")
+        follow, seen = [], set()
+        for item in raw:
+            if not isinstance(item, dict):
+                raise ApiError(400, "格式错误")
+            server, board = str(item.get("server", ""))[:64], str(item.get("board", ""))[:100]
+            if not server or not board or (server, board) in seen:
+                continue
+            seen.add((server, board))
+            follow.append({"server": server, "board": board})
+        settings = self.store.settings(session.name)
+        settings["leaderboardFollow"] = follow
+        self.store.save_settings(session.name, settings)
+        return web.json_response({"ok": True, "follow": follow})
 
     async def leaderboards(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request))

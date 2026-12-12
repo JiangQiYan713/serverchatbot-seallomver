@@ -154,14 +154,20 @@ class JcoinStore:
                 raise BalanceError("余额会超过上限")
             return self._apply(name, amount, kind, other=other, note=note)
 
-    def ledger(self, name: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+    def ledger(self, name: str | None = None, limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:
         if name is None:
             rows = self._db.execute("SELECT l.*, b.name AS name FROM ledger l LEFT JOIN balances b USING (name_key) "
-                                    "ORDER BY l.id DESC LIMIT ?", (limit,)).fetchall()
+                                    "ORDER BY l.id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         else:
             rows = self._db.execute("SELECT l.*, b.name AS name FROM ledger l LEFT JOIN balances b USING (name_key) "
-                                    "WHERE l.name_key = ? ORDER BY l.id DESC LIMIT ?", (name.casefold(), limit)).fetchall()
+                                    "WHERE l.name_key = ? ORDER BY l.id DESC LIMIT ? OFFSET ?",
+                                    (name.casefold(), limit, offset)).fetchall()
         return [dict(r) for r in rows]
+
+    def ledger_count(self, name: str | None = None) -> int:
+        if name is None:
+            return int(self._db.execute("SELECT COUNT(*) FROM ledger").fetchone()[0])
+        return int(self._db.execute("SELECT COUNT(*) FROM ledger WHERE name_key = ?", (name.casefold(),)).fetchone()[0])
 
     # ------------------------------------------------------------ tags
 
@@ -268,12 +274,24 @@ class JcoinStore:
                                    clamp_to_range=True)
             return self.balance(name)
 
-    def completions(self, name: str, tag_ids: Iterable[int] | None = None, limit: int = 100) -> list[dict[str, Any]]:
-        rows = self._db.execute("SELECT * FROM completions WHERE name_key = ? ORDER BY at DESC LIMIT ?",
-                                (name.casefold(), 1000)).fetchall()
-        wanted = set(tag_ids) if tag_ids is not None else None
-        result = [dict(r) for r in rows if wanted is None or r["tag_id"] in wanted]
-        return result[:limit]
+    def _completion_filter(self, name: str, tag_ids: Iterable[int] | None) -> tuple[str, list[Any]]:
+        where, args = "name_key = ?", [name.casefold()]
+        if tag_ids is not None:
+            wanted = sorted({int(t) for t in tag_ids})
+            where += f" AND tag_id IN ({','.join('?' * len(wanted)) or 'NULL'})"
+            args += wanted
+        return where, args
+
+    def completions(self, name: str, tag_ids: Iterable[int] | None = None, limit: int = 100,
+                    offset: int = 0) -> list[dict[str, Any]]:
+        where, args = self._completion_filter(name, tag_ids)
+        rows = self._db.execute(f"SELECT * FROM completions WHERE {where} ORDER BY at DESC LIMIT ? OFFSET ?",
+                                (*args, limit, offset)).fetchall()
+        return [dict(r) for r in rows]
+
+    def completions_count(self, name: str, tag_ids: Iterable[int] | None = None) -> int:
+        where, args = self._completion_filter(name, tag_ids)
+        return int(self._db.execute(f"SELECT COUNT(*) FROM completions WHERE {where}", args).fetchone()[0])
 
     def completed_keys(self, name: str) -> set[tuple[int, str]]:
         return {(int(r[0]), str(r[1])) for r in self._db.execute(

@@ -357,6 +357,38 @@ class SocialStore:
                          (*args, limit))
         return rows if order == "ASC" else list(reversed(rows))
 
+    def search_messages(self, channel_id: int, *, sender: str = "", text: str = "", kind: str = "",
+                        start: float = 0.0, end: float = 0.0, until: float = 0.0, limit: int = 200) -> list[dict[str, Any]]:
+        """Newest first. ``text`` only matches messages that were not deleted."""
+        where, args = ["channel_id = ?"], [channel_id]
+        if sender:
+            where.append("sender = ?")
+            args.append(sender.casefold())
+        if text:
+            where.append("deleted = 0 AND instr(lower(plain), lower(?)) > 0")
+            args.append(text)
+        if kind:
+            where.append("kind = ?")
+            args.append(kind)
+        if start:
+            where.append("created >= ?")
+            args.append(start)
+        if end:
+            where.append("created <= ?")
+            args.append(end)
+        if until:
+            where.append("created <= ?")
+            args.append(until)
+        return self._all(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", (*args, limit))
+
+    def has_messages(self, channel_id: int, *, below: int = 0, above: int = 0, until: float = 0.0) -> bool:
+        if below:
+            row = self.db.execute("SELECT 1 FROM messages WHERE channel_id = ? AND id < ? LIMIT 1", (channel_id, below))
+        else:
+            row = self.db.execute("SELECT 1 FROM messages WHERE channel_id = ? AND id > ? AND (? = 0 OR created <= ?) LIMIT 1",
+                                  (channel_id, above, until, until))
+        return row.fetchone() is not None
+
     def all_messages(self, channel_id: int, *, from_time: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:
         where, args = ["channel_id = ?"], [channel_id]
         if from_time:

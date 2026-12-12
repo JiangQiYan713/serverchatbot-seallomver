@@ -1,3 +1,13 @@
+/* @mcweb-css
+   名称: 我的 CSS
+   css-version: 1.0.0
+   web: {{web_version}}
+   shell: {{shell_version}}
+   modules: {{modules}}
+   作者:
+   日期: {{date}}
+   说明: 改上面这些行，记下这份 CSS 的版本和写的时候网页 / 模块的版本（“可追溯信息”）。
+*/
 /* ================================================================
    示例 CSS：网页里所有可以修改的变量和主要元素
    ----------------------------------------------------------------
@@ -167,4 +177,25 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }  弹窗后面的遮罩
 .job-list li { }                                   数据导出任务
 .plugin-table td { }                               插件列表
 .tree-key, .tree-value { }                         数据包解析里的 NBT / JSON 树
+*/
+
+/* ---------- 社交组件（module_social）：气泡、警告色、红包 ---------- */
+/* 只改变量最省事；警告色默认跟随上面的 --danger。
+:root {
+  --social-mine: color-mix(in srgb, var(--accent) 18%, var(--card));   自己的气泡
+  --social-other: var(--card);                                          别人的气泡
+  --social-game: color-mix(in srgb, var(--muted) 12%, var(--card));    游戏聊天的气泡
+  --social-mine-text: var(--text);
+  --social-other-text: var(--text);
+  --social-radius: 14px;                                                气泡圆角
+  --social-danger: var(--danger);                                       拉黑按钮、“已隐藏”标记
+  --social-packet: #e0473c;                                             红包
+  --social-packet-done: #c98b84;                                        领完的红包
+  --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);  “定位到原文”的高亮
+}
+.social-msg.mine .social-bubble { }       自己的消息
+.social-msg.other .social-bubble { }      别人的消息
+.social-msg.game .social-bubble { }       游戏里的聊天
+.social-block { }                         拉黑按钮（红色感叹号）
+.social-spoiler { }                       剧透（点击显示）
 */

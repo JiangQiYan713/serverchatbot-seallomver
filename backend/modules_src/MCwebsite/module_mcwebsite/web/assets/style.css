@@ -551,3 +551,30 @@ table.audit td, table.audit th { font-size: 13px; }
 .res-members-all { display: none; margin-top: 2px; padding: 4px 6px; background: var(--bg); border-radius: 6px;
   white-space: normal; font-size: 13px; }
 .res-members:hover .res-members-all, .res-members:focus .res-members-all { display: block; }
+
+/* 自定义 CSS：可追溯信息、更新提示、公共库的列表 / 平铺、用各自 CSS 画的预览按钮 */
+.css-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.css-update { display: grid; gap: 4px; margin-top: 4px; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: 8px; }
+.css-library-tools { justify-content: space-between; }
+.css-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.css-library-grid > li { flex-direction: column; align-items: stretch; min-height: 0; max-height: 220px; overflow: hidden; }
+.css-library-grid > li .skin-actions { flex-wrap: wrap; }
+.css-preview-tile { display: inline-block; }
+.lb-follow { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.lb-follow-list { display: grid; gap: 4px; max-height: 50vh; overflow: auto; margin-top: 6px; }
+.lb-follow-row, .lb-follow-order li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; }
+.lb-follow-row code { margin-left: 6px; color: var(--muted); }
+.lb-follow-order { display: grid; gap: 4px; padding-left: 1.6em; }
+.lb-empty { text-align: center; margin: 12px auto; }
+.pager { align-items: center; }
+.page-jump { width: 5em; }
+
+/* 语言选择（顶栏右侧的 🌐） */
+.lang-slot { position: relative; margin-left: 8px; }
+.lang-button { white-space: nowrap; }
+.lang-menu { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 50; display: grid; min-width: 140px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); padding: 4px; }
+.lang-menu button { text-align: left; background: transparent; color: var(--text); border: 0; border-radius: 6px; padding: 6px 10px; }
+.lang-menu button:hover, .lang-menu button.active { background: var(--bg); }
+.lang-menu button.active { font-weight: 600; }

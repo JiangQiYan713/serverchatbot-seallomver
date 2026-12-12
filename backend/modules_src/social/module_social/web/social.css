@@ -1,28 +1,47 @@
-/* module_social 的组件样式。自定义 CSS 可以覆盖这里的任何规则，例如：
-   .social-msg.mine .social-bubble { background: #ffe4e6; }      自己的气泡
-   .social-msg.other .social-bubble { border-radius: 4px; }       别人的气泡
-   .social-msg.game .social-bubble { font-family: monospace; }    游戏聊天
-   .social-chat { --social-mine: #dcfce7; --social-other: var(--card); } */
-.social-chat { --social-mine: color-mix(in srgb, var(--accent) 18%, var(--card));
-  --social-other: var(--card); --social-game: color-mix(in srgb, var(--muted) 12%, var(--card));
-  display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
+/* module_social 的组件样式。自定义 CSS 可以覆盖这里的任何规则，最简单的是改下面的变量（写在 :root 里）：
+   --social-mine / --social-other / --social-game   自己 / 别人 / 游戏聊天的气泡背景
+   --social-mine-text / --social-other-text          气泡文字颜色
+   --social-radius                                   气泡圆角
+   --social-danger                                   警告色（拉黑按钮、隐藏标记），默认跟随 --danger
+   --social-packet / --social-packet-done            红包颜色
+   --social-highlight                                “定位到原文”时消息的高亮色
+   例如 .social-msg.game .social-bubble { font-family: monospace; } 让游戏聊天用等宽字体。 */
+:root {
+  --social-mine: color-mix(in srgb, var(--accent) 18%, var(--card));
+  --social-other: var(--card);
+  --social-game: color-mix(in srgb, var(--muted) 12%, var(--card));
+  --social-mine-text: var(--text);
+  --social-other-text: var(--text);
+  --social-radius: 14px;
+  --social-danger: var(--danger);
+  --social-packet: #e0473c;
+  --social-packet-done: #c98b84;
+  --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.social-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
 .social-chat-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .social-chat-head .row { margin-left: auto; }
-.social-messages { flex: 1 1 auto; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+.social-messages-wrap { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; }
+.social-messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
   padding: 4px 2px; }
+.social-edge { text-align: center; margin: 0; }
+.social-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); border-radius: 999px; }
+.social-msg.social-found .social-bubble { box-shadow: 0 0 0 3px var(--social-highlight); transition: box-shadow .3s; }
 .social-older { align-self: center; }
 .social-empty { text-align: center; }
 .social-msg { display: flex; gap: 6px; align-items: flex-start; max-width: 100%; }
 .social-msg.mine { flex-direction: row-reverse; }
 .social-msg.system { justify-content: center; }
-.social-msg-main { display: flex; flex-direction: column; gap: 2px; max-width: min(78%, 640px); min-width: 0; }
+/* the bubble is as wide as its text (not as the name / time row above it) */
+.social-msg-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: min(78%, 640px); min-width: 0; }
 .social-msg.mine .social-msg-main { align-items: flex-end; }
 .social-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 12px; }
 .social-msg.mine .social-meta { flex-direction: row-reverse; }
-.social-bubble { padding: 6px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--social-other);
-  overflow-wrap: anywhere; white-space: normal; line-height: 1.45; }
-.social-msg.other .social-bubble { border-top-left-radius: 4px; }
-.social-msg.mine .social-bubble { background: var(--social-mine); border-top-right-radius: 4px; }
+.social-bubble { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: var(--social-radius);
+  border: 1px solid var(--border); background: var(--social-other); color: var(--social-other-text);
+  overflow-wrap: anywhere; white-space: normal; line-height: 1.45; text-align: left; }
+.social-msg.other .social-bubble, .social-msg.game .social-bubble { border-top-left-radius: 4px; }
+.social-msg.mine .social-bubble { background: var(--social-mine); color: var(--social-mine-text); border-top-right-radius: 4px; }
 .social-msg.game .social-bubble { background: var(--social-game); border-style: dashed; }
 .social-server { padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .social-actions { display: none; gap: 6px; }
@@ -32,15 +51,47 @@
 .social-avatar.tiny { width: 18px; height: 18px; vertical-align: middle; }
 .social-name { font-weight: 600; }
 button.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
-.badge.warn { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.social-msg .badge.warn { background: color-mix(in srgb, var(--social-danger) 15%, transparent); color: var(--social-danger);
+  border-color: var(--social-danger); }
 .badge.accent { background: var(--accent); color: var(--accent-text); }
-.social-spoiler { background: var(--text); color: var(--text); border-radius: 3px; }
-.social-spoiler:hover { color: var(--card); }
+/* 剧透：点一下才显示（在游戏里是 &k 乱码） */
+.social-spoiler { background: var(--text); color: transparent; border-radius: 3px; cursor: pointer; transition: color .15s, background .15s; }
+.social-spoiler * { color: transparent !important; }
+.social-spoiler.revealed { background: color-mix(in srgb, var(--text) 12%, transparent); color: inherit; }
+.social-spoiler.revealed * { color: revert !important; }
+.social-input .social-spoiler, .social-input [data-mx-spoiler] { background: color-mix(in srgb, var(--text) 18%, transparent);
+  color: inherit; border-bottom: 1px dashed var(--muted); }
+.social-input [data-mx-spoiler] * { color: revert !important; }
+
+/* 拉黑：红色描边的感叹号，鼠标移上去展开成“拉黑” */
+.social-block { display: inline-flex; align-items: center; gap: 0; height: 24px; min-width: 24px; padding: 0 6px;
+  border: 1.5px solid var(--social-danger); border-radius: 999px; background: transparent; color: var(--social-danger);
+  font-weight: 700; cursor: pointer; overflow: hidden; transition: gap .2s, padding .2s; }
+.social-block-text { max-width: 0; opacity: 0; white-space: nowrap; transition: max-width .2s ease, opacity .2s ease; }
+.social-block:hover, .social-block:focus-visible { gap: 4px; padding: 0 10px; }
+.social-block:hover .social-block-text, .social-block:focus-visible .social-block-text { max-width: 4em; opacity: 1; }
 
 .social-composer { display: grid; gap: 4px; }
-.social-toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.social-toolbar { position: relative; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.social-format.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.social-hint { margin: 0; }
+/* the toolbar sits at the bottom of the chat: pop-ups open upwards so the card does not cut them off */
+.social-popover { position: absolute; z-index: 20; bottom: 100%; left: 0; margin-bottom: 4px; padding: 8px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.social-color-box { display: grid; gap: 6px; }
+.social-palette { display: grid; grid-template-columns: repeat(8, 20px); gap: 4px; }
+.social-color-box input[type=color] { width: 32px; height: 24px; padding: 0; border: 1px solid var(--border); }
+.social-emoji-box { display: grid; grid-template-columns: repeat(11, 28px); gap: 2px; max-width: 340px; }
+.social-emoji { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; background: transparent;
+  border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.social-emoji:hover { border-color: var(--border); background: var(--bg); }
+.social-emoji-row { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.social-search-results { display: grid; gap: 4px; margin-top: 6px; }
+.social-search-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 4px 6px;
+  border: 1px solid var(--border); border-radius: 8px; }
+.social-search-row .muted { grid-column: 1 / -1; }
 .social-colors { display: inline-flex; gap: 3px; }
-.social-color { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); padding: 0; cursor: pointer; }
+.social-color { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); padding: 0; cursor: pointer; }
 .social-input { min-height: 38px; max-height: 140px; overflow-y: auto; padding: 6px 8px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--card); outline: none; overflow-wrap: anywhere; }
 .social-input:focus { border-color: var(--accent); }
@@ -48,14 +99,14 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-send { justify-content: flex-end; align-items: center; }
 .social-join { text-align: center; margin: auto; }
 
-.social-packet { display: flex; gap: 8px; align-items: center; text-align: left; background: #e0473c; color: #fff;
+.social-packet { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--social-packet); color: #fff;
   border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer; min-width: 180px; }
-.social-packet.done { background: #c98b84; }
+.social-packet.done { background: var(--social-packet-done); }
 .social-packet-icon { font-size: 26px; }
 .social-packet-claims { list-style: none; padding: 0; display: grid; gap: 4px; }
 .social-packet-claims li { display: flex; gap: 8px; align-items: baseline; }
 .social-packet-claims strong { margin-left: auto; }
-.social-packet-mine { font-size: 20px; font-weight: 600; color: #e0473c; }
+.social-packet-mine { font-size: 20px; font-weight: 600; color: var(--social-packet); }
 
 .social-markdown { overflow-wrap: anywhere; }
 .social-markdown img { max-width: 100%; }

@@ -2,7 +2,7 @@
 // 管理员（OP / owner）：修改任意玩家的密码。
 // 敏感操作记录（OP / owner，2.0 起从“管理员”组件分出来）：全部记录，只有 owner 能删除。
 "use strict";
-import { api, el } from "../core.js";
+import { api, el, moreButton, pagedDialog } from "../core.js";
 
 function auditTable(entries, selectable) {
   const table = el("table", { class: "audit" }, el("tr", {},
@@ -54,7 +54,10 @@ export function renderSecurity(data) {
         return `已修改。下次进入游戏请使用新密码${result.loggedOutSessions ? `；其他 ${result.loggedOutSessions} 处网页登录已退出` : ""}。`;
       }));
   }
-  box.append(el("h3", { text: "与我相关的敏感操作" }), auditTable(data.entries, false));
+  box.append(el("h3", { text: "与我相关的敏感操作" }), auditTable(data.entries, false),
+    moreButton(data.total, data.entries.length, () => pagedDialog("与我相关的敏感操作", {
+      load: async (page, size) => { const r = await api("GET", `/api/audit?scope=mine&page=${page}&size=${size}`); return { rows: r.entries, total: r.total }; },
+      render: (rows) => auditTable(rows, false) })) || "");
   return box;
 }
 
@@ -80,8 +83,8 @@ export function renderAudit(data) {
   const filter = el("select", {}, el("option", { value: "", text: "全部操作" }));
   async function load() {
     try {
-      const result = await api("GET", "/api/audit?scope=all&limit=100" + (filter.value ? `&action=${filter.value}` : ""));
-      holder.replaceChildren(auditTable(result.entries, result.canDelete));
+      const result = await api("GET", "/api/audit?scope=all&limit=10" + (filter.value ? `&action=${filter.value}` : ""));
+      holder.replaceChildren(auditTable(result.entries, result.canDelete), more(result.total, result.entries.length));
     } catch (error) {
       holder.replaceChildren(el("p", { class: "error", text: error.message }));
     }
@@ -91,7 +94,13 @@ export function renderAudit(data) {
   for (const [id, label] of Object.entries(actions)) filter.append(el("option", { value: id, text: label }));
   filter.addEventListener("change", load);
   box.append(el("div", { class: "row gap" }, filter));
-  holder.append(auditTable(data.entries, data.canDelete));
+  const more = (total, shown) => moreButton(total, shown, () => pagedDialog("全部敏感操作记录", {
+    load: async (page, size) => {
+      const r = await api("GET", `/api/audit?scope=all&page=${page}&size=${size}` + (filter.value ? `&action=${filter.value}` : ""));
+      return { rows: r.entries, total: r.total };
+    },
+    render: (rows) => auditTable(rows, false) })) || "";
+  holder.append(auditTable(data.entries, data.canDelete), more(data.total, data.entries.length));
   box.append(holder);
   if (data.canDelete) {
     const before = el("input", { type: "date" });

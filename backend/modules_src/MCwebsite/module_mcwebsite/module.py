@@ -73,6 +73,7 @@ class WebsiteModule(BridgeModule):
         self.website_api.bind(lambda *args, **kwargs: store.audit(*args, **kwargs), store.owner_keys,
                               self.app)
         self.app.https_admin = self
+        self.app.lang_override_dir = self.context.config_base / "lang"   # DataAndConfig/lang/<code>.json
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()
         site = web.TCPSite(self.runner, self.options.host, self.options.port, ssl_context=ssl_context)

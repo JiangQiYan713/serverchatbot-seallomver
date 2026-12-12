@@ -23,6 +23,7 @@ class SocialOptions:
     keep_days: int = 30
     max_chars: int = 2000
     game_prefix: str = "&8[&b网页&8] "
+    game_format: str = "&8[web]{player_name}: &r{msg}"
     whisper_prefix: str = "&d[网页私信] "
     packet_max_count: int = 100
     packet_refund_hours: int = 24
@@ -57,6 +58,7 @@ class SocialOptions:
             keep_days=number(history, "keep_days", 30, 1, 3650, "history"),
             max_chars=number(channel, "max_chars", 2000, 10, 20000, "channel"),
             game_prefix=str(channel.get("game_prefix", cls.game_prefix))[:60],
+            game_format=_game_format(channel.get("game_format", cls.game_format)),
             whisper_prefix=str(channel.get("whisper_prefix", cls.whisper_prefix))[:60],
             packet_max_count=number(packets, "max_count", 100, 1, 1000, "red_packets"),
             packet_refund_hours=number(packets, "refund_hours", 24, 1, 720, "red_packets"),
@@ -69,6 +71,13 @@ class SocialOptions:
             quota_bytes=number(profiles, "attachment_quota_mb", 15, 0, 1024, "profiles") * 1024 * 1024,
             max_markdown=number(profiles, "max_markdown_chars", 20000, 100, 200000, "profiles"),
         )
+
+
+def _game_format(raw: Any) -> str:
+    text = str(raw or "").strip()[:200]
+    if "{msg}" not in text:
+        raise ValueError("channel.game_format 里必须有 {msg}（消息内容），例如 &8[web]{player_name}: &r{msg}")
+    return text
 
 
 class SocialModule(BridgeModule):
@@ -228,8 +237,9 @@ class SocialModule(BridgeModule):
             if not bridge.get(server["serverId"], {"toGame": True})["toGame"]:
                 continue
             try:
-                await minecraft.request(server["serverId"], "social.say",
-                                        {"prefix": self.options.game_prefix, "name": name, "html": html}, timeout=10)
+                await minecraft.request(server["serverId"], "social.say", {
+                    "format": self.options.game_format, "prefix": self.options.game_prefix, "name": name, "html": html},
+                    timeout=10)
                 sent += 1
             except minecraft.RequestError:
                 continue

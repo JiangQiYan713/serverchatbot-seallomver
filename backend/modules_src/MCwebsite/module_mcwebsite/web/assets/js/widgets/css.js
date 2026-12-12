@@ -1,12 +1,16 @@
 // 自定义 CSS：我的 CSS 是 3 个槽位（编辑、下载、启用、请求上传、清空），启用中的槽位按钮变灰；
 // 启用空槽位 = 网页默认外观。示例 CSS 只能下载。公共 CSS 库（含内置的 跟随系统 / 浅色 / 深色）
-// 不能直接编辑或使用：预览后“加载”到某个槽位（覆盖原内容）。组件与网格线的间隙开关也在这里。
+// 点按钮才在弹窗里加载（列表 / 平铺），不能直接编辑或使用：预览后“加载”到某个槽位（覆盖原内容）。
+// 每个“预览”按钮用它自己那份 CSS 画（Shadow DOM，不受当前外观影响）。CSS 开头的 @mcweb-css 注释是
+// 可追溯信息（版本等）；从公共库加载的槽位有新版本时可以更新、忽略这次或不再提醒。
 "use strict";
 import { codeEditor } from "../codeedit.js";
 import { api, el, me, openDialog, reloadUserCss, size, time } from "../core.js";
+import { t } from "../i18n.js";
 
 let libraryFilter = "";
 let previewing = "";
+let libraryView = localStorage.getItem("mcweb-css-library-view") === "grid" ? "grid" : "list";
 
 function download(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/css" }));
@@ -24,6 +28,66 @@ function fileName(title, fallback) {
 function stopPreview() {
   previewing = "";
   reloadUserCss();
+}
+
+// 可追溯信息（@mcweb-css 注释）：键值对
+function metaLine(meta) {
+  if (!meta || !meta.length) return null;
+  return el("div", { class: "css-meta small", translate: "no", "data-i18n-skip": "" },
+    ...meta.map(([key, value]) => el("span", {}, el("span", { class: "muted", text: `${key}: ` }), value)));
+}
+
+// ---- 预览按钮：用这份 CSS 自己的样子（Shadow DOM 里，:root → :host）
+let baseSheet = null;
+// :root → :host, and :root[attr]:not(…) → :host([attr]:not(…)) (a compound on the host must be inside :host(…))
+const scope = (css) => css.replace(/:root((?:\[[^\]]*\]|:not\([^)]*\))*)/g, (_, rest) => (rest ? `:host(${rest})` : ":host"))
+  .replace(/@import[^;]*;/g, "");
+async function baseStyles() {
+  if (!baseSheet) {
+    baseSheet = new CSSStyleSheet();
+    const response = await fetch("/assets/style.css", { credentials: "same-origin" });
+    baseSheet.replaceSync(scope(await response.text()));
+  }
+  return baseSheet;
+}
+const TILE = new CSSStyleSheet();
+TILE.replaceSync(`:host { display: inline-block; vertical-align: middle; }
+.tile { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--radius, 8px);
+  background: var(--bg); border: 1px solid var(--border); font-family: var(--font); color: var(--text); }
+.tile .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.tile.card { margin: 0; box-shadow: none; }`);
+const tileObserver = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) { tileObserver.unobserve(entry.target); entry.target.loadStyle(); }
+  }
+}, { rootMargin: "200px" }) : null;
+
+function previewTile(entry, label, active, onclick) {
+  const host = el("span", { class: "css-preview-tile", "data-theme": document.documentElement.dataset.theme || "auto",
+    title: `用“${entry.name}”的样子显示` });
+  const root = host.attachShadow({ mode: "open" });
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = t(label);   // inside the shadow root: not seen by the page translation
+  if (active) button.className = "active";
+  button.addEventListener("click", onclick);
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  const frame = document.createElement("span");
+  frame.className = "tile card";
+  frame.append(dot, button);
+  root.append(frame);
+  root.adoptedStyleSheets = [TILE];
+  host.loadStyle = async () => {
+    try {
+      const own = new CSSStyleSheet();
+      const response = await fetch(entry.url, { credentials: "same-origin" });
+      own.replaceSync(scope(await response.text()));
+      root.adoptedStyleSheets = [await baseStyles(), TILE, own];
+    } catch { /* the plain button stays */ }
+  };
+  if (tileObserver) tileObserver.observe(host); else host.loadStyle();
+  return host;
 }
 
 function slotLabel(slot) {
@@ -114,7 +178,19 @@ function slotList(state, redraw) {
           el("span", { text: slot.empty ? "（空）" : ` · ${slot.title || "未命名"}` }),
           active ? el("span", { class: "badge owner", text: slot.empty ? "启用中 · 默认外观" : "启用中" }) : null),
         el("div", { class: "muted small", text: slot.empty ? "空槽位：启用它就是网页默认的外观。"
-          : [slot.sourceName, size(slot.size), time(slot.updated)].filter(Boolean).join(" · ") })),
+          : [slot.sourceName, size(slot.size), time(slot.updated)].filter(Boolean).join(" · ") }),
+        metaLine(slot.meta),
+        slot.update ? el("div", { class: "css-update" },
+          el("span", { class: "small", text: `公共库里的“${slot.update.name}”有新版本（${time(slot.update.updated)}）` }),
+          metaLine(slot.update.meta),
+          el("span", { class: "row gap" },
+            el("button", { type: "button", class: "small", text: "更新", title: "用新版本覆盖这个槽位（你在槽位里的修改会丢失）",
+              onclick: () => tracking(state, slot, "update", redraw, `用新版本覆盖槽位 ${slot.slot}？你在这个槽位里做的修改会丢失。`) }),
+            el("button", { type: "button", class: "ghost small", text: "忽略这次", onclick: () => tracking(state, slot, "skip", redraw) }),
+            el("button", { type: "button", class: "ghost small", text: "不再提醒", title: "这个槽位以后不再提示更新",
+              onclick: () => tracking(state, slot, "mute", redraw) }))) : null,
+        slot.noUpdates ? el("div", { class: "muted small" }, "这个槽位不接收更新提醒 ",
+          el("button", { type: "button", class: "link small", text: "恢复提醒", onclick: () => tracking(state, slot, "unmute", redraw) })) : null),
       el("span", { class: "skin-actions" },
         el("button", { type: "button", class: "small", text: active ? "启用中" : "启用", disabled: active ? "" : null,
           title: active ? "正在使用这个槽位" : slot.empty ? "启用空槽位：回到网页默认外观" : null,
@@ -136,6 +212,15 @@ function slotList(state, redraw) {
         } }))));
   }
   return list;
+}
+
+async function tracking(state, slot, action, redraw, question) {
+  if (question && !confirm(question)) return;
+  try {
+    Object.assign(state, await api("POST", `/api/css/slots/${slot.slot}/source`, { action }));
+    if (action === "update" && state.active === slot.slot) stopPreview();
+    redraw();
+  } catch (error) { alert(error.message); }
 }
 
 // ------------------------------------------------------------------ library
@@ -196,7 +281,11 @@ function library(state, redraw) {
     const filters = el("div", { class: "chips" }, ...[["", "全部"], ...Object.entries(lib.categories)].map(([key, name]) =>
       el("button", { type: "button", class: "chip" + (libraryFilter === key ? " active" : ""), text: name,
         onclick: () => { libraryFilter = key; redraw.library(); } })));
-    const list = el("ul", { class: "css-list" });
+    const toggle = el("div", { class: "chips css-view-toggle" }, ...[["list", "☰ 列表"], ["grid", "▦ 平铺"]].map(([key, label]) =>
+      el("button", { type: "button", class: "chip" + (libraryView === key ? " active" : ""), text: label, onclick: () => {
+        libraryView = key; localStorage.setItem("mcweb-css-library-view", key); redraw.library();
+      } })));
+    const list = el("ul", { class: `css-list css-library-${libraryView}` });
     for (const entry of lib.entries) {
       const waiting = !entry.approved;
       const shown = previewing === entry.key;
@@ -207,13 +296,14 @@ function library(state, redraw) {
             shown ? el("span", { class: "badge owner", text: "预览中" }) : null,
             waiting ? el("span", { class: "badge warn", text: "待审核" }) : null,
             entry.pendingChange ? el("span", { class: "badge warn", text: "更新待审核" }) : null),
-          el("div", { class: "muted small", text: [entry.description, entry.author, entry.updated ? time(entry.updated) : "", size(entry.size)].filter(Boolean).join(" · ") })),
+          el("div", { class: "muted small", text: [entry.description, entry.author, entry.updated ? time(entry.updated) : "", size(entry.size)].filter(Boolean).join(" · ") }),
+          metaLine(entry.meta)),
         el("span", { class: "skin-actions" },
-          el("button", { type: "button", class: "ghost small", text: shown ? "结束预览" : "预览", title: "临时套用，不会保存", onclick: () => {
+          previewTile(entry, shown ? "结束预览" : "预览", shown, () => {
             if (shown) stopPreview();
             else { previewing = entry.key; document.getElementById("user-css").href = `${entry.url}?t=${Date.now()}`; }
             redraw.library();
-          } }),
+          }),
           entry.pendingChange && (entry.canReview || entry.mine) ? el("button", { type: "button", class: "ghost small", text: "预览更新",
             title: "临时套用等待审核的新内容", onclick: () => {
               previewing = entry.key + ":pending";
@@ -241,7 +331,8 @@ function library(state, redraw) {
     if (!lib.entries.length) list.append(el("li", { class: "muted", text: "这个分类还没有 CSS。" }));
     const notes = [lib.review ? "玩家上传的 CSS 经 OP / owner 审核后才会出现在公共库里。" : "",
       lib.pendingReview ? `${lib.pendingReview} 份等待审核。` : ""].filter(Boolean).join(" ");
-    box.replaceChildren(filters, list, notes ? el("p", { class: "muted small", text: notes }) : "");
+    box.replaceChildren(el("div", { class: "row gap wrap css-library-tools" }, filters, toggle), list,
+      notes ? el("p", { class: "muted small", text: notes }) : "");
   }).catch((error) => box.replaceChildren(el("p", { class: "error", text: error.message })));
   return box;
 }
@@ -252,7 +343,7 @@ export function renderCss(data) {
   const state = { ...data };
   const root = el("div", { class: "css-widget" });
   const slotsBox = el("div");
-  const libraryBox = el("div");
+  let libraryBox = null;      // inside the 公共 CSS 库 dialog while it is open
   const using = el("p", { class: "css-using small" });
   const gap = el("input", { type: "checkbox" });
   gap.checked = state.gap;
@@ -273,27 +364,33 @@ export function renderCss(data) {
     slotsBox.replaceChildren(slotList(state, redraw));
   }
   function drawLibrary() {
-    libraryBox.replaceChildren(library(state, redraw));
+    if (libraryBox && libraryBox.isConnected) libraryBox.replaceChildren(library(state, redraw));
+  }
+  function openLibrary() {
+    const view = openDialog("公共 CSS 库", { wide: true, onClose: () => { libraryBox = null; } });
+    view.tools.append(el("p", { class: "muted small", text: "公共库里的 CSS 不能直接使用：先预览（每个预览按钮就是那份 CSS 的样子），满意后“加载”到自己的槽位。跟随系统 / 浅色 / 深色 是网站内置的外观。" }));
+    libraryBox = el("div");
+    view.body.append(libraryBox);
+    drawLibrary();
   }
   function redraw() { reloadUserCss(); drawSlots(); drawLibrary(); }
   redraw.library = () => { drawLibrary(); api("GET", "/api/css/slots").then((s) => { Object.assign(state, s); drawSlots(); }).catch(() => {}); };
   drawSlots();
-  drawLibrary();
-  root.append(
+  root.append(...[
     using,
     el("div", { class: "row gap wrap" },
       el("label", { class: "check" }, gap, "组件与网格线之间留出间隙"),
       el("button", { type: "button", class: "ghost small", text: "下载示例 CSS", title: "网页所有可以修改的变量和元素（带说明）",
         onclick: async () => {
           try {
-            const response = await fetch("/assets/css-demo.css", { credentials: "same-origin" });
+            const response = await fetch("/api/css/example.css", { credentials: "same-origin" });
             if (!response.ok) throw new Error(`读取失败（${response.status}）`);
             download("示例CSS.css", await response.text());
           } catch (error) { alert(error.message); }
         } })),
     el("h3", { text: "我的 CSS（3 个槽位）" }), slotsBox,
-    el("h3", { text: "公共 CSS 库" }),
-    el("p", { class: "muted small", text: "公共库里的 CSS 不能直接使用：先预览，满意后“加载”到自己的槽位。跟随系统 / 浅色 / 深色 是网站内置的外观。" }),
-    libraryBox);
+    state.library !== false ? el("button", { type: "button", class: "ghost", text: "公共 CSS 库…", title: "打开公共 CSS 库（预览、加载、审核）",
+      onclick: openLibrary }) : null,
+    el("p", { class: "muted small", text: "CSS 开头可以写 @mcweb-css 注释记录版本等可追溯信息（见示例 CSS）。从公共库加载的槽位在作者更新后会提示，可以更新、忽略这次或不再提醒。" })].filter(Boolean));
   return root;
 }

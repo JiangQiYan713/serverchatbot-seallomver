@@ -6,7 +6,7 @@ from datetime import datetime
 
 from aiohttp import web
 
-from ..core.http import ApiError
+from ..core.http import ApiError, paging
 
 
 class AuditRoutes:
@@ -17,16 +17,30 @@ class AuditRoutes:
         scope = request.query.get("scope", "mine")
         if scope == "all":
             self.require_manage(session, "audit")
+        about = None if scope == "all" else session.name
+        action = request.query.get("action", "")
+        if "page" in request.query:          # 查看更多: pages
+            page, size = paging(request.query)
+            entries = self.store.audit_entries(about=about, action=action, limit=size, offset=(page - 1) * size)
+            return web.json_response({"entries": entries, "total": self.store.audit_count(about=about, action=action),
+                                      "page": page, "size": size, "canDelete": session.owner})
         try:
             before = int(request.query.get("before", "0") or 0)
-            limit = min(200, max(1, int(request.query.get("limit", "50") or 50)))
+            limit = min(200, max(1, int(request.query.get("limit", "10") or 10)))
         except ValueError as error:
             raise ApiError(400, "参数无效") from error
-        entries = self.store.audit_entries(
-            about=None if scope == "all" else session.name,
-            action=request.query.get("action", ""), before=before, limit=limit,
-        )
-        return web.json_response({"entries": entries, "canDelete": session.role == "owner"})
+        entries = self.store.audit_entries(about=about, action=action, before=before, limit=limit)
+        return web.json_response({"entries": entries, "total": self.store.audit_count(about=about, action=action),
+                                  "canDelete": session.owner})
+
+    async def list_logins(self, request: web.Request) -> web.StreamResponse:
+        """GET /api/logins?page= &size=: all login attempts (网站状态 → 查看更多; owners)."""
+        session = await self._refresh_role(self._require(request, player=True))
+        if not session.owner:
+            raise ApiError(403, "只有已提权的 owner 可以查看登录记录")
+        page, size = paging(request.query)
+        rows = [{**item, "at": int(item["at"] * 1000)} for item in self.store.recent_logins(size, (page - 1) * size)]
+        return web.json_response({"entries": rows, "total": self.store.login_count(), "page": page, "size": size})
 
     async def delete_audit(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))

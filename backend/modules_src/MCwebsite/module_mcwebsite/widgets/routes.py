@@ -164,6 +164,7 @@ class WidgetRoutes:
                 {**item, "at": datetime.fromtimestamp(item["at"], timezone.utc).isoformat()}
                 for item in self.store.recent_logins(10)
             ],
+            "loginTotal": self.store.login_count(),
             "https": self.cert_info(),
         }
 
@@ -172,10 +173,12 @@ class WidgetRoutes:
 
     async def _widget_security(self, session: Session) -> dict[str, Any]:
         return {"canChange": self.options.password_change, "minLength": self.options.password_min_length,
-                "entries": self.store.audit_entries(about=session.name, limit=20)}
+                "entries": self.store.audit_entries(about=session.name, limit=10),
+                "total": self.store.audit_count(about=session.name)}
 
     async def _widget_admin(self, session: Session) -> dict[str, Any]:
         return {"canChange": self.options.password_change, "minLength": self.options.password_min_length}
 
     async def _widget_audit(self, session: Session) -> dict[str, Any]:
-        return {"canDelete": session.owner, "entries": self.store.audit_entries(limit=30)}
+        return {"canDelete": session.owner, "entries": self.store.audit_entries(limit=10),
+                "total": self.store.audit_count()}

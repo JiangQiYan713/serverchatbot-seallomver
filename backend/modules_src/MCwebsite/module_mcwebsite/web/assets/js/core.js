@@ -152,3 +152,48 @@ export function openDialog(title, { wide = false, onClose } = {}) {
 export function roman(level) {
   return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][level] || String(level);
 }
+
+// 长记录列表的“查看更多”：弹窗分页，可以设每页条数（最多 100）和跳到第几页。
+// load(page, size) → { rows, total }；render(rows) → Node。
+export function pagedDialog(title, { load, render, size = 20 }) {
+  const view = openDialog(title, { wide: true });
+  let page = 1;
+  const sizeSelect = el("select", { "aria-label": "每页条数" }, ...[10, 20, 50, 100].map((n) => el("option", { value: String(n), text: `每页 ${n} 条` })));
+  sizeSelect.value = String(size);
+  const jump = el("input", { type: "number", min: "1", value: "1", class: "page-jump", "aria-label": "页码" });
+  const info = el("span", { class: "muted small" });
+  const prev = el("button", { type: "button", class: "ghost small", text: "上一页" });
+  const next = el("button", { type: "button", class: "ghost small", text: "下一页" });
+  let pages = 1;
+  const go = async (target) => {
+    const perPage = Number(sizeSelect.value);
+    page = Math.max(1, Math.min(target, pages || 1));
+    view.body.replaceChildren(el("p", { class: "muted", text: "读取中…" }));
+    try {
+      const result = await load(page, perPage);
+      pages = Math.max(1, Math.ceil(result.total / perPage));
+      if (page > pages) return go(pages);
+      jump.value = String(page);
+      jump.max = String(pages);
+      info.textContent = `第 ${page} / ${pages} 页，共 ${result.total} 条`;
+      prev.disabled = page <= 1;
+      next.disabled = page >= pages;
+      view.body.replaceChildren(result.rows.length ? render(result.rows) : el("p", { class: "muted", text: "没有记录。" }));
+    } catch (error) { view.body.replaceChildren(el("p", { class: "error", text: error.message })); }
+    return undefined;
+  };
+  prev.addEventListener("click", () => go(page - 1));
+  next.addEventListener("click", () => go(page + 1));
+  sizeSelect.addEventListener("change", () => { pages = 1; go(1); });
+  jump.addEventListener("change", () => go(Number(jump.value) || 1));
+  view.foot.append(el("div", { class: "row gap wrap pager" }, prev, next, info,
+    el("label", { class: "row gap small" }, "跳到第", jump, "页"), sizeSelect));
+  go(1);
+  return view;
+}
+
+// The 10 newest records and, when there are more, a “查看更多” button.
+export function moreButton(total, shown, onclick) {
+  if (!total || total <= shown) return null;
+  return el("button", { type: "button", class: "ghost small more-button", text: `查看更多（共 ${total} 条）`, onclick });
+}

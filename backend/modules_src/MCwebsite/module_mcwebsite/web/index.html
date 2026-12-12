@@ -12,13 +12,14 @@
 </head>
 <body>
   <header class="topbar">
-    <span class="brand" id="brand">{{TITLE}}</span>
+    <span class="brand" id="brand" data-i18n-skip>{{TITLE}}</span>
     <!-- 标签页（大类）：每个玩家自己设计，“文件分享”固定在最后 -->
     <nav class="tabs-bar" id="tabs" aria-label="标签页" hidden></nav>
     <div class="account" id="account" hidden>
       <span class="who"><span id="who-name"></span><span class="badge" id="who-role"></span></span>
       <button type="button" class="design-button" id="design" title="编辑标签页和组件布局">组件箱</button>
     </div>
+    <span class="lang-slot" id="lang"></span>
   </header>
   <main id="app" aria-live="polite"><p class="muted center">加载中…</p></main>
 </body>

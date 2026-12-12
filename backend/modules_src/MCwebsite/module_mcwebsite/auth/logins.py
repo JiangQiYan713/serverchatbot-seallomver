@@ -25,11 +25,14 @@ class LoginStore:
         ).fetchone()
         return int(row[0])
 
-    def recent_logins(self, limit: int = 10) -> list[dict[str, Any]]:
+    def recent_logins(self, limit: int = 10, offset: int = 0) -> list[dict[str, Any]]:
         rows = self._connection.execute(
-            "SELECT at, ip, account, ok FROM login_events ORDER BY at DESC LIMIT ?", (limit,)
+            "SELECT at, ip, account, ok FROM login_events ORDER BY at DESC LIMIT ? OFFSET ?", (limit, offset)
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def login_count(self) -> int:
+        return int(self._connection.execute("SELECT COUNT(*) FROM login_events").fetchone()[0])
 
     def logins_of(self, account: str, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._connection.execute(

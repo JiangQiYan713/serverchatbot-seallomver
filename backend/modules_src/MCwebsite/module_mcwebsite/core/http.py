@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from aiohttp import web
 
@@ -64,6 +64,16 @@ class ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+
+def paging(query: Any, default_size: int = 20) -> tuple[int, int]:
+    """(page from 1, page size 1–100) from ?page= &size= (查看更多 dialogs)."""
+    try:
+        page = max(1, int(query.get("page", "1") or 1))
+        size = min(100, max(1, int(query.get("size", str(default_size)) or default_size)))
+    except ValueError as error:
+        raise ApiError(400, "页码或每页条数无效") from error
+    return page, size
 
 
 def _html(text: str) -> str:

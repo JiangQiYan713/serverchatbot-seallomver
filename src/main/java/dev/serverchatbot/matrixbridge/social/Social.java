@@ -26,8 +26,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       connection drops) chat lines, whispers between players and joins are
  *       sent as {@code social_chat}, {@code social_whisper}, {@code social_join}
  *       (best effort, independent of the Matrix bridge settings);</li>
- *   <li>{@code social.say {prefix, name, html|text}}: a public-channel line from
- *       the website for everyone on this server;</li>
+ *   <li>{@code social.say {format, name, html|text}}: a public-channel line from
+ *       the website for everyone on this server ({@code format} like
+ *       {@code &8[web]{player_name}: &r{msg}}; older backends send {@code prefix});</li>
  *   <li>{@code social.tell {to, from, text, prefix}}: a private message from the
  *       website to an online player ({@code delivered}).</li>
  * </ul>
@@ -139,12 +140,25 @@ public final class Social implements Listener {
 
     // ---------------------------------------------------------------- backend → server
 
-    /** Server thread. */
+    /**
+     * Server thread. {@code format} (2.2.0): e.g. {@code &8[web]{player_name}: &r{msg}} with & or § codes;
+     * the message (rich text from the website) replaces {msg}. Without it: prefix + name + ": " + message.
+     */
     public JsonObject say(JsonObject data) {
-        Component line = RichText.fromLegacy(Players.string(data, "prefix"))
-                .append(Component.text(Players.string(data, "name"), NamedTextColor.AQUA))
-                .append(Component.text(": ", NamedTextColor.GRAY))
-                .append(body(data));
+        String format = Players.string(data, "format");
+        String name = Players.string(data, "name");
+        Component line;
+        int at = format.indexOf("{msg}");
+        if (at >= 0) {
+            line = RichText.fromLegacy(format.substring(0, at).replace("{player_name}", name))
+                    .append(body(data))
+                    .append(RichText.fromLegacy(format.substring(at + 5).replace("{player_name}", name)));
+        } else {
+            line = RichText.fromLegacy(Players.string(data, "prefix"))
+                    .append(Component.text(name, NamedTextColor.AQUA))
+                    .append(Component.text(": ", NamedTextColor.GRAY))
+                    .append(body(data));
+        }
         int count = 0;
         for (Player player : Bukkit.getOnlinePlayers()) {
             plugin.platform().send(player, line);

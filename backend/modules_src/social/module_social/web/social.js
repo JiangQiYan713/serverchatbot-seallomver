@@ -2,7 +2,8 @@
 // 团队-主页 / 团队-频道 / 团队-贡献榜 / 团队-管理。由 module_MCwebsite 在第一次用到时加载。
 "use strict";
 import { api, el, openDialog, size, time } from "/assets/js/core.js";
-import { avatar, call, chatView, download, exportChannel, markdown, nameLink, openProfile, upload } from "./common.js";
+import { chatView, exportChannel } from "./chat.js";
+import { avatar, blockButton, call, download, markdown, nameLink, openDirectMessage, openProfile, upload } from "./common.js";
 
 const message = () => el("p", { class: "muted small", role: "status" });
 const tryRun = (out, fn, after) => async () => {
@@ -125,17 +126,15 @@ function renderFriends(data, { reload }) {
   const tabs = el("div", { class: "social-tabs" });
   const target = el("input", { placeholder: "玩家名", maxlength: "32", "aria-label": "关注玩家" });
   const run = (fn) => tryRun(note, fn, (result) => { if (result && result.following) { data = result; draw(); } });
+  const afterBlock = () => call("GET", "relations").then((result) => { data = result; draw(); }).catch(() => {});
   const row = (p, kind) => el("li", {}, avatar(p.name, p.avatar), nameLink(p.name),
-    p.friend ? el("span", { class: "badge", text: "好友" }) : null,
+    p.friend && kind !== "friends" ? el("span", { class: "badge", text: "好友" }) : null,
     el("span", { class: "social-row-tools" },
+      kind === "friends" ? el("button", { type: "button", class: "small", text: "发消息", onclick: () => openDirectMessage(p.name) }) : null,
       kind === "followers" && !p.friend ? el("button", { type: "button", class: "ghost small", text: "回关", onclick: run(() => call("POST", "follow", { name: p.name })) }) : null,
       kind === "followers" ? el("button", { type: "button", class: "ghost small", text: "拒绝被关注", title: "让 TA 不再关注你", onclick: run(() => call("DELETE", `follower/${encodeURIComponent(p.name)}`)) }) : null,
-      kind !== "followers" ? el("button", { type: "button", class: "ghost small", text: "取消关注", onclick: run(() => call("DELETE", `follow/${encodeURIComponent(p.name)}`)) }) : null,
-      el("button", { type: "button", class: "ghost small danger", text: "拉黑", onclick: run(async () => {
-        if (!confirm(`拉黑 ${p.name}？互相的关注会被取消。`)) throw new Error("已取消");
-        await call("POST", "block", { name: p.name });
-        return call("GET", "relations");
-      }) })));
+      kind === "following" ? el("button", { type: "button", class: "ghost small", text: "取消关注", onclick: run(() => call("DELETE", `follow/${encodeURIComponent(p.name)}`)) }) : null,
+      blockButton(p.name, afterBlock)));
   const draw = () => {
     const lists = { friends: data.friends, following: data.following, followers: data.followers };
     const names = { friends: "好友", following: "我关注的", followers: "关注我的" };
@@ -184,6 +183,11 @@ function renderDm(data, { reload }) {
   };
   drawList();
   const root = el("div", { class: "social-dm" }, list, pane);
+  // 发消息 from the friend list or a profile
+  const openNamed = (name) => open(data.conversations.find((c) => c.name.toLowerCase() === name.toLowerCase()) || { name });
+  const onRequest = (event) => { if (!root.isConnected) { window.removeEventListener("social:dm", onRequest); return; } openNamed(event.detail); };
+  window.addEventListener("social:dm", onRequest);
+  if (window.socialPendingDm) { const name = window.socialPendingDm; window.socialPendingDm = null; setTimeout(() => { openNamed(name); root.scrollIntoView({ block: "center" }); }, 0); }
   const timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); return; } refreshList(); }, 15000);
   return root;
 }

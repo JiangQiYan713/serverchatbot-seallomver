@@ -63,6 +63,11 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
                                                                            "PlaceholderAPI"]}},
     ]
 
+    @property
+    def version(self) -> str:
+        """The module's version (shown in the example CSS header)."""
+        return str(getattr(self.module.context, "version", "") or "")
+
     def __init__(self, module: SocialModule):
         self.module = module
 

@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.2.0-alpha.1 - 2026-12-12
+
+Pre-release (alpha). Shell and plugin 2.2.0-alpha.1, module MCwebsite
+2.2.0-alpha.1, jcoin 1.2.0-alpha.1, social 1.1.0-alpha.1 (MCserver stays
+1.5.0-alpha.1). config_social.yml config_version 2 (`channel.game_format`).
+
+Languages (shell + MCwebsite)
+- 🌐 in the top bar (also for guests and on the login page): 简体中文,
+  English, 繁體中文（台灣）, 日本語 and Deutsch. The website is written in
+  Chinese; `lang/<code>.json` in the backend maps those texts (with `{0}`
+  for values) to another language, falling back along `_meta.fallback`
+  (ja / de → en) and then to Chinese. `DataAndConfig/lang/<code>.json`
+  overrides or adds languages and survives shell updates. Texts the players
+  wrote (chat, profiles, names, CSS…) are never translated.
+  `tools/i18n_extract.py [--check]` lists the texts of the website.
+
+Website
+- Long logs show the 10 newest; “查看更多” opens pages (10–100 per page,
+  jump to a page): recent logins, all / my sensitive operations, coin
+  transactions (mine and all), task completion history.
+- 排行榜 shows only followed boards: “设置排行榜查看” lists every board of
+  every server with the counted variable, follow / unfollow and order them
+  (synced with the account; guests keep them in the browser).
+- 自定义 CSS: the public library opens in a dialog (list or grid); every
+  “预览” button is drawn with that CSS (Shadow DOM). A `/* @mcweb-css … */`
+  header is the CSS's traceability info (versions…), shown for slots and
+  library entries; the example CSS starts with one filled with this
+  website's versions. Slots loaded from a public CSS see newer revisions
+  and can update, ignore this one or stop notices (per slot).
+
+module_social 1.1.0-alpha.1
+- Fixed: left chat bubbles were as wide as the name / time row; bubbles now
+  fit their text on both sides.
+- Format buttons show when they are active; one colour toolbox (Minecraft
+  palette, any #RRGGBB, gradient over the selection); spoiler (click to
+  reveal; &k in game, with a hint); the 44 emoji of the Minecraft font.
+- Chats load the newest 100 messages and the next 100 when scrolled to the
+  top, down to the oldest kept message.
+- 🔍 筛选: by sender (also banned or former members), keyword / emoji, red
+  packets or game chat, and a date range; “定位到原文” jumps to the message.
+  Hidden and deleted messages follow the usual visibility.
+- Red packets pay the transfer tax like transfers (rounded down).
+- 关注与好友: friends get “发消息” (opens the 私信 widget, switching to its
+  tab; asks to add the widget when it is not on the page); blocking is a
+  red “!” that unfolds into 拉黑 on hover and asks before blocking. Profiles
+  of friends also have “发消息”.
+- Website lines in game follow `channel.game_format`
+  (default `&8[web]{player_name}: &r{msg}`), rich text converted.
+- CSS variables for the social widgets (`--social-danger`, bubble colours,
+  red packets, highlight).
+
+jcoin 1.2.0-alpha.1
+- Paged transactions and completion history.
+
+Plugin 2.2.0-alpha.1
+- `social.say` renders `format` (`{player_name}`, `{msg}`).
+
 ## MCwebsite 2.1.0-alpha.2 - 2026-12-10
 
 Pre-release (alpha), module MCwebsite only (shell and plugin stay

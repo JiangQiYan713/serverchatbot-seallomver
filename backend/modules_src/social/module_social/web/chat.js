@@ -1,0 +1,385 @@
+// 聊天视图：气泡、编辑 / 删除 / 隐藏、协管、红包、筛选（按人 / 关键字或表情 / 红包 / 日期，定位到原文）、
+// 默认只加载最近 100 条，滚动到顶部时自动加载更早的 100 条，直到网页保留的最早消息。
+"use strict";
+import { el, openDialog, time } from "/assets/js/core.js";
+import { avatar, call, download, nameLink, richNode } from "./common.js";
+import { MOJANGLES_EMOJI, composer } from "./composer.js";
+
+// ------------------------------------------------------------------ 聊天视图
+
+const KIND_NOTE = { edit: "编辑", delete: "删除", hide: "协管隐藏", unhide: "取消隐藏", claim: "领取红包", refund: "红包退还" };
+
+function historyDialog(id) {
+  const view = openDialog("消息记录");
+  call("GET", `message/${id}/history`).then((data) => {
+    view.body.append(el("div", { class: "social-history" }, el("h3", { text: "现在" }),
+      data.current ? richNode(data.current) : el("p", { class: "muted", text: "（已删除）" }),
+      el("h3", { text: "记录" }),
+      ...data.history.map((h) => el("div", { class: "social-history-row" },
+        el("p", { class: "muted small", text: `${time(h.at)} · ${h.actor} · ${KIND_NOTE[h.action] || h.action}` }),
+        h.html ? el("div", { class: "social-history-old" }, el("span", { class: "muted small", text: "之前：" }), richNode(h.html)) : null))));
+  }).catch((error) => view.body.append(el("p", { class: "error", text: error.message })));
+}
+
+async function packetDialog(id, refresh) {
+  const view = openDialog("红包");
+  const draw = (packet, note = "") => {
+    const claims = el("ul", { class: "social-packet-claims" }, ...packet.claims.map((c) => el("li", {},
+      el("span", { text: c.name }), el("span", { class: "muted small", text: time(c.at) }),
+      el("strong", { text: `${c.amount} ${packet.coin}` }), packet.best === c.name ? el("span", { class: "badge", text: "手气最佳" }) : null)));
+    const claim = !packet.done && packet.mine === null
+      ? el("button", { type: "button", text: "领取", onclick: async () => {
+        try { const result = await call("POST", `redpacket/${id}/claim`); draw(result.packet, `领到 ${result.amount} ${packet.coin}！`); refresh(); }
+        catch (error) { draw(packet, error.message); }
+      } }) : null;
+    view.body.replaceChildren(el("div", { class: "social-packet-detail" },
+      el("p", {}, el("strong", { text: `${packet.senderName} 的红包` }),
+        el("span", { class: "muted small", text: ` · ${packet.mode === "random" ? "拼手气" : "平均"} · 共 ${packet.total} ${packet.coin} / ${packet.count} 个` })),
+      el("p", { class: "muted small", text: packet.refunded ? `已过期，剩下的 ${packet.left} 已退还` : packet.done ? "已领完"
+        : `已领 ${packet.claimed}/${packet.count}，剩 ${packet.left} ${packet.coin}；${time(packet.expires)} 后没领完的退还` }),
+      packet.mine !== null ? el("p", { class: "social-packet-mine", text: `我领到了 ${packet.mine} ${packet.coin}` }) : null,
+      note ? el("p", { class: "small", role: "status", text: note }) : null, claim, claims));
+  };
+  try { draw((await call("GET", `redpacket/${id}`)).packet); }
+  catch (error) { view.body.append(el("p", { class: "error", text: error.message })); }
+}
+
+function redPacketDialog(state, refresh) {
+  const view = openDialog("发红包");
+  const count = el("input", { type: "number", min: "1", max: String(state.maxPackets), value: "5", "aria-label": "个数" });
+  const total = el("input", { type: "number", min: "1", value: "100", "aria-label": "总金额" });
+  const mode = el("select", { "aria-label": "类型" }, el("option", { value: "random", text: "拼手气（随机）" }), el("option", { value: "even", text: "平均" }));
+  const sigma = el("input", { type: "number", min: "0", step: "any", placeholder: "默认", "aria-label": "标准差" });
+  const text = el("input", { maxlength: "60", placeholder: "恭喜发财，大吉大利" });
+  const note = el("p", { class: "muted small", role: "status" });
+  const hint = () => {
+    const sum = Math.floor(Number(total.value)) || 0;
+    const tax = Math.floor(sum * Math.round((state.taxPercent || 0) * 100) / 10000);
+    const sent = sum - tax;
+    const mean = sent / Math.max(1, Number(count.value));
+    const taxed = tax ? `你付出 ${sum}，按转账税率 ${state.taxPercent}% 扣税 ${tax}（向下取整），实际发出 ${sent}。` : `实际发出 ${sent}。`;
+    note.textContent = taxed + (mode.value === "random"
+      ? `每个平均 ${mean.toFixed(1)}，标准差默认是平均值的 ${state.sigmaPercent}%（${(mean * state.sigmaPercent / 100).toFixed(1)}）；每个至少 1。`
+      : `每个 ${Math.floor(mean)}（除不尽的给前几个）。`);
+    sigma.disabled = mode.value !== "random";
+  };
+  [count, total, mode, sigma].forEach((x) => x.addEventListener("input", hint));
+  hint();
+  view.body.append(el("div", { class: "form-grid" },
+    el("label", {}, "个数", count), el("label", {}, `总金额（${state.coin}）`, total), el("label", {}, "类型", mode),
+    el("label", {}, "标准差", sigma), el("label", { class: "wide" }, "祝福语", text)), note,
+    el("p", { class: "muted small", text: `发出后立即从你的余额扣除（含税）；${state.refundHours} 小时内没领完的部分退还给你（税不退）。` }));
+  view.foot.append(el("button", { type: "button", text: "发红包", onclick: async () => {
+    try {
+      await call("POST", `channel/${state.id}/redpacket`, { count: Math.floor(Number(count.value)), total: Math.floor(Number(total.value)),
+        mode: mode.value, sigma: sigma.value === "" ? null : Number(sigma.value), text: text.value });
+      view.close(); refresh();
+    } catch (error) { note.textContent = error.message; }
+  } }));
+}
+
+function moderationDialog(state) {
+  const view = openDialog(`${state.title} · 管理`, { wide: true });
+  const message = el("p", { class: "muted small", role: "status" });
+  const target = el("input", { placeholder: "玩家名", maxlength: "32" });
+  const minutes = el("input", { type: "number", min: "0", value: "10", "aria-label": "禁言分钟" });
+  const run = (fn) => async () => { try { await fn(); message.textContent = "已完成。"; load(); } catch (error) { message.textContent = error.message; } };
+  const list = el("div", { class: "social-members" });
+  const load = () => call("GET", `channel/${state.id}/members`).then((data) => {
+    list.replaceChildren(el("table", { class: "social-table" }, el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "状态" }), el("th", { text: "" })),
+      ...data.members.filter((m) => m.moderator || m.muted || m.banned).map((m) => el("tr", {},
+        el("td", { text: m.name }),
+        el("td", { text: [m.moderator ? "协管" : "", m.muted ? (m.mutedForever ? "永久禁言" : `禁言到 ${time(m.mutedUntil)}`) : "", m.banned ? "已拉黑" : ""].filter(Boolean).join("、") }),
+        el("td", {},
+          m.muted ? el("button", { type: "button", class: "ghost small", text: "解除禁言", onclick: run(() => call("POST", `channel/${state.id}/mute`, { name: m.name, seconds: null })) }) : null,
+          m.banned ? el("button", { type: "button", class: "ghost small", text: "解除拉黑", onclick: run(() => call("POST", `channel/${state.id}/ban`, { name: m.name, banned: false })) }) : null,
+          m.moderator && state.isAdmin ? el("button", { type: "button", class: "ghost small", text: "取消协管", onclick: run(() => call("PUT", "moderator", { name: m.name, moderator: false })) }) : null)))));
+  }).catch((error) => list.replaceChildren(el("p", { class: "error", text: error.message })));
+  load();
+  view.body.append(
+    el("h3", { text: "禁言 / 拉黑" }),
+    el("p", { class: "muted small", text: "只能管理权限比你低的人（玩家 20、协管 50、owner 100）。禁言 0 分钟 = 永久；被拉黑的人看不到之后的消息，也不能发言。" }),
+    el("div", { class: "row gap wrap" }, target, minutes, el("span", { class: "muted small", text: "分钟" }),
+      el("button", { type: "button", class: "ghost", text: "禁言", onclick: run(() => call("POST", `channel/${state.id}/mute`, { name: target.value.trim(), seconds: Math.max(0, Number(minutes.value)) * 60 })) }),
+      state.kind === "public" ? el("button", { type: "button", class: "ghost danger", text: "拉黑", onclick: run(() => { if (!confirm(`在${state.title}拉黑 ${target.value.trim()}？`)) throw new Error("已取消"); return call("POST", `channel/${state.id}/ban`, { name: target.value.trim(), banned: true }); }) }) : null,
+      state.isAdmin && state.kind === "public" ? el("button", { type: "button", class: "ghost", text: "设为协管", onclick: run(() => call("PUT", "moderator", { name: target.value.trim(), moderator: true })) }) : null),
+    message, list);
+  if (state.kind === "public") {
+    const bridge = el("div", { class: "social-bridge" }, el("p", { class: "muted small", text: "读取服务器…" }));
+    view.body.append(el("h3", { text: "与游戏聊天互通" }),
+      el("p", { class: "muted small", text: "“网页 → 游戏”：频道里的消息显示在这台服务器的聊天栏；“游戏 → 网页”：这台服务器的聊天显示在频道里（标注服务器）。" }), bridge);
+    call("GET", "bridge").then((data) => {
+      if (!data.servers.length) { bridge.replaceChildren(el("p", { class: "muted small", text: "没有装了 2.1.0+ 插件的服务器连接到后台。" })); return; }
+      bridge.replaceChildren(el("table", { class: "social-table" }, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "网页 → 游戏" }), el("th", { text: "游戏 → 网页" })),
+        ...data.servers.map((s) => {
+          const box = (key) => {
+            const input = el("input", { type: "checkbox" });
+            input.checked = s[key];
+            input.addEventListener("change", () => call("PUT", "bridge", { servers: { [s.id]: { toGame: key === "toGame" ? input.checked : s.toGame, fromGame: key === "fromGame" ? input.checked : s.fromGame } } })
+              .then(() => { s[key] = input.checked; }).catch((e) => { input.checked = !input.checked; alert(e.message); }));
+            return el("td", {}, input);
+          };
+          return el("tr", {}, el("td", { text: s.name + (s.connected ? "" : "（未连接）") }), box("toGame"), box("fromGame"));
+        })));
+    }).catch((error) => bridge.replaceChildren(el("p", { class: "error", text: error.message })));
+  }
+}
+
+
+
+// ------------------------------------------------------------------ 筛选
+
+function filterDialog(state, jump) {
+  const view = openDialog(`${state.title} · 筛选`, { wide: true });
+  const sender = el("input", { placeholder: "玩家名（留空 = 所有人）", maxlength: "32", "aria-label": "发言人" });
+  const words = el("input", { placeholder: "关键字或表情", maxlength: "100", "aria-label": "关键字" });
+  const kind = el("select", { "aria-label": "类型" }, el("option", { value: "", text: "全部消息" }), el("option", { value: "redpacket", text: "红包记录" }),
+    el("option", { value: "game", text: "游戏里的聊天" }));
+  const today = new Date();
+  const earliest = new Date(Date.now() - (state.keepDays || 30) * 86400000);
+  const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const from = el("input", { type: "date", min: day(earliest), max: day(today), "aria-label": "开始日期" });
+  const to = el("input", { type: "date", min: day(earliest), max: day(today), "aria-label": "结束日期" });
+  const emoji = el("span", { class: "social-emoji-row" }, ...MOJANGLES_EMOJI.slice(0, 12).map((e) =>
+    el("button", { type: "button", class: "social-emoji", text: e, onclick: () => { words.value += e; } })));
+  const results = el("div", { class: "social-search-results" });
+  const search = async () => {
+    const query = new URLSearchParams();
+    if (sender.value.trim()) query.set("sender", sender.value.trim());
+    if (words.value.trim()) query.set("q", words.value.trim());
+    if (kind.value) query.set("kind", kind.value);
+    if (from.value) query.set("from", String(new Date(from.value + "T00:00:00").getTime()));
+    if (to.value) query.set("to", String(new Date(to.value + "T23:59:59").getTime()));
+    results.replaceChildren(el("p", { class: "muted small", text: "查找中…" }));
+    try {
+      const data = await call("GET", `channel/${state.id}/search?${query}`);
+      if (!data.messages.length) { results.replaceChildren(el("p", { class: "muted small", text: "没有找到。" })); return; }
+      results.replaceChildren(el("p", { class: "muted small", text: data.more ? `显示最近的 ${data.messages.length} 条，缩小范围可以看到更早的。` : `共 ${data.messages.length} 条。` }),
+        ...data.messages.map((m) => el("div", { class: "social-search-row" },
+          el("span", { class: "muted small", text: `${time(m.created)} · ${m.sender}${m.serverName ? " · " + m.serverName : ""}` }),
+          el("div", { class: "social-search-text", translate: "no", "data-i18n-skip": "" },
+            m.deleted ? el("span", { class: "muted", text: "（已删除）" }) : m.kind === "redpacket" && m.packet
+              ? el("span", {}, "🧧 ", richNode(m.html), el("span", { class: "muted small", text: ` · ${m.packet.total} / ${m.packet.count} 个` }))
+              : richNode(m.html)),
+          el("button", { type: "button", class: "ghost small", text: "定位到原文", onclick: () => { view.close(); jump(m.id); } }))));
+    } catch (error) { results.replaceChildren(el("p", { class: "error", text: error.message })); }
+  };
+  view.body.append(
+    el("div", { class: "form-grid" }, el("label", {}, "发言人", sender), el("label", {}, "关键字 / 表情", words),
+      el("label", {}, "类型", kind), el("label", {}, "从", from), el("label", {}, "到", to)),
+    el("div", { class: "row gap wrap" }, emoji, el("button", { type: "button", text: "查找", onclick: search })),
+    el("p", { class: "muted small", text: `可以查找网页保留的最近 ${state.keepDays || 30} 天的消息；被隐藏的消息只有发送者和协管能找到，被删除的只显示“已删除”。` }),
+    results);
+  sender.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  words.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+}
+
+export async function exportChannel(id, format) {
+  const result = await call("GET", `export/${id}?format=${format}`);
+  download(result.filename, result.content, result.type);
+}
+
+// ------------------------------------------------------------------ 聊天视图
+
+// The channel with polling; returns the node. state: a channel state from the backend.
+export function chatView(initial, { compact = false, onRead } = {}) {
+  let state = initial;
+  const root = el("div", { class: `social-chat social-chat-${state.kind}` });
+  const head = el("div", { class: "social-chat-head" });
+  const list = el("div", { class: "social-messages", "aria-live": "polite" });
+  const latest = el("button", { type: "button", class: "social-latest", hidden: "", text: "回到最新消息 ↓", onclick: () => start() });
+  const foot = el("div", { class: "social-chat-foot" });
+  root.append(head, el("div", { class: "social-messages-wrap" }, list, latest), foot);
+  const byId = new Map();
+  let since = 0, first = 0, last = 0, timer = null, stopped = false;
+  let older = false;        // more before the first loaded message
+  let newer = false;        // a jump left a gap after the last loaded message
+  let loading = false;
+
+  const refresh = () => poll();
+  const bubble = (m) => {
+    const side = m.kind === "game" ? "game" : m.kind === "system" ? "system" : m.mine ? "mine" : "other";
+    const menu = el("span", { class: "social-actions" },
+      m.canEdit ? el("button", { type: "button", class: "link small", text: "编辑", onclick: () => edit(m) }) : null,
+      m.canDelete ? el("button", { type: "button", class: "link small", text: "删除", onclick: async () => {
+        if (!confirm("删除这条消息？（会留下删除记录）")) return;
+        try { await call("DELETE", `message/${m.id}`); refresh(); } catch (error) { alert(error.message); }
+      } }) : null,
+      m.canHide ? el("button", { type: "button", class: "link small", text: m.hidden ? "取消隐藏" : "隐藏", title: "设为仅协管和发送者可见", onclick: async () => {
+        try { await call("POST", `message/${m.id}/hide`, { hidden: !m.hidden }); refresh(); } catch (error) { alert(error.message); }
+      } }) : null,
+      m.hasHistory && (m.mine || state.canModerate) ? el("button", { type: "button", class: "link small", text: "记录", onclick: () => historyDialog(m.id) }) : null);
+    let body;
+    if (m.deleted) body = el("span", { class: "muted", text: "（此消息已被发送者删除）" });
+    else if (m.kind === "redpacket" && m.packet) {
+      const p = m.packet;
+      body = el("button", { type: "button", class: "social-packet" + (p.done ? " done" : ""), onclick: () => packetDialog(p.id, refresh) },
+        el("span", { class: "social-packet-icon", text: "🧧" }),
+        el("span", {}, richNode(m.html), el("br"),
+          el("span", { class: "small", text: p.mine !== null ? `已领 ${p.mine}` : p.refunded ? "已过期" : p.done ? "已领完" : "点击领取" })));
+    } else body = richNode(m.html);
+    const meta = el("div", { class: "social-meta" },
+      m.kind === "system" ? el("span", { text: "系统" }) : nameLink(m.sender),
+      m.server ? el("span", { class: "social-server", text: m.kind === "game" ? m.serverName : `游戏内 · ${m.serverName}` }) : null,
+      el("time", { class: "muted small", text: time(m.created) }),
+      m.edited && !m.deleted ? el("span", { class: "muted small", text: "已编辑" }) : null,
+      m.hidden ? el("span", { class: "badge warn", text: "已隐藏（仅协管和发送者可见）" }) : null, menu);
+    return el("div", { class: `social-msg ${side}`, "data-id": String(m.id) },
+      m.kind !== "system" ? avatar(m.sender, m.avatar) : null,
+      el("div", { class: "social-msg-main" }, meta, el("div", { class: "social-bubble", translate: "no", "data-i18n-skip": "" }, body)));
+  };
+  const edit = (m) => {
+    const view = openDialog("编辑消息");
+    const box = composer({ maxChars: state.maxChars, onSend: async (html) => {
+      await call("PUT", `message/${m.id}`, { html }); view.close(); refresh();
+    } });
+    box.input.append(richNode(m.html));
+    view.body.append(box.node, el("p", { class: "muted small", text: "编辑后会显示“已编辑”，并留下修改记录。" }));
+  };
+  const place = (m) => {
+    const node = bubble(m);
+    const old = byId.get(m.id);
+    byId.set(m.id, node);
+    first = first ? Math.min(first, m.id) : m.id;
+    last = Math.max(last, m.id);
+    if (old) { old.replaceWith(node); return false; }
+    const next = [...byId.keys()].filter((id) => id > m.id).sort((a, b) => a - b)[0];
+    const nextNode = next !== undefined ? byId.get(next) : null;
+    if (nextNode && nextNode.isConnected && nextNode !== node) list.insertBefore(node, nextNode); else list.append(node);
+    return true;
+  };
+  const remove = (id) => { const node = byId.get(id); if (node) node.remove(); byId.delete(id); };
+  const atBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  const markRead = () => {
+    if (last && document.visibilityState === "visible" && !newer) {
+      call("POST", `channel/${state.id}/read`, { id: last }).then(() => onRead && onRead()).catch(() => {});
+    }
+  };
+  const apply = (data, { poll: polled = false } = {}) => {
+    const stick = atBottom();
+    let added = false;
+    for (const m of data.messages) {
+      // after a jump, new messages are not appended below the gap; "回到最新消息" reloads them
+      if (polled && newer && !byId.has(m.id) && m.id > last) { latest.hidden = false; continue; }
+      added = place(m) || added;
+    }
+    for (const id of data.removed || []) remove(id);
+    if (data.now) since = data.now;
+    if (added && stick && !newer) list.scrollTop = list.scrollHeight;
+    if (added) markRead();
+    if (data.channel) { const changed = JSON.stringify(data.channel) !== JSON.stringify(state); state = data.channel; if (changed) drawChrome(); }
+  };
+  const drawChrome = () => {
+    const tools = el("span", { class: "row gap" },
+      state.canRead ? el("button", { type: "button", class: "ghost small", text: "🔍 筛选", title: "按人、关键字 / 表情、红包或日期查找消息",
+        onclick: () => filterDialog(state, jump) }) : null,
+      state.kind === "public" && !state.isAdmin && state.joined
+        ? el("button", { type: "button", class: "ghost small", text: "退出频道", onclick: async () => { if (!confirm("退出公共频道？之后看不到频道消息，可以随时重新加入。")) return; state = (await call("POST", `channel/${state.id}/leave`)).channel; start(); } })
+        : null,
+      state.canModerate ? el("button", { type: "button", class: "ghost small", text: "管理", onclick: () => moderationDialog(state) }) : null,
+      state.canRead ? el("button", { type: "button", class: "ghost small", text: "导出", title: "导出聊天记录（HTML）", onclick: () => exportChannel(state.id, "html").catch((e) => alert(e.message)) }) : null);
+    head.replaceChildren(...[el("strong", { text: state.title }),
+      state.members !== undefined ? el("span", { class: "muted small", text: `${state.members} 人` }) : null,
+      state.isAdmin && !state.joined && state.kind !== "dm" ? el("span", { class: "badge", text: "owner 查看" }) : null, tools]
+      .filter(Boolean));
+    if (compact) head.hidden = true;
+    foot.replaceChildren();
+    if (state.canSend) {
+      const box = composer({ maxChars: state.maxChars, onSend: async (html) => {
+        await call("POST", `channel/${state.id}/messages`, { html });
+        if (newer) start(); else refresh();
+      } });
+      if (state.redPackets) box.toolbar.append(el("button", { type: "button", class: "ghost small", text: "🧧 红包", onclick: () => redPacketDialog(state, refresh) }));
+      foot.append(box.node);
+    } else if (state.canRead) {
+      foot.append(el("p", { class: "muted small", text: state.why || "你不能在这里发言。" }));
+    }
+  };
+  const poll = async () => {
+    if (stopped) return;
+    if (!root.isConnected && since) { stopped = true; return; }
+    try { apply(await call("GET", `channel/${state.id}?since=${since}`), { poll: true }); }
+    catch (error) { if (!since) list.replaceChildren(el("p", { class: "error", text: error.message })); }
+  };
+  // Scrolled to the top: the 100 before; to the bottom after a jump: the 100 after.
+  const edge = el("p", { class: "muted small social-edge" });
+  const loadOlder = async () => {
+    if (loading || !older) return;
+    loading = true;
+    try {
+      const data = await call("GET", `channel/${state.id}?before=${first}`);
+      const height = list.scrollHeight, top = list.scrollTop;
+      for (const m of data.messages) place(m);
+      older = data.more;
+      list.scrollTop = top + list.scrollHeight - height;
+      edgeText();
+    } finally { loading = false; }
+  };
+  const loadNewer = async () => {
+    if (loading || !newer) return;
+    loading = true;
+    try {
+      const data = await call("GET", `channel/${state.id}?after=${last}`);
+      for (const m of data.messages) place(m);
+      if (!data.more) { newer = false; latest.hidden = true; markRead(); }
+    } finally { loading = false; }
+  };
+  const edgeText = () => {
+    edge.textContent = older ? "向上滚动加载更早的消息…" : `已经到网页保留的最早消息（最近 ${state.keepDays || 30} 天）。`;
+    if (list.firstChild !== edge) list.prepend(edge);
+  };
+  list.addEventListener("scroll", () => {
+    if (list.scrollTop < 40) loadOlder();
+    if (newer && list.scrollHeight - list.scrollTop - list.clientHeight < 40) loadNewer();
+  });
+  const reset = () => {
+    clearInterval(timer);
+    byId.clear();
+    list.replaceChildren();
+    since = 0; first = 0; last = 0; newer = false; older = false;
+    latest.hidden = true;
+  };
+  const jump = async (id) => {
+    try {
+      const data = await call("GET", `channel/${state.id}?around=${id}`);
+      reset();
+      for (const m of data.messages) place(m);
+      older = data.older;
+      newer = data.newer;
+      latest.hidden = !newer;
+      edgeText();
+      since = data.now;
+      const target = byId.get(id);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        target.classList.add("social-found");
+        setTimeout(() => target.classList.remove("social-found"), 2500);
+      }
+      timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); stopped = true; return; } poll(); }, 3000);
+    } catch (error) { alert(error.message); }
+  };
+  const start = async () => {
+    reset();
+    drawChrome();
+    if (!state.canRead) {
+      if (state.kind === "public" && !state.banned) {
+        list.append(el("div", { class: "social-join" }, el("p", { text: "加入公共频道后可以看到和发送消息。" }),
+          el("button", { type: "button", text: "加入频道", onclick: async () => {
+            try { state = (await call("POST", `channel/${state.id}/join`)).channel; start(); } catch (error) { alert(error.message); }
+          } })));
+      } else list.append(el("p", { class: "muted", text: state.banned ? "你已被这个频道拉黑。" : "你不能查看这个频道。" }));
+      return;
+    }
+    try {
+      const data = await call("GET", `channel/${state.id}`);
+      older = data.more;
+      apply(data);
+      edgeText();
+      if (!data.messages.length) list.append(el("p", { class: "muted small social-empty", text: "还没有消息。" }));
+      list.scrollTop = list.scrollHeight;
+    } catch (error) { list.replaceChildren(el("p", { class: "error", text: error.message })); return; }
+    timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); stopped = true; return; } poll(); }, 3000);
+  };
+  start();
+  return root;
+}

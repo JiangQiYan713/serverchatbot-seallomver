@@ -234,7 +234,7 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
         "viewer": normalise_viewer(update.get("viewer", previous.get("viewer"))),
         "layout": normalise_layout(layout, sizes(visible), keep_hidden=hidden),
         "css": _css_choice(previous.get("css")),
-        **({key: previous[key] for key in ("feedbackSeen", "cssSlots") if key in previous}),
+        **({key: previous[key] for key in ("feedbackSeen", "cssSlots", "leaderboardFollow") if key in previous}),
         # the 会话管理 widget was offered once (2.1.0); removing it afterwards is the player's choice
         "sessionsPlaced": True,
     }

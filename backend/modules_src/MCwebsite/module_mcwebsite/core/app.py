@@ -27,6 +27,7 @@ from ..ext.routes import ExtensionRoutes
 from ..export.routes import ExportRoutes
 from ..feedback.routes import FeedbackRoutes
 from ..heads.routes import HeadRoutes
+from ..i18n.routes import LanguageRoutes
 from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
@@ -49,6 +50,7 @@ from .security import WebSecurity
 
 
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes, HeadRoutes,
+             LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
              LeaderboardRoutes, BirthdayRoutes, ExtensionRoutes):
@@ -111,8 +113,13 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post("/api/owner/elevate", self.owner_elevate)
         app.router.add_post("/api/owner/drop", self.owner_drop)
         app.router.add_get("/api/head/{name}", self.player_head)
+        app.router.add_get("/api/logins", self.list_logins)
+        app.router.add_get("/api/lang", self.list_languages)
+        app.router.add_get(r"/api/lang/{code}.json", self.language_file)
         app.router.add_get("/api/css", self.get_css)
         app.router.add_get("/api/css/slots", self.css_slots)
+        app.router.add_post(r"/api/css/slots/{slot:\d}/source", self.css_slot_source)
+        app.router.add_get("/api/css/example.css", self.css_example)
         app.router.add_put(r"/api/css/slots/{slot:\d}", self.save_css_slot)
         app.router.add_delete(r"/api/css/slots/{slot:\d}", self.clear_css_slot)
         app.router.add_post(r"/api/css/slots/{slot:\d}/enable", self.enable_css_slot)
@@ -139,6 +146,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
         app.router.add_get("/api/leaderboards", self.leaderboards)
         app.router.add_put("/api/leaderboards/names", self.rename_leaderboard)
+        app.router.add_put("/api/leaderboards/follow", self.follow_leaderboards)
         app.router.add_put("/api/birthday", self.set_birthday)
         app.router.add_delete("/api/birthday", self.delete_birthday)
         app.router.add_put("/api/admin/birthdays", self.admin_set_birthday)

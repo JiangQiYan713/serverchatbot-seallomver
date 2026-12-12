@@ -265,7 +265,7 @@ Plugins that answer the `jcoin.*` actions add `jcoin` to `hello.features`.
 | `action` | `data` | Result |
 |---|---|---|
 | `social.enable` | `chat`, `whisper`, `join` (booleans) | `online` (names). Until the connection drops, the plugin sends the events below (best effort, not acknowledged, independent of the Matrix bridge settings) |
-| `social.say` | `prefix` (`&` colours), `name`, `html` (the allow-listed subset) or `text` | `players`: a public-channel line `prefix name: message` for everyone on the server (and the console) |
+| `social.say` | `format` (2.2.0: `&8[web]{player_name}: &r{msg}`, `&`/`§` colours), `prefix` (older plugins), `name`, `html` (the allow-listed subset) or `text` | `players`: a public-channel line `prefix name: message` for everyone on the server (and the console) |
 | `social.tell` | `to`, `from`, `prefix`, `html` or `text` | `delivered`: a private message `prefix from → 你: message` if `to` is online |
 | `web.player` (changed) | — | also `skinTexture` of an online player (website heads) |
 

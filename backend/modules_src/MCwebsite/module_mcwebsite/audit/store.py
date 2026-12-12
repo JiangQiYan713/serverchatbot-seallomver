@@ -85,8 +85,25 @@ class AuditStore:
             )
         return int(cursor.lastrowid or 0)
 
+    def _audit_where(self, about: str | None, action: str, before: int = 0) -> tuple[str, list[Any]]:
+        where, values = [], []
+        if about is not None:
+            where.append("(actor = ? OR target = ?)")
+            values += [about.casefold(), about.casefold()]
+        if action:
+            where.append("action = ?")
+            values.append(action)
+        if before:
+            where.append("id < ?")
+            values.append(before)
+        return (" WHERE " + " AND ".join(where) if where else ""), values
+
+    def audit_count(self, *, about: str | None = None, action: str = "") -> int:
+        where, values = self._audit_where(about, action)
+        return int(self._connection.execute("SELECT COUNT(*) FROM audit_log" + where, values).fetchone()[0])
+
     def audit_entries(self, *, about: str | None = None, action: str = "", before: int = 0,
-                      limit: int = 50) -> list[dict[str, Any]]:
+                      limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         """``about``: only entries where this account is the actor or the target."""
         where, values = [], []
         if about is not None:
@@ -99,7 +116,7 @@ class AuditStore:
             where.append("id < ?")
             values.append(before)
         sql = "SELECT * FROM audit_log" + (" WHERE " + " AND ".join(where) if where else "")
-        rows = self._connection.execute(sql + " ORDER BY id DESC LIMIT ?", (*values, limit)).fetchall()
+        rows = self._connection.execute(sql + " ORDER BY id DESC LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
         result = []
         for row in rows:
             entry = dict(row)

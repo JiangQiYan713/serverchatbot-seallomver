@@ -10,6 +10,7 @@ into a slot (overwriting it). The library also lists the three built-in looks
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 from aiohttp import web
@@ -17,6 +18,7 @@ from aiohttp import web
 from ..core.http import ApiError
 from ..core.records import Session
 from .builtin import BUILTINS
+from .meta import css_meta
 from .store import CATEGORIES
 
 _NAME = re.compile(r"[^\x00-\x1f\x7f<>]{2,32}")
@@ -117,7 +119,9 @@ class CssRoutes:
                     own_entries[source] = entry["name"]
         return {
             "slots": [{
+                **self._slot_tracking(session, slots.get(n)),
                 "slot": n, "title": slots.get(n, {}).get("title", ""), "css": slots.get(n, {}).get("css", ""),
+                "meta": css_meta(slots.get(n, {}).get("css", "")),
                 "size": len(slots.get(n, {}).get("css", "").encode("utf-8")),
                 "source": slots.get(n, {}).get("source", ""),
                 "sourceName": self._source_name(slots.get(n, {}).get("source", "")),
@@ -193,6 +197,64 @@ class CssRoutes:
             raise ApiError(404, "公共库里没有这份 CSS")
         return entry["css"], entry["name"]
 
+    def _slot_tracking(self, session: Session, slot: dict[str, Any] | None) -> dict[str, Any]:
+        """A slot loaded from a public entry: is a newer revision there (and not skipped / muted)?"""
+        source = (slot or {}).get("source", "")
+        if not source.startswith("public:") or not source[7:].isdigit():
+            return {"update": None, "noUpdates": False}
+        entry = self.store.css_entry(int(source[7:]))
+        if entry is None or not entry["approved"]:
+            return {"update": None, "noUpdates": bool(slot.get("no_updates"))}
+        revision = int(entry.get("revision") or 1)
+        if slot["css"] == entry["css"]:
+            if int(slot.get("source_revision") or 0) != revision:   # the same content (e.g. the author's own update)
+                self.store.set_css_slot_tracking(session.name, int(slot["slot"]), source_revision=revision)
+            return {"update": None, "noUpdates": bool(slot.get("no_updates"))}
+        newer = revision > int(slot.get("source_revision") or 0)
+        offered = newer and not slot.get("no_updates") and int(slot.get("skip_revision") or 0) != revision
+        return {"noUpdates": bool(slot.get("no_updates")),
+                "update": {"revision": revision, "name": entry["name"], "updated": int(entry["updated"] * 1000),
+                           "meta": css_meta(entry["css"])} if offered else None}
+
+    async def css_slot_source(self, request: web.Request) -> web.StreamResponse:
+        """POST {"action": "update" | "skip" | "mute" | "unmute"}: a newer revision of the public
+        CSS this slot was loaded from: load it (overwrites the slot), ignore this one, or stop
+        offering updates for this slot."""
+        session = await self._refresh_role(self._css_session(request))
+        slot = self._slot(request)
+        action = str((await self._json(request)).get("action", ""))
+        slots, _active = self._css_state(session.name)
+        current = slots.get(slot)
+        source = (current or {}).get("source", "")
+        entry = self.store.css_entry(int(source[7:])) if source.startswith("public:") and source[7:].isdigit() else None
+        if current is None or entry is None:
+            raise ApiError(404, "这个槽位不是从公共库里加载的，或那一份已被删除")
+        revision = int(entry.get("revision") or 1)
+        if action == "update":
+            if not entry["approved"]:
+                raise ApiError(409, "这份 CSS 还在审核中")
+            self.store.save_css_slot(session.name, slot, css=entry["css"], title=entry["name"], source=source)
+            self.store.set_css_slot_tracking(session.name, slot, source_revision=revision, skip_revision=0)
+        elif action == "skip":
+            self.store.set_css_slot_tracking(session.name, slot, skip_revision=revision)
+        elif action in ("mute", "unmute"):
+            self.store.set_css_slot_tracking(session.name, slot, no_updates=int(action == "mute"))
+        else:
+            raise ApiError(400, "操作无效")
+        return web.json_response({"ok": True, **self.css_overview(session)})
+
+    async def css_example(self, request: web.Request) -> web.StreamResponse:
+        """示例 CSS with the @mcweb-css header filled with this website's versions."""
+        self._css_session(request)
+        text = (self.web_root / "assets" / "css-demo.css").read_text(encoding="utf-8")
+        modules = [f"MCwebsite {self.version}"] + [
+            f"{getattr(e, 'name', '?')} {getattr(e, 'version', '') or '?'}" for e in self.website_api.extensions()]
+        from app import __version__ as shell
+        text = (text.replace("{{web_version}}", str(self.version)).replace("{{shell_version}}", str(shell))
+                .replace("{{modules}}", ", ".join(modules)).replace("{{date}}", time.strftime("%Y-%m-%d")))
+        return web.Response(text=text, content_type="text/css", charset="utf-8",
+                            headers={"Content-Disposition": "attachment; filename*=UTF-8''example.css"})
+
     async def load_css_slot(self, request: web.Request) -> web.StreamResponse:
         """{"from": "public:<id>" | "builtin:auto|light|dark"}: overwrites the slot."""
         session = await self._refresh_role(self._css_session(request))
@@ -201,6 +263,9 @@ class CssRoutes:
         css, name = self._library_css(source, session)
         self._css_state(session.name)
         self.store.save_css_slot(session.name, slot, css=css, title=name, source=source)
+        entry = self.store.css_entry(int(source[7:])) if source.startswith("public:") else None
+        self.store.set_css_slot_tracking(session.name, slot, source_revision=int((entry or {}).get("revision") or 0),
+                                         skip_revision=0, no_updates=0)
         return web.json_response({"ok": True, **self.css_overview(session)})
 
     async def save_css_gap(self, request: web.Request) -> web.StreamResponse:
@@ -292,6 +357,8 @@ class CssRoutes:
             "mine": mine, "canEdit": mine or is_op,
             "approved": bool(entry.get("approved", 1)),
             "pendingChange": bool(entry.get("has_pending", entry.get("pending_css") is not None)),
+            "revision": int(entry.get("revision") or 1),
+            "meta": css_meta(entry.get("head", entry.get("css", ""))),
             "canReview": is_op, "builtin": False,
         }
 

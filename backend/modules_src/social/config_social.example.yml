@@ -1,7 +1,7 @@
 # module_social 配置（DataAndConfig/config_social.yml）
 # 频道协管、桥接服务器、团队等都在网页上管理，保存在后台数据库 data_social/social.db 里；
 # 这里只有限额和游戏内显示格式。修改后在后台控制台输入 reload 生效。
-config_version: 1
+config_version: 2
 
 # 需要前置模组 module_MCwebsite 2.1.0+。
 # 与游戏聊天 / 悄悄话互通需要 module_MCserver 1.5.0+ 和 2.1.0+ 的插件；红包和团队代币需要 module_jcoin。
@@ -13,7 +13,10 @@ history:
 channel:
   # 一条消息最多多少个字（不算格式）
   max_chars: 2000
-  # 网页公共频道的消息在游戏里显示的前缀（& 颜色代码）；后面是“玩家名: 消息”
+  # 网页公共频道的消息在游戏里的格式（& 或 § 颜色代码）：{player_name} 发送者，{msg} 消息（网页上的粗体、
+  # 颜色、渐变会转换成游戏里的格式；网页上的“剧透”在游戏里显示为 &k 乱码，游戏里的玩家看不到）
+  game_format: "&8[web]{player_name}: &r{msg}"
+  # 旧版插件（2.1.0-alpha.1）不认识 game_format 时用的前缀
   game_prefix: "&8[&b网页&8] "
   # 网页私信在游戏里显示的前缀；后面是“发送者 → 你: 消息”
   whisper_prefix: "&d[网页私信] "

@@ -1,6 +1,6 @@
 // 基础组件：服务器概况、账号信息（每台服务器一栏）、在线玩家、网站状态。
 "use strict";
-import { TIER_NAMES, api, el, kv, openDialog, time, yesNo } from "../core.js";
+import { TIER_NAMES, api, el, kv, moreButton, openDialog, pagedDialog, time, yesNo } from "../core.js";
 
 // 版本：服务器本身的版本；装了 ViaVersion 等跨版本插件时再列出可以进入的客户端版本范围。
 function versionCell(s) {
@@ -187,12 +187,21 @@ export function site(data, { reload } = {}) {
     table.append(el("tr", {}, el("td", { class: "nowrap", text: when }), el("td", { text: item.account }),
       el("td", { text: item.ip }), el("td", {}, yesNo(item.ok, "成功", "失败"))));
   }
+  const loginRows = (rows) => {
+    const all = el("table", {}, el("tr", {}, el("th", { text: "时间" }), el("th", { text: "账号" }), el("th", { text: "IP" }), el("th", { text: "结果" })));
+    for (const item of rows) all.append(el("tr", {}, el("td", { class: "nowrap", text: new Date(item.at).toLocaleString() }),
+      el("td", { text: item.account }), el("td", { text: item.ip }), el("td", {}, yesNo(item.ok, "成功", "失败"))));
+    return all;
+  };
+  const moreLogins = moreButton(data.loginTotal, data.recentLogins.length, () => pagedDialog("登录记录", {
+    load: async (page, size) => { const r = await api("GET", `/api/logins?page=${page}&size=${size}`); return { rows: r.entries, total: r.total }; },
+    render: loginRows }));
   const status = el("p", { class: "muted small", role: "status" });
   box.append(el("div", { class: "row gap" }, el("button", { type: "button", class: "ghost small", text: "修改证书设置", onclick: async () => {
     try {
       httpsForm(await api("GET", "/api/admin/https"), () => { if (reload) reload(); });
     } catch (error) { status.textContent = error.message; }
   } }), status));
-  box.append(el("h3", { text: "最近登录", style: "margin-top:12px" }), table);
+  box.append(...[el("h3", { text: "最近登录", style: "margin-top:12px" }), table, moreLogins].filter(Boolean));
   return box;
 }

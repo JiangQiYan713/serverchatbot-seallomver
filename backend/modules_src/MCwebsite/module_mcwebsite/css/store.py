@@ -41,12 +41,18 @@ class CssStore:
     );
     """
     COLUMNS = (("css_library", "approved", "INTEGER NOT NULL DEFAULT 1"),
-               ("css_library", "pending_css", "TEXT"))
+               ("css_library", "pending_css", "TEXT"),
+               # 2.2.0: the public content's revision (+1 whenever the CSS in use changes), and per
+               # slot the revision it was loaded at, a skipped revision and "no more update notices"
+               ("css_library", "revision", "INTEGER NOT NULL DEFAULT 1"),
+               ("css_slots", "source_revision", "INTEGER NOT NULL DEFAULT 0"),
+               ("css_slots", "skip_revision", "INTEGER NOT NULL DEFAULT 0"),
+               ("css_slots", "no_updates", "INTEGER NOT NULL DEFAULT 0"))
 
     def css_entries(self) -> list[dict[str, Any]]:
         rows = self._connection.execute(
             "SELECT id, name, category, description, author, created, updated, length(css) AS size, "
-            "approved, pending_css IS NOT NULL AS has_pending "
+            "approved, pending_css IS NOT NULL AS has_pending, revision, substr(css, 1, 8192) AS head "
             "FROM css_library ORDER BY updated DESC"
         ).fetchall()
         return [dict(row) for row in rows]
@@ -72,7 +78,8 @@ class CssStore:
 
     def css_slots(self, name: str) -> dict[int, dict[str, Any]]:
         rows = self._connection.execute(
-            "SELECT slot, title, css, source, updated FROM css_slots WHERE name_key = ?", (name.casefold(),)
+            "SELECT slot, title, css, source, updated, source_revision, skip_revision, no_updates FROM css_slots "
+            "WHERE name_key = ?", (name.casefold(),)
         ).fetchall()
         return {int(row["slot"]): dict(row) for row in rows}
 
@@ -118,6 +125,8 @@ class CssStore:
             return
         fields["updated"] = time.time()
         assignments = ", ".join(f"{key} = ?" for key in fields)
+        if "css" in fields:
+            assignments += ", revision = revision + 1"
         try:
             with self._connection:
                 self._connection.execute(f"UPDATE css_library SET {assignments} WHERE id = ?",
@@ -134,8 +143,8 @@ class CssStore:
         """Approve a new entry, or the new content waiting for an approved one."""
         with self._connection:
             self._connection.execute(
-                "UPDATE css_library SET css = COALESCE(pending_css, css), pending_css = NULL, approved = 1, updated = ? "
-                "WHERE id = ?", (time.time(), entry_id))
+                "UPDATE css_library SET css = COALESCE(pending_css, css), revision = revision + (pending_css IS NOT NULL), "
+                "pending_css = NULL, approved = 1, updated = ? WHERE id = ?", (time.time(), entry_id))
 
     def reject_css_change(self, entry_id: int) -> None:
         with self._connection:
@@ -145,3 +154,13 @@ class CssStore:
         row = self._connection.execute(
             "SELECT COUNT(*) FROM css_library WHERE approved = 0 OR pending_css IS NOT NULL").fetchone()
         return int(row[0])
+
+    def set_css_slot_tracking(self, name: str, slot: int, **values: int) -> None:
+        """source_revision / skip_revision / no_updates of a slot."""
+        assert set(values) <= {"source_revision", "skip_revision", "no_updates"}
+        if not values:
+            return
+        with self._connection:
+            self._connection.execute(
+                f"UPDATE css_slots SET {', '.join(f'{k} = ?' for k in values)} WHERE name_key = ? AND slot = ?",
+                (*values.values(), name.casefold(), slot))

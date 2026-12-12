@@ -450,7 +450,7 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `action` | `data` | 结果 |
 |---|---|---|
 | `social.enable` | `chat`、`whisper`、`join`（布尔） | `online`（在线玩家名）。之后直到连接断开，插件发送下面的事件（尽力发送、不需要 `ack`，不受 Matrix 桥接设置影响） |
-| `social.say` | `prefix`（`&` 颜色）、`name`、`html`（允许的 HTML 子集）或 `text` | `players`：向本服所有玩家（和控制台）显示 `prefix 名字: 消息`（公共频道） |
+| `social.say` | `format`（2.2.0：如 `&8[web]{player_name}: &r{msg}`，`&` / `§` 颜色）、`prefix`（旧插件用）、`name`、`html`（允许的 HTML 子集）或 `text` | `players`：向本服所有玩家（和控制台）显示 `prefix 名字: 消息`（公共频道） |
 | `social.tell` | `to`、`from`、`prefix`、`html` 或 `text` | `delivered`：`to` 在线时向 TA 显示 `prefix 发送者 → 你: 消息`（私信） |
 | `web.player`（变化） | — | 在线玩家多返回 `skinTexture`（网页头像） |
 
