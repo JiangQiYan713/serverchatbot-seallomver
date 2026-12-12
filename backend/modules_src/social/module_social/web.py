@@ -24,10 +24,10 @@ _WEB = {"modules": ["MCwebsite", "social"]}
 _GAME = {"modules": ["MCwebsite", "social"], "optional": ["MCserver", _BRIDGE]}
 _COINS = {"modules": ["MCwebsite", "social"], "optional": ["jcoin", "MCserver", _BRIDGE]}
 
-PRIVACY_NAMES = {"self": "仅自己（和 owner）", "friends": "仅好友（互相关注）", "following": "只有我关注的人（回关）",
-                 "no_fans": "所有人，关注我的人除外", "no_following": "所有人，我关注的人除外", "everyone": "所有人"}
+PRIVACY_NAMES = {"self": "仅自己（和 owner）", "friends": "仅好友（互相关注）", "following": "我关注的人（含好友）",
+                 "everyone": "所有人"}
 # a setting may name a level differently
-PRIVACY_NAMES_FOR = {"follow": {"self": "不允许别人关注我"},
+PRIVACY_NAMES_FOR = {"follow": {"self": "不允许别人关注我", "following": "只有我关注的人（回关）"},
                      "dm": {"self": "仅自己和 owner（不接收私信）", "friends": "仅好友（互相关注）"}}
 PRIVACY_ITEMS = {"profile_view": "个人主页（Markdown）谁可以看", "profile_reuse": "谁可以调用我的个人主页 Markdown",
                  "birthday": "谁可以看到我的生日", "follow": "谁可以关注我", "dm": "谁可以给我发私信"}
@@ -126,10 +126,6 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
             return self.store.friends(owner, viewer)
         if level == "following":
             return self.store.follows(owner, viewer)
-        if level == "no_fans":
-            return not self.store.follows(viewer, owner)
-        if level == "no_following":
-            return not self.store.follows(owner, viewer)
         return False   # self
 
     def allowed(self, owner: str, viewer: str, key: str) -> bool:

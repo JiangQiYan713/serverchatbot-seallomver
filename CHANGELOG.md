@@ -1,5 +1,13 @@
 # Changelog
 
+## module_social 1.2.0-alpha.2 - 2026-12-12
+
+- Privacy: “everyone except my followers” and “everyone except people I
+  follow” are gone from 个人主页 / 调用 Markdown / 生日 (following someone
+  should never hide things from them). The choices are now 仅自己 / 仅好友 /
+  我关注的人 (friends included) / 所有人. Saved old values fall back to
+  仅自己, so nothing becomes visible to someone it was hidden from.
+
 ## 2.3.0-alpha.1 - 2026-12-12
 
 Pre-release (alpha). Shell and plugin 2.3.0-alpha.1, module MCwebsite

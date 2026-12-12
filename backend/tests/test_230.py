@@ -176,6 +176,9 @@ class Website230Test(social_tests.Website210Test):
         self.assertEqual("everyone", privacy["values"]["birthday"])           # follows the old public switch
         self.assertEqual(["self", "following", "everyone"], [c["id"] for c in privacy["choices"]["follow"]])
         self.assertEqual(["self", "friends"], [c["id"] for c in privacy["choices"]["dm"]])
+        for key in ("profile_view", "profile_reuse", "birthday"):      # no "everyone except followers / people I follow"
+            self.assertEqual(["self", "friends", "following", "everyone"], [c["id"] for c in privacy["choices"][key]])
+        await self.api(alex, "PUT", S + "privacy", {"birthday": "no_fans"}, expect=400)
         await self.api(alex, "PUT", S + "privacy", {"birthday": "friends"})
         self.assertEqual([], (await self.api(steve, "GET", "/api/widget/birthday"))["coming"])
         await self.api(alex, "PUT", S + "privacy", {"follow": "everyone"})
@@ -187,6 +190,12 @@ class Website230Test(social_tests.Website210Test):
         # old 1.1 values are read as the closest new one
         self.social.store.db.execute("UPDATE privacy SET follow = 'no_fans', dm = 'everyone' WHERE name_key = 'alex'")
         self.assertEqual(("everyone", "friends"), tuple(self.social.store.privacy("Alex")[k] for k in ("follow", "dm")))
+        self.social.store.db.execute("UPDATE privacy SET profile_view = 'no_fans', birthday = 'no_following' WHERE name_key = 'alex'")
+        self.assertEqual(("self", "self"), tuple(self.social.store.privacy("Alex")[k] for k in ("profile_view", "birthday")))
+        await self.api(alex, "PUT", S + "privacy", {"birthday": "following"})      # people Alex follows: steve
+        self.assertEqual(1, len((await self.api(steve, "GET", "/api/widget/birthday"))["coming"]))
+        await self.api(alex, "DELETE", S + "follow/steve")
+        self.assertEqual([], (await self.api(steve, "GET", "/api/widget/birthday"))["coming"])
 
     # ------------------------------------------------------------ private messages
 

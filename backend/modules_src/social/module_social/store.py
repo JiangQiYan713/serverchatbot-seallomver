@@ -14,15 +14,17 @@ from typing import Any
 
 PUBLIC_CHANNEL = 1
 PRIVACY_KEYS = ("profile_view", "profile_reuse", "follow", "dm", "birthday")
-PRIVACY_LEVELS = ("self", "friends", "following", "no_fans", "no_following", "everyone")
-_ALL = ("self", "friends", "no_fans", "no_following", "everyone")
+PRIVACY_LEVELS = ("self", "friends", "following", "everyone")
+# who can see: wider and wider (following = people I follow, friends included)
+_ALL = ("self", "friends", "following", "everyone")
 # 1.2: each setting offers only the levels that make sense for it
 PRIVACY_CHOICES = {"profile_view": _ALL, "profile_reuse": _ALL, "birthday": _ALL,
                    # following: only people I follow may follow me (follow back); fans already follow
                    "follow": ("self", "following", "everyone"),
                    # private messages are between friends anyway; self: nobody but owners
                    "dm": ("self", "friends")}
-# old values (1.1) that a narrower list no longer offers → the closest one
+# old values that a list no longer offers → the closest one; anything else → "self"
+# (the old "everyone except my followers / people I follow" never widen to someone hidden before)
 _LEGACY = {"follow": {"friends": "following", "no_fans": "everyone", "no_following": "everyone"},
            "dm": {"no_fans": "friends", "no_following": "friends", "everyone": "friends"}}
 GENDERS = ("secret", "male", "female", "nonbinary")
