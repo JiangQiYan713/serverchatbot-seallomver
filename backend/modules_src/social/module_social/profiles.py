@@ -163,19 +163,31 @@ class ProfileRoutes:
         if not can_view:
             return result
         result["markdown"] = profile["markdown"] or ""
-        result["vars"] = await self._variables(name, profile)
+        result["vars"] = await self._variables(name, profile, viewer)
         result["attachments"] = {a["filename"].casefold(): a for a in self._attachment_list(name)}
         result["inventoryServers"] = sorted(self.inventory_servers(profile["markdown"]))
         return result
 
-    async def _variables(self, name: str, profile: dict[str, Any]) -> dict[str, Any]:
-        store = self.store
+    def _birthday_for(self, name: str, viewer: Any) -> str:
+        """The birthday as 隐私设置 → 谁可以看到我的生日 allows this viewer (owners see it)."""
         website = self.module.website()
+        if website is None or not hasattr(website, "birthday"):
+            return ""
+        if not hasattr(website, "birthday_public"):     # module_MCwebsite before 2.3.0
+            return website.birthday(name)
+        public = website.birthday_public(name)
+        if public is None:
+            return ""
+        if not (self.is_owner(viewer) or self.birthday_visible(name, viewer.name, public)):
+            return ""
+        return website.birthday(name, any_visibility=True)
+
+    async def _variables(self, name: str, profile: dict[str, Any], viewer: Any) -> dict[str, Any]:
+        store = self.store
         values: dict[str, Any] = {
             "name": profile["name"] if profile["updated"] else name, "status": profile["status"] or "（没有状态）",
             "gender": GENDER_NAMES.get(profile["gender"], "不愿透露"),
-            "birthday": (website.birthday(name) if website is not None and hasattr(website, "birthday") else "")
-            or "（未公开）",
+            "birthday": self._birthday_for(name, viewer) or "（未公开）",
             "followers": len(store.followers(name)), "following": len(store.following(name)),
             "friends": len(store.friend_keys(name)),
         }

@@ -1,5 +1,61 @@
 # Changelog
 
+## 2.3.0-alpha.1 - 2026-12-12
+
+Pre-release (alpha). Shell and plugin 2.3.0-alpha.1, module MCwebsite
+2.3.0-alpha.1, jcoin 1.3.0-alpha.1, social 1.2.0-alpha.1 (MCserver stays
+1.5.0-alpha.1). config_MCwebsite.yml config_version 12
+(`login.allow_register`, `birthdays.past_days`).
+
+Plugin
+- `web.register.rules` / `web.register` (feature `web_register`): registers
+  an AuthMe account with the same checks as `/register`, read from
+  `plugins/AuthMe/config.yml` (registration enabled, name length and
+  characters, AllowedRestrictedUser, maxRegPerIp with the visitor's IP,
+  country protection, AuthMe's password rules); saved through AuthMe's data
+  source and hash. Tested against AuthMe 5.7.0 and 6.0.1.
+- `jcoin.commands` (feature `jcoin_commands`): runs task reward commands as
+  the console with delays, PlaceholderAPI resolved for the player (online
+  or offline), optionally only when the player is online.
+
+MCwebsite 2.3.0-alpha.1
+- Registration from the login page: a short lesson on /reg, /login and
+  /changepassword, a quiz that must be answered correctly, name + password
+  typed twice; on success a reminder to remember the password and back to
+  the login page with the name filled in. 10 attempts per IP per hour;
+  audited (`account.register`).
+- Birthdays: also the last `birthdays.past_days` days (default 5);
+  visibility follows module_social's new privacy setting.
+- File sharing: SHA-256 shown for every file (click to copy) and a dialog to
+  verify a local file in the browser or with certutil / Get-FileHash /
+  shasum / sha256sum; a note encourages passing files on. With jcoin,
+  downloads cost coins per MB (rounded up; free again for 24 hours after
+  paying; managers download free) and the part past a threshold is
+  limited to X MB/s (at most 2 limited downloads per player). Settings in
+  “价格与限速” (audited as `share.settings`).
+- Languages: English covers the whole website again; 繁體中文 regenerated;
+  日本語 and Deutsch grow from 192 to 547 texts.
+
+jcoin 1.3.0-alpha.1
+- Enabled servers per task (intersected with `server` condition lines).
+- Reward commands (same syntax as birthday gifts, `{player}` `{task}`
+  `{server}` `{date}` and PlaceholderAPI) on a chosen server, optionally
+  waiting until the player is online there; pending commands are listed
+  and dropped after 30 days.
+- Limited-time tasks: open dates such as `12-24~12-26`, `2027-01-01`,
+  ranges across the new year; shown 7 days ahead as a preview; a one-time
+  limited task can be done again each time it opens. New example tag
+  “节日” with “圣诞节在线 10 分钟”.
+
+social 1.2.0-alpha.1
+- A conversation with yourself (“我自己”): notes only you see, never sent
+  into the game; red packets there are refused when claimed and refunded.
+- Conversations ordered by the newest message; pins (pinned first, also by
+  newest message).
+- Privacy: follow = everyone / only people I follow / nobody (the odd
+  “everyone except followers” becomes “everyone”); DMs = friends / only me
+  and owners; new “who can see my birthday”.
+
 ## 2.2.0-alpha.1 - 2026-12-12
 
 Pre-release (alpha). Shell and plugin 2.2.0-alpha.1, module MCwebsite

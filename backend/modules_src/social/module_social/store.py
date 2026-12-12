@@ -13,8 +13,18 @@ from pathlib import Path
 from typing import Any
 
 PUBLIC_CHANNEL = 1
-PRIVACY_KEYS = ("profile_view", "profile_reuse", "follow", "dm")
-PRIVACY_LEVELS = ("self", "friends", "no_fans", "no_following", "everyone")
+PRIVACY_KEYS = ("profile_view", "profile_reuse", "follow", "dm", "birthday")
+PRIVACY_LEVELS = ("self", "friends", "following", "no_fans", "no_following", "everyone")
+_ALL = ("self", "friends", "no_fans", "no_following", "everyone")
+# 1.2: each setting offers only the levels that make sense for it
+PRIVACY_CHOICES = {"profile_view": _ALL, "profile_reuse": _ALL, "birthday": _ALL,
+                   # following: only people I follow may follow me (follow back); fans already follow
+                   "follow": ("self", "following", "everyone"),
+                   # private messages are between friends anyway; self: nobody but owners
+                   "dm": ("self", "friends")}
+# old values (1.1) that a narrower list no longer offers → the closest one
+_LEGACY = {"follow": {"friends": "following", "no_fans": "everyone", "no_following": "everyone"},
+           "dm": {"no_fans": "friends", "no_following": "friends", "everyone": "friends"}}
 GENDERS = ("secret", "male", "female", "nonbinary")
 
 SCHEMA = """
@@ -33,6 +43,8 @@ CREATE INDEX IF NOT EXISTS attachments_owner ON attachments(name_key);
 CREATE TABLE IF NOT EXISTS follows (
     follower TEXT NOT NULL, followee TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (follower, followee));
 CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee);
+CREATE TABLE IF NOT EXISTS dm_pins (
+    name_key TEXT NOT NULL, other TEXT NOT NULL, pinned REAL NOT NULL, PRIMARY KEY (name_key, other));
 CREATE TABLE IF NOT EXISTS blocks (
     blocker TEXT NOT NULL, blocked TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (blocker, blocked));
 CREATE TABLE IF NOT EXISTS names (name_key TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -92,6 +104,9 @@ class SocialStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.executescript(SCHEMA)
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(privacy)").fetchall()}
+        if "birthday" not in columns:   # 1.2: '' = not chosen yet (follows the birthday's own public switch)
+            self.db.execute("ALTER TABLE privacy ADD COLUMN birthday TEXT NOT NULL DEFAULT ''")
         if self.db.execute("SELECT 1 FROM channels WHERE id = ?", (PUBLIC_CHANNEL,)).fetchone() is None:
             self.db.execute("INSERT INTO channels (id, kind, created) VALUES (?, 'public', ?)", (PUBLIC_CHANNEL, time.time()))
         self.db.commit()
@@ -157,14 +172,36 @@ class SocialStore:
                 "updated = excluded.updated", (name.casefold(), name, markdown, gender, status, time.time()))
 
     def privacy(self, name: str) -> dict[str, str]:
-        row = self._one("SELECT * FROM privacy WHERE name_key = ?", (name.casefold(),))
-        return {key: (row or {}).get(key, "self") for key in PRIVACY_KEYS}
+        """Each setting (birthday may be '': not chosen yet)."""
+        row = self._one("SELECT * FROM privacy WHERE name_key = ?", (name.casefold(),)) or {}
+        result = {}
+        for key in PRIVACY_KEYS:
+            value = row.get(key, "" if key == "birthday" else "self")
+            if value and value not in PRIVACY_CHOICES[key]:
+                value = _LEGACY.get(key, {}).get(value, "self")
+            result[key] = value
+        return result
 
     def save_privacy(self, name: str, values: dict[str, str]) -> None:
         merged = {**self.privacy(name), **values}
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO privacy VALUES (?, ?, ?, ?, ?)",
+            self.db.execute(f"INSERT OR REPLACE INTO privacy (name_key, {', '.join(PRIVACY_KEYS)}) VALUES "
+                            f"(?, {', '.join('?' for _ in PRIVACY_KEYS)})",
                             (name.casefold(), *(merged[k] for k in PRIVACY_KEYS)))
+
+    # ------------------------------------------------------------ pinned conversations
+
+    def dm_pins(self, name: str) -> dict[str, float]:
+        return {r[0]: float(r[1]) for r in self.db.execute("SELECT other, pinned FROM dm_pins WHERE name_key = ?",
+                                                             (name.casefold(),))}
+
+    def pin_dm(self, name: str, other: str, pinned: bool) -> None:
+        with self.db:
+            if pinned:
+                self.db.execute("INSERT OR REPLACE INTO dm_pins VALUES (?, ?, ?)",
+                                (name.casefold(), other.casefold(), time.time()))
+            else:
+                self.db.execute("DELETE FROM dm_pins WHERE name_key = ? AND other = ?", (name.casefold(), other.casefold()))
 
     # ------------------------------------------------------------ attachments
 

@@ -44,7 +44,17 @@ CREATE TABLE IF NOT EXISTS parkour_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, name_key TEXT NOT NULL, server TEXT NOT NULL,
     course TEXT NOT NULL, time_ms INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS parkour_name ON parkour_events(name_key, at);
+CREATE TABLE IF NOT EXISTS pending_commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, task_name TEXT NOT NULL, name_key TEXT NOT NULL,
+    name TEXT NOT NULL, server TEXT NOT NULL, commands TEXT NOT NULL, online INTEGER NOT NULL DEFAULT 1,
+    created REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS pending_server ON pending_commands(server, name_key);
 """
+# jcoin 1.3: per-task servers, reward commands, limited-time dates
+TASK_COLUMNS = (("servers", "TEXT NOT NULL DEFAULT '[]'"), ("commands", "TEXT NOT NULL DEFAULT ''"),
+                ("command_server", "TEXT NOT NULL DEFAULT ''"), ("command_online", "INTEGER NOT NULL DEFAULT 1"),
+                ("dates", "TEXT NOT NULL DEFAULT ''"))
+PENDING_DAYS = 30
 
 
 class BalanceError(ValueError):
@@ -62,6 +72,10 @@ class JcoinStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        have = {row[1] for row in self._db.execute("PRAGMA table_info(tasks)").fetchall()}
+        for column, kind in TASK_COLUMNS:
+            if column not in have:
+                self._db.execute(f"ALTER TABLE tasks ADD COLUMN {column} {kind}")
         self._db.commit()
 
     def close(self) -> None:
@@ -231,8 +245,10 @@ class JcoinStore:
 
     def save_task(self, task_id: int | None, fields: dict[str, Any], actor: str) -> int:
         now = time.time()
-        columns = ("tag_id", "name", "description", "period", "reward", "reward_hidden", "conditions", "enabled", "sort")
-        values = [fields[c] for c in columns]
+        columns = ("tag_id", "name", "description", "period", "reward", "reward_hidden", "conditions", "enabled", "sort",
+                   "servers", "commands", "command_server", "command_online", "dates")
+        defaults = {"servers": "[]", "commands": "", "command_server": "", "command_online": 1, "dates": ""}
+        values = [fields.get(c, defaults.get(c)) for c in columns]
         with self._db:
             if task_id is None:
                 cursor = self._db.execute(
@@ -322,6 +338,36 @@ class JcoinStore:
             self._db.execute("INSERT INTO baselines (task_id, name_key, period_key, idx, value) VALUES (?, ?, ?, ?, ?)",
                              (task_id, key, period_key, index, value))
         return value
+
+    # ------------------------------------------------------------ reward commands waiting for a player / server
+
+    def add_pending(self, task: dict[str, Any], name: str, server: str, commands: list[dict[str, Any]],
+                    online: bool, error: str = "") -> None:
+        with self._db:
+            self._db.execute("INSERT INTO pending_commands (task_id, task_name, name_key, name, server, commands, online, "
+                             "created, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (task["id"], task["name"], name.casefold(), name, server, json.dumps(commands, ensure_ascii=False),
+                              int(online), time.time(), error[:300]))
+
+    def pending(self, server: str | None = None) -> list[dict[str, Any]]:
+        if server is None:
+            rows = self._db.execute("SELECT * FROM pending_commands ORDER BY id").fetchall()
+        else:
+            rows = self._db.execute("SELECT * FROM pending_commands WHERE server = ? ORDER BY id", (server,)).fetchall()
+        return [{**dict(r), "commands": json.loads(r["commands"])} for r in rows]
+
+    def pending_done(self, pending_id: int) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM pending_commands WHERE id = ?", (pending_id,))
+
+    def pending_failed(self, pending_id: int, error: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE pending_commands SET tries = tries + 1, error = ? WHERE id = ?", (error[:300], pending_id))
+
+    def purge_pending(self) -> int:
+        with self._db:
+            cursor = self._db.execute("DELETE FROM pending_commands WHERE created < ?", (time.time() - PENDING_DAYS * 86400,))
+        return cursor.rowcount
 
     # ------------------------------------------------------------ parkour
 

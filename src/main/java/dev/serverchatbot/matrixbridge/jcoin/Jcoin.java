@@ -32,7 +32,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  *   <li>{@code jcoin.check} {placeholders [..], boards [{board, type}]}: for every online player
  *       the placeholder values and ajLeaderboards scores, plus the Parkour finishes since the last
  *       check (ParkourFinishEvent of Parkour by A5H73Y, kept in memory until then);</li>
- *   <li>{@code jcoin.notify} {player, message}: a chat line (&amp; colours) for an online player.</li>
+ *   <li>{@code jcoin.notify} {player, message}: a chat line (&amp; colours) for an online player;</li>
+ *   <li>{@code jcoin.commands} {player, online, commands [{delay, command}]}: a task's reward commands,
+ *       run by the console after the player's PlaceholderAPI placeholders are filled in. With
+ *       {@code online} true nothing runs while the player is offline (answer {online: false}: the
+ *       backend keeps them until the player joins).</li>
  * </ul>
  */
 public final class Jcoin {
@@ -198,6 +202,65 @@ public final class Jcoin {
         if (player != null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', Players.string(data, "message")));
         }
+        return result;
+    }
+
+    public JsonObject commands(JsonObject data) {
+        String name = Players.string(data, "player");
+        Player player = Bukkit.getPlayerExact(name);
+        boolean needOnline = data.has("online") && data.get("online").getAsBoolean();
+        JsonObject result = new JsonObject();
+        result.addProperty("online", player != null);
+        if (player == null && needOnline) {
+            result.addProperty("ran", 0);
+            return result;
+        }
+        OfflinePlayer target = player != null ? player : Players.find(name);
+        PlaceholderApiResolver resolver = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")
+                ? new PlaceholderApiResolver() : null;
+        int ran = 0;
+        JsonElement raw = data.get("commands");
+        if (raw != null && raw.isJsonArray()) {
+            for (JsonElement element : raw.getAsJsonArray()) {
+                if (!element.isJsonObject() || ran >= 50) {
+                    continue;
+                }
+                String command = Players.string(element.getAsJsonObject(), "command").trim();
+                if (command.startsWith("/")) {
+                    command = command.substring(1);
+                }
+                if (command.isEmpty()) {
+                    continue;
+                }
+                if (resolver != null && target != null && command.indexOf('%') >= 0) {
+                    try {
+                        command = resolver.resolveOffline(target, command);
+                    } catch (RuntimeException | LinkageError error) {
+                        plugin.getLogger().fine("任务奖励命令的变量没有替换: " + error);
+                    }
+                }
+                JsonElement rawDelay = element.getAsJsonObject().get("delay");
+                double delay = rawDelay != null && rawDelay.isJsonPrimitive() ? rawDelay.getAsDouble() : 0;
+                long ticks = Math.max(0L, Math.min(600L * 20L, Math.round(delay * 20)));
+                String line = command;
+                Runnable run = () -> {
+                    try {
+                        if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line)) {
+                            plugin.getLogger().warning("任务奖励命令没有执行成功：" + line);
+                        }
+                    } catch (RuntimeException error) {
+                        plugin.getLogger().warning("任务奖励命令出错：" + line + "（" + error + "）");
+                    }
+                };
+                if (ticks == 0) {
+                    run.run();
+                } else {
+                    Bukkit.getScheduler().runTaskLater(plugin, run, ticks);
+                }
+                ran++;
+            }
+        }
+        result.addProperty("ran", ran);
         return result;
     }
 

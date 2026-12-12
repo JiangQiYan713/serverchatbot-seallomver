@@ -226,6 +226,8 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 
 | `action` | `data` | Result |
 |---|---|---|
+| `web.register.rules` (2.3.0-alpha.1) | — | AuthMe's registration rules from `plugins/AuthMe/config.yml`: `enabled`, `reason`, `secondArg` (NONE / CONFIRMATION / EMAIL_OPTIONAL / EMAIL_MANDATORY), `minName`, `maxName`, `nameChars`, `minPassword`, `maxPassword`, `maxPerIp`. Feature `web_register` |
+| `web.register` (2.3.0-alpha.1) | `player`, `password`, `ip` (the website visitor) | `registered`; when false `reason` (`disabled`, `name_length`, `name_chars`, `taken`, `restricted`, `ip_limit`, `country`, or an AuthMe password key) and `message`. Applies the same checks as `/register` (name rules, AllowedRestrictedUser, maxRegPerIp, country protection, password rules) and saves with AuthMe's hash. Off the main thread |
 | `web.password.change` | `player`, `newPassword`, optional `oldPassword` | `changed`; when false `reason`: `old_password` or `rule` (+ `rule`, AuthMe's message key such as `PASSWORD_UNSAFE`). Off the main thread |
 | `web.files.list` | `player` | `uuid`, `world`, `files`: `{kind, name, path, size, modified}` for playerdata / stats / advancements of the main world (an online player is saved first) |
 | `web.files.read` | `player`, `kind`, `offset`, `length` (≤ 32768) | `size`, `offset`, `data` (base64), `eof` |
@@ -257,6 +259,7 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 | `jcoin.sync` (2.0.0-alpha.2) | `coin`, `players` (`name_key → [name, balance, rank]`, rank 0 = not ranked), `top` (`[[name, balance]]`) | `operators`, `players`: fills the cache behind `%jcoin_value%`, `%jcoin_top%`, `%jcoin_name%`, `%jcoin_top_N_name|value%` (the expansion is registered on the first sync) |
 | `jcoin.check` (2.0.0-alpha.2) | `placeholders`, `boards` (`{board, type}`) | `players`: `{name, placeholders, boards ("board|type" → score)}` for every online player, `events`: Parkour finishes since the last check `{player, course, timeMs, at}`, `operators`, `papi`, `parkour` |
 | `jcoin.notify` (2.0.0-alpha.2) | `player`, `message` (`&` colours) | `online` |
+| `jcoin.commands` (2.3.0-alpha.1) | `player`, `online` (only run when the player is online), `commands` (`[{delay (s), command}]`, ≤ 50, total delay ≤ 600 s) | `online`, `ran`. PlaceholderAPI is resolved for the player (offline players too), then the console runs each command after its delay. Feature `jcoin_commands` |
 
 Plugins that answer the `jcoin.*` actions add `jcoin` to `hello.features`.
 

@@ -5,7 +5,7 @@ import { codeEditor } from "/assets/js/codeedit.js";
 import { api, el, moreButton, openDialog, pagedDialog, time } from "/assets/js/core.js";
 
 const BASE = "/api/ext/jcoin/";
-const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务",
+const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务", share_download: "下载分享文件",
   // module_social
   redpacket_send: "发红包", redpacket_claim: "领红包", redpacket_refund: "红包退还",
   team_create: "创建团队", team_contribute: "团队贡献", team_subsidy: "团队补助" };
@@ -126,9 +126,13 @@ function renderTasks(data, { reload } = {}) {
         el("div", { class: "css-entry-title" }, el("strong", { text: task.name }),
           task.tagPath ? el("span", { class: "badge", text: task.tagPath }) : null,
           el("span", { class: "badge", text: task.periodName }),
-          el("span", { class: "badge " + (task.reward !== null && task.reward < 0 ? "warn" : "owner"), text: reward + (task.rewardHidden && task.reward !== null ? "（对玩家隐藏）" : "") })),
+          el("span", { class: "badge " + (task.reward !== null && task.reward < 0 ? "warn" : "owner"), text: reward + (task.rewardHidden && task.reward !== null ? "（对玩家隐藏）" : "") }),
+          task.limited ? el("span", { class: "badge warn", title: `开放 ${task.limited[0]} ~ ${task.limited[1]}`, text: `限时 · 到 ${task.limited[1].slice(5)}` }) : null,
+          task.startsIn ? el("span", { class: "badge", text: `限时 · ${task.startsIn[0].slice(5)} 开始` }) : null),
         task.description ? el("p", { class: "muted small", text: task.description }) : null,
-        view.self ? progressBar(task) : null));
+        task.servers && task.servers.length ? el("p", { class: "muted small", text: `只在 ${task.servers.join("、")} 检测` }) : null,
+        task.startsIn ? el("p", { class: "muted small", text: `${task.startsIn[0]} ~ ${task.startsIn[1]} 开放，到时上线即可完成。` })
+          : view.self ? progressBar(task) : null));
     }
     if (!list.children.length) list.append(el("li", { class: "muted", text: "没有任务。" }));
     const history = view.history.filter((h) => wanted === null || wanted.has(h.tag));
@@ -216,6 +220,26 @@ function taskDialog(data, task, done) {
   const description = el("textarea", { rows: "2", maxlength: "300", placeholder: "给玩家看的说明" });
   description.value = task ? task.description : "";
   const editor = codeEditor({ value: task ? task.conditions : data.example, language: "conditions", rows: 14 });
+  // where the task is checked: ticked servers (none ticked: every server)
+  const chosen = new Set(task ? task.servers || [] : []);
+  const known = [...data.servers.map((s) => s.id), ...[...chosen].filter((id) => !data.servers.some((s) => s.id === id))];
+  const serverBoxes = known.map((id) => {
+    const box = el("input", { type: "checkbox", value: id });
+    box.checked = chosen.has(id);
+    const server = data.servers.find((s) => s.id === id);
+    return el("label", { class: "check" }, box, server ? `${server.name}（${id}）` + (server.supported ? "" : " · 插件不支持") : `${id}（未连接）`);
+  });
+  const dates = el("textarea", { rows: "2", maxlength: "2000", placeholder: "留空：一直开放。例如 12-24~12-26（每年）、2027-01-01、2027-02-16~2027-02-20，用逗号或换行隔开" });
+  dates.value = task ? task.dates || "" : "";
+  const commands = codeEditor({ value: task ? task.commands || "" : "", language: "commands", rows: 7,
+    placeholder: "完成后由控制台执行的命令（可以不写）。点“放入命令示例”看写法。" });
+  const commandServer = el("select", { "aria-label": "执行命令的服务器" }, el("option", { value: "", text: "完成任务的那台服务器" }),
+    ...data.servers.map((s) => el("option", { value: s.id, text: `${s.name}（${s.id}）` })));
+  commandServer.value = task ? task.commandServer || "" : "";
+  if (task && task.commandServer && commandServer.value !== task.commandServer)
+    commandServer.append(el("option", { value: task.commandServer, text: `${task.commandServer}（未连接）`, selected: "" }));
+  const commandOnline = el("input", { type: "checkbox" });
+  commandOnline.checked = task ? task.commandOnline !== false : true;
   const check = el("p", { class: "muted small", role: "status" });
   const message = el("p", { class: "error", role: "alert" });
   body.append(el("div", { class: "stack" }, name,
@@ -223,24 +247,42 @@ function taskDialog(data, task, done) {
       el("label", { class: "row" }, `奖励（${data.coin}，可为负）`, reward)),
     el("div", { class: "row gap wrap" }, el("label", { class: "check" }, hidden, "对玩家隐藏奖励"), el("label", { class: "check" }, enabled, "启用")),
     description,
+    el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "启用的服务器" }),
+      el("p", { class: "muted small", text: "只在勾选的服务器上检测这个任务；都不勾选就是所有服务器。" }),
+      serverBoxes.length ? el("div", { class: "row gap wrap" }, ...serverBoxes) : el("p", { class: "muted small", text: "现在没有连接的服务器。" })),
+    el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "限时开放（节日任务）" }),
+      el("p", { class: "muted small", text: "填了日期就是限时任务：只在这些日子检测，玩家也只在这些日子（和开始前 7 天的预告）看到它。" +
+        "“一次性”的限时任务每次开放（如每年圣诞）都能再完成一次。" }), dates),
     el("p", { class: "muted small", text: "完成条件（只有 OP / owner 能看到）：每行一个，全部满足时自动完成。写法见示例里的注释。" }),
-    editor.node, check, message));
+    editor.node,
+    el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "奖励命令" }),
+      el("p", { class: "muted small", text: "完成任务后由控制台执行，可用 {player} {task} {server} {date} 和 PlaceholderAPI 变量（如 %player_level%），例如 scoreboard players add {player} points 1。" }),
+      commands.node,
+      el("div", { class: "row gap wrap" }, el("label", { class: "row" }, "在", commandServer, "执行"),
+        el("label", { class: "check" }, commandOnline, "等玩家在那台服务器上线时才执行"))),
+    check, message));
   foot.append(
     el("button", { type: "button", class: "ghost", text: "放入示例", onclick: () => {
       if (!editor.value.trim() || confirm("用示例替换编辑区里的条件？")) editor.setValue(data.example);
     } }),
+    el("button", { type: "button", class: "ghost", text: "放入命令示例", onclick: () => {
+      if (!commands.value.trim() || confirm("用示例替换奖励命令？")) commands.setValue(data.exampleCommands);
+    } }),
     el("button", { type: "button", class: "ghost", text: "检查写法", onclick: async () => {
-      const result = await call("POST", "validate", { conditions: editor.value }).catch((e) => ({ ok: false, error: e.message }));
+      const result = await call("POST", "validate", { conditions: editor.value, commands: commands.value, dates: dates.value })
+        .catch((e) => ({ ok: false, error: e.message }));
       check.className = result.ok ? "muted small" : "error";
       check.textContent = result.ok ? `写法正确：${result.conditions.join("；")}。进度：${result.progress}，起始值：${result.start}` +
-        (result.servers.length ? `；只在 ${result.servers.join("、")} 检查` : "") : result.error;
+        (result.servers.length ? `；只在 ${result.servers.join("、")} 检查` : "") + `；奖励命令 ${result.commands} 条` : result.error;
     } }),
     el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
     el("button", { type: "button", text: "保存", onclick: async () => {
       const payload = { name: name.value, tag: tag.value ? Number(tag.value) : null,
         period: period.value === "hours" ? `hours:${Math.floor(Number(hours.value))}` : period.value,
         reward: Math.trunc(Number(reward.value)), rewardHidden: hidden.checked, enabled: enabled.checked,
-        description: description.value, conditions: editor.value };
+        description: description.value, conditions: editor.value,
+        servers: serverBoxes.map((label) => label.querySelector("input")).filter((b) => b.checked).map((b) => b.value),
+        dates: dates.value, commands: commands.value, commandServer: commandServer.value, commandOnline: commandOnline.checked };
       try {
         await call(task ? "PUT" : "POST", task ? `tasks/${task.id}` : "tasks", payload);
         close(); done();
@@ -331,7 +373,10 @@ function renderAdmin(data, { reload } = {}) {
           el("span", { class: "badge", text: paths.get(task.tag) || "不分类" }), el("span", { class: "badge", text: task.periodName }),
           el("span", { class: "badge " + (task.reward < 0 ? "warn" : "owner"), text: `${signed(task.reward)}${task.rewardHidden ? "（隐藏）" : ""}` }),
           task.enabled ? null : el("span", { class: "badge warn", text: "未启用" }),
-          task.error ? el("span", { class: "badge warn", text: "条件有误" }) : null),
+          task.error ? el("span", { class: "badge warn", text: "条件有误" }) : null,
+          task.dates ? el("span", { class: "badge", title: task.dates, text: "限时" }) : null,
+          task.servers && task.servers.length ? el("span", { class: "badge", text: task.servers.join(" / ") }) : null,
+          task.commands && task.commands.trim() ? el("span", { class: "badge", text: "奖励命令" }) : null),
         el("div", { class: task.error ? "error small" : "muted small", text: task.error || `${task.updatedBy} · ${time(task.updated)}` })),
       el("span", { class: "skin-actions" },
         el("button", { type: "button", class: "ghost small", text: "编辑", onclick: () => taskDialog(data, task, refresh) }),
@@ -352,7 +397,14 @@ function renderAdmin(data, { reload } = {}) {
       } }),
       el("h3", { text: "任务", style: "margin-top:12px" }),
       el("p", { class: "muted small", text: "自带的示例任务默认不启用，按服务器实际情况修改条件后再启用。" }),
-      taskList, el("button", { type: "button", class: "small", text: "新建任务", onclick: () => taskDialog(data, null, refresh) }));
+      taskList, el("button", { type: "button", class: "small", text: "新建任务", onclick: () => taskDialog(data, null, refresh) }),
+      data.pending && data.pending.length ? el("div", {},
+        el("h3", { text: "等待执行的奖励命令", style: "margin-top:12px" }),
+        el("p", { class: "muted small", text: "玩家不在线（且设置了等上线）或服务器没连上时先存着，下次检测时再发；30 天后丢弃。" }),
+        el("table", { class: "jcoin-ledger" },
+          el("tr", {}, el("th", { text: "时间" }), el("th", { text: "玩家" }), el("th", { text: "任务" }), el("th", { text: "服务器" }), el("th", { text: "原因" })),
+          ...data.pending.map((p) => el("tr", {}, el("td", { class: "nowrap", text: time(p.created) }), el("td", { text: p.player }),
+            el("td", { text: p.task }), el("td", { text: p.server }), el("td", { class: "muted small", text: p.error }))))) : null);
   }
 
   function ledger() {

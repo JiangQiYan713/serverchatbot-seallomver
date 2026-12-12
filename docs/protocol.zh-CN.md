@@ -194,6 +194,8 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 
 | `action` | `data` | 返回 |
 |---|---|---|
+| `web.register.rules`（2.3.0-alpha.1） | — | 读取 `plugins/AuthMe/config.yml` 的注册规则：`enabled`、`reason`、`secondArg`（NONE / CONFIRMATION / EMAIL_OPTIONAL / EMAIL_MANDATORY）、`minName`、`maxName`、`nameChars`、`minPassword`、`maxPassword`、`maxPerIp`。功能标记 `web_register` |
+| `web.register`（2.3.0-alpha.1） | `player`、`password`、`ip`（网页访问者的 IP） | `registered`；为 false 时 `reason`（`disabled`、`name_length`、`name_chars`、`taken`、`restricted`、`ip_limit`、`country` 或 AuthMe 的密码提示键）与 `message`。检查与游戏内 `/register` 相同（名字规则、AllowedRestrictedUser、maxRegPerIp、国家保护、密码规则），用 AuthMe 的加密方式保存。在异步线程执行 |
 | `web.password.change` | `player`、`newPassword`、可选 `oldPassword` | `changed`；为 false 时 `reason`：`old_password` 或 `rule`（另有 `rule`，AuthMe 的提示键，如 `PASSWORD_UNSAFE`）。在异步线程执行 |
 | `web.files.list` | `player` | `uuid`、`world`、`files`：主世界的 playerdata / stats / advancements 文件 `{kind, name, path, size, modified}`（在线玩家先保存） |
 | `web.files.read` | `player`、`kind`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |
@@ -411,6 +413,8 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 
 | `action` | `data` | 返回 |
 |---|---|---|
+| `web.register.rules`（2.3.0-alpha.1） | — | 读取 `plugins/AuthMe/config.yml` 的注册规则：`enabled`、`reason`、`secondArg`（NONE / CONFIRMATION / EMAIL_OPTIONAL / EMAIL_MANDATORY）、`minName`、`maxName`、`nameChars`、`minPassword`、`maxPassword`、`maxPerIp`。功能标记 `web_register` |
+| `web.register`（2.3.0-alpha.1） | `player`、`password`、`ip`（网页访问者的 IP） | `registered`；为 false 时 `reason`（`disabled`、`name_length`、`name_chars`、`taken`、`restricted`、`ip_limit`、`country` 或 AuthMe 的密码提示键）与 `message`。检查与游戏内 `/register` 相同（名字规则、AllowedRestrictedUser、maxRegPerIp、国家保护、密码规则），用 AuthMe 的加密方式保存。在异步线程执行 |
 | `web.password.change` | `player`、`newPassword`、可选 `oldPassword` | `changed`；为 false 时 `reason`：`old_password` 或 `rule`（另有 `rule`，AuthMe 的提示键，如 `PASSWORD_UNSAFE`）。在异步线程执行 |
 | `web.files.list` | `player` | `uuid`、`world`、`files`：主世界的 playerdata / stats / advancements 文件 `{kind, name, path, size, modified}`（在线玩家先保存） |
 | `web.files.read` | `player`、`kind`、`offset`、`length`（≤ 32768） | `size`、`offset`、`data`（base64）、`eof` |
@@ -442,6 +446,7 @@ WebSocket 路径 `/minecraft` 由后端模块 `module_MCserver` 提供，信封�
 | `jcoin.sync`（2.0.0-alpha.2） | `coin`、`players`（`name_key → [名称, 余额, 排名]`，排名 0 = 不参与）、`top` | `operators`、`players`：更新 `%jcoin_value%` `%jcoin_top%` `%jcoin_name%` `%jcoin_top_N_name|value%` 的缓存（第一次同步时注册变量） |
 | `jcoin.check`（2.0.0-alpha.2） | `placeholders`、`boards`（`{board, type}`） | `players`：每个在线玩家的 `{name, placeholders, boards}`；`events`：上次检测以来完成的跑酷 `{player, course, timeMs, at}`；`operators`、`papi`、`parkour` |
 | `jcoin.notify`（2.0.0-alpha.2） | `player`、`message`（`&` 颜色代码） | `online` |
+| `jcoin.commands`（2.3.0-alpha.1） | `player`、`online`（只在玩家在线时执行）、`commands`（`[{delay（秒）, command}]`，最多 50 条，总延迟 ≤ 600 秒） | `online`、`ran`。先按该玩家解析 PlaceholderAPI 变量（离线玩家也可以），再由控制台按延迟依次执行。功能标记 `jcoin_commands` |
 
 支持 `jcoin.*` 的插件在 `hello.features` 里带 `jcoin`。
 

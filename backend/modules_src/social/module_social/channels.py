@@ -96,6 +96,12 @@ class ChannelRoutes:
         power = self.power(channel, viewer)
         if channel["kind"] == "dm":
             other = channel["b"] if channel["a"] == viewer.name.casefold() else channel["a"]
+            if channel["a"] == channel["b"]:          # the conversation with oneself
+                return True, ""
+            if self.is_owner(viewer):                 # 仅自己和 owner: owners may always write (unless blocked)
+                if store.blocked(other, viewer.name):
+                    return False, f"{store.name_of(other)} 拉黑了你"
+                return True, ""
             if not store.friends(viewer.name, other):
                 return False, "你们已经不是好友（需要互相关注），不能再发私信"
             if not self.allowed(other, viewer.name, "dm"):
@@ -133,6 +139,8 @@ class ChannelRoutes:
             team = self.store.team(channel["team_id"]) if channel["team_id"] else None
             return f"团队频道 · {team['name']}" if team else "团队频道（已解散）"
         other = channel["b"] if channel["a"] == viewer_name.casefold() else channel["a"]
+        if channel["a"] == channel["b"]:
+            return "我的备忘（发给自己）"
         return f"与 {self.store.name_of(other)} 的私信"
 
     # ------------------------------------------------------------ message views
@@ -356,7 +364,7 @@ class ChannelRoutes:
         store.set_member(channel["id"], viewer.name, last_read=message_id)
         if channel["kind"] == "public":
             self.module.context.spawn(self.module.say_in_game(viewer.name, html))
-        elif channel["kind"] == "dm":
+        elif channel["kind"] == "dm" and channel["a"] != channel["b"]:
             other = channel["b"] if channel["a"] == viewer.name.casefold() else channel["a"]
             self.module.context.spawn(self.module.tell_in_game(viewer.name, store.name_of(other), html))
         return {"ok": True, "id": message_id}
@@ -466,36 +474,47 @@ class ChannelRoutes:
     # ------------------------------------------------------------ private messages
 
     def dm_list(self, viewer: Any) -> dict[str, Any]:
+        """Friends and every conversation, plus the one with oneself; pinned ones first, each
+        group by the newest message."""
         store = self.store
+        me = viewer.name.casefold()
         friends = set(store.friend_keys(viewer.name))
+        pins = store.dm_pins(viewer.name)
         rows = {}
         for channel in store.dm_channels(viewer.name):
-            other = channel["b"] if channel["a"] == viewer.name.casefold() else channel["a"]
+            other = channel["b"] if channel["a"] == me else channel["a"]
             rows[other] = channel
         result = []
-        for key in friends | set(rows):
+        for key in friends | set(rows) | {me}:
             channel = rows.get(key)
             member = store.member(channel["id"], viewer.name) if channel else None
             last = store.last_message(channel["id"]) if channel else None
+            mine = key == me
             result.append({
-                "name": store.name_of(key), "avatar": self.avatar(store.name_of(key)), "friend": key in friends,
+                "name": viewer.name if mine else store.name_of(key), "avatar": self.avatar(viewer.name if mine else store.name_of(key)),
+                "friend": key in friends, "self": mine, "pinned": key in pins,
                 "channel": channel["id"] if channel else None,
-                "unread": store.unread(channel["id"], viewer.name, member["last_read"] if member else 0) if channel else 0,
+                "unread": store.unread(channel["id"], viewer.name, member["last_read"] if member else 0) if channel and not mine else 0,
                 "last": {"text": "（已删除）" if last["deleted"] else last["plain"][:60],
                          "at": int(last["created"] * 1000)} if last else None,
             })
-        result.sort(key=lambda r: (-(r["last"]["at"] if r["last"] else 0), r["name"].casefold()))
+        result.sort(key=lambda r: (not r["pinned"], -(r["last"]["at"] if r["last"] else 0), not r["self"], r["name"].casefold()))
         return {"me": viewer.name, "conversations": result}
 
     async def handle_dm(self, method, parts, viewer, data, query):
         store = self.store
         if parts[0] == "dms" or (method == "GET" and len(parts) == 1):
             return self.dm_list(viewer)
+        if len(parts) == 3 and parts[2] == "pin" and method == "PUT":
+            other = self.player_name(parts[1])
+            store.pin_dm(viewer.name, other, bool(data.get("pinned")))
+            return {"ok": True, **self.dm_list(viewer)}
         if len(parts) == 2 and method == "POST":
             other = self.player_name(parts[1])
             existing = store.dm_channel(viewer.name, other, create=False)
             if existing is None:
-                if not store.friends(viewer.name, other):
+                if other.casefold() != viewer.name.casefold() and not store.friends(viewer.name, other) \
+                        and not (self.is_owner(viewer) and not store.blocked(other, viewer.name)):
                     raise self.error(403, "只有好友（互相关注）之间可以发私信")
                 existing = store.dm_channel(viewer.name, other)
             return {"channel": self.channel_state(existing, viewer)}
@@ -573,6 +592,8 @@ class ChannelRoutes:
         if method == "POST" and len(parts) == 3 and parts[2] == "claim":
             if message["deleted"]:
                 raise self.error(409, "这个红包已被撤回")
+            if channel["kind"] == "dm" and channel["a"] == channel["b"]:
+                raise self.error(409, "发给自己的红包没有人会领取，到期后自动退还")
             jcoin = self.module.jcoin()
             if jcoin is None:
                 raise self.error(503, "代币模块没有运行")

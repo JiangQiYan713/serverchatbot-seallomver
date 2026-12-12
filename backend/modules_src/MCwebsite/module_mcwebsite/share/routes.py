@@ -2,10 +2,15 @@
 them (OP / owner)."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import math
 import os
+import re
 import secrets
 import shutil
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -18,6 +23,11 @@ from .store import TagConflict
 
 SORTS = {"time": "uploaded", "size": "size", "name": "title", "downloads": "downloads"}
 CHUNK = 256 * 1024
+MB = 1024 * 1024
+PASS_HOURS = 24                 # after paying, downloading (and resuming) the same file again is free this long
+MAX_SLOW_STREAMS = 2            # rate-limited downloads at a time per account
+DEFAULT_PRICING = {"coinsPerMb": 0.0, "throttleAfterMb": 0, "throttleMbps": 2.0}
+_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 
 
 class ShareRoutes:
@@ -39,6 +49,37 @@ class ShareRoutes:
         session = await self._refresh_role(self._require(request, player=True))
         self.require_manage(session, "share")
         return session
+
+    # -------------------------------------------------------------- price and speed (owner settings)
+
+    def share_pricing(self) -> dict[str, float]:
+        raw = self.store.site_flag("share_pricing")
+        try:
+            saved = json.loads(raw) if raw else {}
+        except ValueError:
+            saved = {}
+        return {**DEFAULT_PRICING, **{k: v for k, v in saved.items() if k in DEFAULT_PRICING}}
+
+    def _jcoin(self) -> Any | None:
+        service = getattr(self, "service", None)
+        return service("jcoin") if callable(service) else None
+
+    def share_price(self, size: int) -> int:
+        """Coins for one download: size in MB × coins per MB, rounded up (0 without module_jcoin)."""
+        rate = float(self.share_pricing()["coinsPerMb"])
+        if rate <= 0 or self._jcoin() is None:
+            return 0
+        return max(1, math.ceil(size / MB * rate - 1e-9))
+
+    def _free_download(self, session: Session) -> bool:
+        return not session.guest and self.can_manage(session, "share")
+
+    def _paid(self, session: Session, item: dict[str, Any]) -> bool:
+        if self.share_price(item["size"]) == 0 or self._free_download(session):
+            return True
+        if session.guest:
+            return False
+        return self.store.share_pass(session.name, item["id"], time.time() - PASS_HOURS * 3600)
 
     def _tag_view(self) -> list[dict[str, Any]]:
         return [{"id": t["id"], "name": t["name"], "parent": t["parent_id"], "files": t["files"],
@@ -83,25 +124,144 @@ class ShareRoutes:
         for item in everything:
             extensions[item["ext"] or ""] = extensions.get(item["ext"] or "", 0) + 1
             uploaders[item["uploader"]] = uploaders.get(item["uploader"], 0) + 1
+        jcoin = self._jcoin()
+        passes = set() if session.guest else self.store.share_passes(session.name, time.time() - PASS_HOURS * 3600)
+        free = self._free_download(session)
+        views = []
+        for item in files:
+            view = self._file_view(item, paths)
+            view["price"] = 0 if free else self.share_price(item["size"])
+            view["paid"] = item["id"] in passes
+            views.append(view)
+        pricing = self.share_pricing()
         return web.json_response({
-            "files": [self._file_view(f, paths) for f in files], "tags": tags,
+            "files": views, "tags": tags,
             "extensions": extensions, "uploaders": uploaders,
             "canManage": self.can_manage(session, "share"),
             "maxUploadBytes": self.options.share_max_bytes,
+            "pricing": {**pricing, "jcoin": jcoin is not None, "passHours": PASS_HOURS, "free": free},
+            "coin": jcoin.coin_name if jcoin is not None else "",
+            "balance": jcoin.balance(session.name) if jcoin is not None and not session.guest else None,
         })
 
+    async def buy_share(self, request: web.Request) -> web.StreamResponse:
+        """POST: pays for a download (once per PASS_HOURS); free files and managers pay nothing."""
+        session = self._share_viewer(request)
+        item = self.store.share_file(int(request.match_info["id"]))
+        if item is None:
+            raise ApiError(404, "文件不存在")
+        price = self.share_price(item["size"])
+        if self._paid(session, item):
+            return web.json_response({"ok": True, "charged": 0, "price": price})
+        if session.guest:
+            raise ApiError(403, "下载这个文件要花代币，请用游戏账号登录")
+        jcoin = self._jcoin()
+        if jcoin is None:
+            return web.json_response({"ok": True, "charged": 0, "price": 0})
+        try:
+            balance = jcoin.spend(session.name, price, "share_download", note=item["title"][:60])
+        except jcoin.BalanceError as error:
+            raise ApiError(402, f"{error}：下载需要 {price} {jcoin.coin_name}") from error
+        self.store.add_share_pass(session.name, item["id"], price)
+        return web.json_response({"ok": True, "charged": price, "price": price, "balance": balance})
+
+    async def save_share_settings(self, request: web.Request) -> web.StreamResponse:
+        """PUT {coinsPerMb, throttleAfterMb, throttleMbps} (management.share)."""
+        session = await self._share_manager(request)
+        data = await self._json(request)
+        current = self.share_pricing()
+
+        def number(key: str, low: float, high: float) -> float:
+            value = data.get(key, current[key])
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+                raise ApiError(400, f"{key} 必须在 {low:g}–{high:g} 之间")
+            return float(value)
+
+        pricing = {"coinsPerMb": round(number("coinsPerMb", 0, 1_000_000), 4),
+                   "throttleAfterMb": int(number("throttleAfterMb", 0, 1_000_000)),
+                   "throttleMbps": round(number("throttleMbps", 0.01, 10_000), 2)}
+        self.store.set_site_flag("share_pricing", json.dumps(pricing))
+        self.store.audit(session.name, session.role, "share.settings", ip=self.client_ip(request), detail=pricing)
+        return web.json_response({"ok": True, "pricing": pricing})
+
     async def download_share(self, request: web.Request) -> web.StreamResponse:
-        self._share_viewer(request)
+        session = self._share_viewer(request)
         item = self.store.share_file(int(request.match_info["id"]))
         path = self.share_root / item["stored"] if item else None
         if item is None or path is None or not inside(self.share_root, path) or not path.is_file():
             raise ApiError(404, "文件不存在")
+        if not self._paid(session, item):
+            raise ApiError(402, f"下载这个文件需要 {self.share_price(item['size'])} 代币，请在文件分享页点“下载”付款")
         if request.method == "GET" and "Range" not in request.headers:
             self.store.count_download(item["id"])
-        return web.FileResponse(path, headers={
+        headers = {
             "Content-Disposition": f"attachment; filename=\"download\"; filename*=UTF-8''{quote(item['filename'])}",
             "Cache-Control": "private, max-age=0",
-        })
+        }
+        pricing = self.share_pricing()
+        after = int(pricing["throttleAfterMb"]) * MB
+        if after <= 0 or item["size"] <= after or self._free_download(session):
+            return web.FileResponse(path, headers=headers)
+        return await self._slow_download(request, session, path, headers, after, float(pricing["throttleMbps"]) * MB)
+
+    async def _slow_download(self, request: web.Request, session: Session, path: Any, headers: dict[str, str],
+                             after: int, rate: float) -> web.StreamResponse:
+        """The bytes past ``after`` (by position in the file, so resuming does not skip the limit)
+        go out at ``rate`` bytes per second. Supports one Range (resuming)."""
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        wanted = request.headers.get("Range", "")
+        if wanted:
+            match = _RANGE.fullmatch(wanted.strip())
+            if not match or (not match.group(1) and not match.group(2)):
+                raise web.HTTPRequestRangeNotSatisfiable(headers={"Content-Range": f"bytes */{size}"})
+            if match.group(1):
+                start = int(match.group(1))
+                end = min(int(match.group(2)), size - 1) if match.group(2) else size - 1
+            else:
+                start = max(0, size - int(match.group(2)))
+            if start > end or start >= size:
+                raise web.HTTPRequestRangeNotSatisfiable(headers={"Content-Range": f"bytes */{size}"})
+            status = 206
+        streams = getattr(self, "_slow_streams", None)
+        if streams is None:
+            streams = self._slow_streams = {}
+        key = session.name.casefold() if not session.guest else session.token_hash
+        if streams.get(key, 0) >= MAX_SLOW_STREAMS:
+            raise ApiError(429, f"同时进行的限速下载最多 {MAX_SLOW_STREAMS} 个，请等前面的下载完成")
+        response = web.StreamResponse(status=status, headers={
+            **headers, "Content-Type": "application/octet-stream", "Accept-Ranges": "bytes",
+            "Content-Length": str(end - start + 1),
+            **({"Content-Range": f"bytes {start}-{end}/{size}"} if status == 206 else {})})
+        streams[key] = streams.get(key, 0) + 1
+        try:
+            await response.prepare(request)
+            slow_sent, slow_started = 0, None
+            with path.open("rb") as handle:
+                handle.seek(start)
+                position = start
+                while position <= end:
+                    chunk = await asyncio.to_thread(handle.read, min(CHUNK, end + 1 - position))
+                    if not chunk:
+                        break
+                    await response.write(chunk)
+                    slow = max(0, position + len(chunk) - max(position, after))
+                    position += len(chunk)
+                    if slow:
+                        if slow_started is None:
+                            slow_started = time.monotonic()
+                        slow_sent += slow
+                        ahead = slow_sent / rate - (time.monotonic() - slow_started)
+                        if ahead > 0:
+                            await asyncio.sleep(ahead)
+            await response.write_eof()
+        except (ConnectionResetError, asyncio.CancelledError):
+            raise
+        finally:
+            streams[key] -= 1
+            if streams[key] <= 0:
+                streams.pop(key, None)
+        return response
 
     # -------------------------------------------------------------- manage
 

@@ -9,6 +9,7 @@ from typing import Any
 
 # action → what the page shows
 ACTIONS = {
+    "account.register": "网页注册游戏账号",
     "password.self": "修改自己的 AuthMe 密码",
     "password.admin": "管理员修改 AuthMe 密码",
     "inventory.view": "查看他人背包",
@@ -19,6 +20,7 @@ ACTIONS = {
     "share.edit": "修改分享文件",
     "share.delete": "删除分享文件",
     "share.tag": "管理分享标签",
+    "share.settings": "修改文件分享的下载价格和限速",
     "audit.delete": "删除敏感操作记录",
     "css.publish": "发布公共 CSS",
     "css.delete": "删除公共 CSS",

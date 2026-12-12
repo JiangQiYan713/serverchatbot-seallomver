@@ -3,6 +3,7 @@ the widgets 代币, 任务 and 代币管理, their API under /api/ext/jcoin/…,
 代币余额 line of 账号信息."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import conditions as cond
 from .store import MAX_BALANCE, MIN_BALANCE, BalanceError
-from .tasks import PERIOD, period_key, period_name
+from .tasks import (EXAMPLE_COMMANDS, PERIOD, CommandsError, DatesError, next_window, parse_commands, parse_dates,
+                    period_key, period_name)
 
 if TYPE_CHECKING:
     from .module import JcoinModule
@@ -187,11 +189,20 @@ class JcoinWeb:
         done = store.completed_keys(player)
         paths = self._tag_paths()
         tasks = []
+        names = self._server_names()
         for task in store.tasks(enabled_only=True):
-            key = period_key(task["period"], now)
+            window = self.module.window(task, now)
+            upcoming = None
+            if window is None:      # a limited-time task outside its dates: only shown a week ahead
+                upcoming = next_window(task["dates"], now.date(), 7)
+                if upcoming is None:
+                    continue
+            limited = None if window is True else window
+            key = period_key(task["period"], now, limited if limited else None)
             finished = (task["id"], key) in done
             saved = progress.get(task["id"])
             rules, _error = self.module.rules(task)
+            servers = [s for s in self.module.task_servers(task, rules) if s != "\0none"]
             if finished:
                 bar = {"current": 1, "target": 1, "hidden": True} if rules is None or rules.progress_condition() is None \
                     else {"current": 1, "target": 1, "hidden": False, "full": True}
@@ -204,7 +215,10 @@ class JcoinWeb:
                 "id": task["id"], "name": task["name"], "description": task["description"], "tag": task["tag_id"],
                 "tagPath": paths.get(task["tag_id"], ""), "period": task["period"], "periodName": period_name(task["period"]),
                 "reward": None if task["reward_hidden"] and not admin(viewer) else task["reward"],
-                "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": bar,
+                "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": None if upcoming else bar,
+                "servers": [names.get(s, s) for s in servers],
+                "limited": [d.isoformat() for d in limited] if limited else None,
+                "startsIn": [d.isoformat() for d in upcoming] if upcoming else None,
             })
         history = [self._history_row(c, paths) for c in store.completions(player, limit=10)]
         return {"player": player, "self": player.casefold() == viewer.name.casefold(), "canViewOthers": admin(viewer),
@@ -212,6 +226,10 @@ class JcoinWeb:
                 "historyTotal": store.completions_count(player),
                 "checkSeconds": self.module.options.check_seconds,
                 "checking": bool(self.module.jcoin_servers())}
+
+    def _server_names(self) -> dict[str, str]:
+        minecraft = self.module.minecraft()
+        return {s["serverId"]: s["displayName"] for s in (minecraft.servers() if minecraft is not None else [])}
 
     @staticmethod
     def _history_row(c: dict[str, Any], paths: dict[Any, str]) -> dict[str, Any]:
@@ -250,7 +268,10 @@ class JcoinWeb:
         tasks = []
         for task in store.tasks():
             _rules, error = self.module.rules(task)
-            tasks.append({**{k: task[k] for k in ("id", "name", "description", "period", "reward", "conditions")},
+            tasks.append({**{k: task[k] for k in ("id", "name", "description", "period", "reward", "conditions",
+                                                  "commands", "dates")},
+                          "servers": json.loads(task.get("servers") or "[]"), "commandServer": task.get("command_server", ""),
+                          "commandOnline": bool(task.get("command_online", 1)),
                           "tag": task["tag_id"], "rewardHidden": bool(task["reward_hidden"]), "enabled": bool(task["enabled"]),
                           "periodName": period_name(task["period"]), "error": error, "updatedBy": task["updated_by"],
                           "updated": int(task["updated"] * 1000)})
@@ -264,7 +285,10 @@ class JcoinWeb:
                 "ledgerTotal": store.ledger_count(None),
                 "servers": servers, "lastCheck": int(self.module.last_check * 1000) if self.module.last_check else None,
                 "admins": sorted(self.module.admins()), "min": MIN_BALANCE, "max": MAX_BALANCE,
-                "example": EXAMPLE_CONDITIONS}
+                "example": EXAMPLE_CONDITIONS, "exampleCommands": EXAMPLE_COMMANDS,
+                "pending": [{"player": p["name"], "task": p["task_name"], "server": p["server"], "online": bool(p["online"]),
+                             "commands": len(p["commands"]), "error": p["error"], "created": int(p["created"] * 1000)}
+                            for p in store.pending()][:100]}
 
     async def _admin(self, method: str, path: str, viewer: Any, data: dict[str, Any],
                      query: dict[str, str]) -> dict[str, Any]:
@@ -322,11 +346,13 @@ class JcoinWeb:
         if (method, path) == ("POST", "validate"):
             try:
                 rules = cond.parse(str(data.get("conditions", "")))
-            except cond.ConditionError as error:
+                commands = parse_commands(str(data.get("commands", "")))
+                parse_dates(str(data.get("dates", "")))
+            except (cond.ConditionError, CommandsError, DatesError) as error:
                 return {"ok": False, "error": str(error)}
             return {"ok": True, "conditions": [c.describe() for c in rules.conditions], "servers": list(rules.servers),
                     "progress": "不显示" if rules.progress_condition() is None else f"第 {rules.progress_condition() + 1} 个条件",
-                    "start": rules.start}
+                    "start": rules.start, "commands": len(commands)}
         if (method, path) == ("POST", "tasks") or (len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit()):
             task_id = int(parts[1]) if len(parts) == 2 else None
             if task_id is not None and store.task(task_id) is None:
@@ -382,9 +408,32 @@ class JcoinWeb:
         except cond.ConditionError as error:
             if enabled:
                 raise self._error(400, f"条件有误，不能启用：{error}") from error
+        servers = data.get("servers") or []
+        if not isinstance(servers, list) or len(servers) > 100 or \
+                not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", x) for x in servers):
+            raise self._error(400, "启用的服务器无效")
+        commands = str(data.get("commands", "") or "")
+        if len(commands) > 20000:
+            raise self._error(400, "奖励命令太长")
+        try:
+            parse_commands(commands)
+        except CommandsError as error:
+            raise self._error(400, str(error)) from error
+        command_server = str(data.get("commandServer", "") or "")
+        if command_server and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", command_server):
+            raise self._error(400, "执行命令的服务器无效")
+        dates = str(data.get("dates", "") or "").strip()
+        if len(dates) > 2000:
+            raise self._error(400, "开放日期太长")
+        try:
+            parse_dates(dates)
+        except DatesError as error:
+            raise self._error(400, str(error)) from error
         return {"tag_id": tag, "name": name, "description": str(data.get("description", "")).strip()[:300],
                 "period": period, "reward": reward, "reward_hidden": int(bool(data.get("rewardHidden"))),
-                "conditions": text, "enabled": int(enabled), "sort": int(data.get("sort") or 0) if not isinstance(data.get("sort"), bool) else 0}
+                "conditions": text, "enabled": int(enabled), "sort": int(data.get("sort") or 0) if not isinstance(data.get("sort"), bool) else 0,
+                "servers": json.dumps(sorted(set(servers))), "commands": commands, "command_server": command_server,
+                "command_online": int(bool(data.get("commandOnline", True))), "dates": dates}
 
 
 EXAMPLE_CONDITIONS = """# 每行一个条件或设置，全部条件同时满足时任务自动完成；# 后面是注释。只有代币管理员能看到这里。
@@ -403,7 +452,7 @@ papi %player_level% >= 15
 # team contribute >= 数     本周期内给自己的团队贡献的代币（需要 module_social）
 # team contribute >= 500
 # —— 设置 ——
-# server 服务器ID …     只在这些服务器上检查（默认全部）
+# server 服务器ID …     只在这些服务器上检查（一般在上面的“启用的服务器”里勾选即可；两处都写时取交集）
 # start 0               进度条起始值：目标 >= 15、起始 0、当前 2 → 显示 2/15
 # start period          以本周期第一次检测到的值为起点，只算这个周期里增加的部分
 # progress hidden       不显示进度（完成前 0/1，完成后 1/1）

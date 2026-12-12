@@ -21,7 +21,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "modules_src" / "MCwebsite" / "c
 class PureTest(unittest.TestCase):
     def test_example_config(self) -> None:
         raw = load_yaml(EXAMPLE)
-        self.assertEqual(11, raw["config_version"])
+        self.assertEqual(12, raw["config_version"])
         options = WebsiteOptions.from_config(raw, Path("/tmp/d"), Path("/tmp"))
         self.assertTrue(options.css_library_review)
         self.assertTrue(options.birthdays_enabled)

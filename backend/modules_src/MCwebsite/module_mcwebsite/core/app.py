@@ -16,6 +16,7 @@ from app.network import RouteSessions
 from ..audit.routes import AuditRoutes
 from ..auth.access import SessionAccess
 from ..auth.password import PasswordRoutes
+from ..auth.register import RegisterRoutes
 from ..birthdays.routes import BirthdayRoutes
 from ..auth.routes import AuthRoutes, SessionRoutes
 from ..config.options import WebsiteOptions
@@ -49,7 +50,7 @@ from .http import (
 from .security import WebSecurity
 
 
-class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes, HeadRoutes,
+class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes, RegisterRoutes, HeadRoutes,
              LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
@@ -104,6 +105,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/", self.index)
         app.router.add_post("/api/login", self.login)
         app.router.add_post("/api/guest", self.guest)
+        app.router.add_get("/api/register", self.register_info)
+        app.router.add_post("/api/register", self.register)
         app.router.add_post("/api/logout", self.logout)
         app.router.add_get("/api/me", self.me)
         app.router.add_get("/api/widget/{id}", self.widget)
@@ -179,6 +182,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/share", self.list_share)
         app.router.add_post("/api/share/files", self.upload_share)
         app.router.add_get(r"/api/share/files/{id:\d+}/download", self.download_share)
+        app.router.add_post(r"/api/share/files/{id:\d+}/buy", self.buy_share)
+        app.router.add_put("/api/share/settings", self.save_share_settings)
         app.router.add_patch(r"/api/share/files/{id:\d+}", self.edit_share)
         app.router.add_delete(r"/api/share/files/{id:\d+}", self.delete_share)
         app.router.add_post("/api/share/tags", self.create_share_tag)

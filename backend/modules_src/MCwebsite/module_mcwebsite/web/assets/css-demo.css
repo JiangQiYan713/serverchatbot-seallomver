@@ -192,6 +192,7 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }  弹窗后面的遮罩
   --social-packet: #e0473c;                                             红包
   --social-packet-done: #c98b84;                                        领完的红包
   --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);  “定位到原文”的高亮
+  --social-pinned: color-mix(in srgb, var(--accent) 7%, transparent);  私信列表里置顶的对话
 }
 .social-msg.mine .social-bubble { }       自己的消息
 .social-msg.other .social-bubble { }      别人的消息

@@ -10,6 +10,8 @@ const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function whenText(entry) {
   if (entry.inDays === 0) return "今天 🎂";
   if (entry.inDays === 1) return "明天";
+  if (entry.inDays === -1) return "昨天";
+  if (entry.inDays < 0) return `${-entry.inDays} 天前`;
   return `${entry.inDays} 天后`;
 }
 
@@ -55,7 +57,8 @@ export function birthdayEditor(data, { reload } = {}) {
       el("p", { class: "muted small", text: "生日只能设置一次；需要修改请联系管理员。" }))
     : el("div", {},
       el("div", { class: "row gap wrap" }, month, day, save, clear),
-      el("label", { class: "check" }, visible, "公开（显示在“最近生日”和个人主页里）"),
+      data.inProfile ? el("p", { class: "muted small", text: "谁可以看到你的生日：在“隐私设置”组件里选择。" })
+        : el("label", { class: "check" }, visible, "公开（显示在“最近生日”和个人主页里）"),
       data.mine ? null : el("p", { class: "muted small", text: "注意：生日只能设置一次，之后修改需要联系管理员。" }));
   return el("div", { class: "birthday-editor" }, form, message);
 }
@@ -68,20 +71,20 @@ export function renderBirthday(data, { reload } = {}) {
 
   const list = el("ul", { class: "birthday-list" });
   for (const entry of data.coming) {
-    list.append(el("li", { class: (entry.inDays === 0 ? "today" : "") + (entry.mine ? " mine" : "") },
+    list.append(el("li", { class: (entry.inDays === 0 ? "today" : entry.inDays < 0 ? "past" : "") + (entry.mine ? " mine" : "") },
       el("span", { class: "birthday-name", text: entry.name, title: entry.name }),
       el("span", { class: "muted", text: `${entry.month} 月 ${entry.day} 日` }),
       el("span", { class: "birthday-when", text: whenText(entry) })));
   }
-  if (!data.coming.length) list.append(el("li", { class: "muted", text: data.days ? `未来 ${data.days} 天内没有人过生日。` : "今天没有人过生日。" }));
+  if (!data.coming.length) list.append(el("li", { class: "muted", text: data.days ? `前 ${data.pastDays || 0} 天到未来 ${data.days} 天内没有人过生日。` : "今天没有人过生日。" }));
 
   // module_social: the birthday is set in 个人主页; this widget only lists the coming ones
   const mine = data.inProfile
     ? el("p", { class: "muted small", text: data.mine
-      ? `我的生日：${data.mine.month} 月 ${data.mine.day} 日（在“个人主页”组件里查看）。${greet ? greet + "。" : ""}`
+      ? `我的生日：${data.mine.month} 月 ${data.mine.day} 日（在“个人主页”组件里查看；谁能看到在“隐私设置”组件里改）。${greet ? greet + "。" : ""}`
       : `在“个人主页”组件里设置自己的生日。${greet ? greet + "。" : ""}` })
     : el("div", {}, el("h3", { text: "我的生日" }), birthdayEditor(data, { reload }),
       el("p", { class: "muted small", text: `生日绑定游戏名 ${data.name}，只记月和日。${greet ? greet + "。" : ""}` }));
   return el("div", { class: "birthday" }, today,
-    el("h3", { text: data.days ? `最近生日（${data.days} 天内）` : "今天的生日" }), list, mine);
+    el("h3", { text: data.days ? (data.pastDays ? `最近生日（前 ${data.pastDays} 天 ~ 未来 ${data.days} 天）` : `最近生日（${data.days} 天内）`) : "今天的生日" }), list, mine);
 }

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from .channels import ChannelRoutes
 from .profiles import ProfileRoutes
-from .store import PRIVACY_KEYS, PRIVACY_LEVELS
+from .store import PRIVACY_CHOICES, PRIVACY_KEYS
 from .teams import TeamRoutes
 
 if TYPE_CHECKING:
@@ -24,10 +24,13 @@ _WEB = {"modules": ["MCwebsite", "social"]}
 _GAME = {"modules": ["MCwebsite", "social"], "optional": ["MCserver", _BRIDGE]}
 _COINS = {"modules": ["MCwebsite", "social"], "optional": ["jcoin", "MCserver", _BRIDGE]}
 
-PRIVACY_NAMES = {"self": "仅自己（和 owner）", "friends": "仅好友", "no_fans": "所有人，粉丝除外",
-                 "no_following": "所有人，我关注的人除外", "everyone": "所有人"}
+PRIVACY_NAMES = {"self": "仅自己（和 owner）", "friends": "仅好友（互相关注）", "following": "只有我关注的人（回关）",
+                 "no_fans": "所有人，关注我的人除外", "no_following": "所有人，我关注的人除外", "everyone": "所有人"}
+# a setting may name a level differently
+PRIVACY_NAMES_FOR = {"follow": {"self": "不允许别人关注我"},
+                     "dm": {"self": "仅自己和 owner（不接收私信）", "friends": "仅好友（互相关注）"}}
 PRIVACY_ITEMS = {"profile_view": "个人主页（Markdown）谁可以看", "profile_reuse": "谁可以调用我的个人主页 Markdown",
-                 "follow": "谁可以关注我", "dm": "谁可以给我发私信（只限好友）"}
+                 "birthday": "谁可以看到我的生日", "follow": "谁可以关注我", "dm": "谁可以给我发私信"}
 
 
 class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
@@ -121,6 +124,8 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
             return True
         if level == "friends":
             return self.store.friends(owner, viewer)
+        if level == "following":
+            return self.store.follows(owner, viewer)
         if level == "no_fans":
             return not self.store.follows(viewer, owner)
         if level == "no_following":
@@ -129,6 +134,14 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
 
     def allowed(self, owner: str, viewer: str, key: str) -> bool:
         return self.relation_allows(owner, viewer, self.store.privacy(owner)[key])
+
+    def birthday_visible(self, owner: str, viewer: str, public: bool) -> bool:
+        """module_MCwebsite asks this for the birthday widget and profiles; ``public`` is the
+        birthday's own switch, used until the player chooses in 隐私设置."""
+        if self.module.store is None:
+            return public or owner.casefold() == viewer.casefold()
+        level = self.store.privacy(owner)["birthday"] or ("everyone" if public else "self")
+        return self.relation_allows(owner, viewer, level)
 
     # ------------------------------------------------------------ website hooks
 
@@ -194,8 +207,14 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
     # ------------------------------------------------------------ privacy settings
 
     def privacy_view(self, viewer: Any) -> dict[str, Any]:
-        return {"values": self.store.privacy(viewer.name), "items": PRIVACY_ITEMS,
-                "levels": [{"id": level, "name": PRIVACY_NAMES[level]} for level in PRIVACY_LEVELS]}
+        values = self.store.privacy(viewer.name)
+        if not values["birthday"]:
+            website = self.module.website()
+            public = getattr(website, "birthday_public", None)
+            values["birthday"] = "everyone" if callable(public) and public(viewer.name) else "self"
+        return {"values": values, "items": PRIVACY_ITEMS,
+                "choices": {key: [{"id": level, "name": PRIVACY_NAMES_FOR.get(key, {}).get(level, PRIVACY_NAMES[level])}
+                                  for level in PRIVACY_CHOICES[key]] for key in PRIVACY_KEYS}}
 
     async def handle_privacy(self, method, parts, viewer, data, query):
         if method == "GET":
@@ -205,7 +224,7 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
         values = {}
         for key in PRIVACY_KEYS:
             if key in data:
-                if data[key] not in PRIVACY_LEVELS:
+                if data[key] not in PRIVACY_CHOICES[key]:
                     raise self.error(400, "隐私选项无效")
                 values[key] = data[key]
         self.store.save_privacy(viewer.name, values)

@@ -41,6 +41,13 @@ class ShareStore:
         downloads INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS share_files_tag ON share_files(tag_id);
+    CREATE TABLE IF NOT EXISTS share_passes (
+        name_key TEXT NOT NULL,
+        file_id INTEGER NOT NULL,
+        paid REAL NOT NULL,
+        amount INTEGER NOT NULL,
+        PRIMARY KEY (name_key, file_id)
+    );
     """
     # 2.0: pinned files come first in every tag and in "全部文件" (time pinned; NULL = not pinned)
     COLUMNS = (("share_files", "pinned", "REAL"),)
@@ -153,6 +160,23 @@ class ShareStore:
         with self._connection:
             self._connection.execute(f"UPDATE share_files SET {sets} WHERE id = ?", (*fields.values(), file_id))
 
+    # ----------------------------------------------------------------- paid downloads
+
+    def share_pass(self, name: str, file_id: int, since: float) -> bool:
+        row = self._connection.execute("SELECT 1 FROM share_passes WHERE name_key = ? AND file_id = ? AND paid >= ?",
+                                       (name.casefold(), file_id, since)).fetchone()
+        return row is not None
+
+    def share_passes(self, name: str, since: float) -> set[int]:
+        return {int(r[0]) for r in self._connection.execute(
+            "SELECT file_id FROM share_passes WHERE name_key = ? AND paid >= ?", (name.casefold(), since))}
+
+    def add_share_pass(self, name: str, file_id: int, amount: int) -> None:
+        with self._connection:
+            self._connection.execute("INSERT OR REPLACE INTO share_passes VALUES (?, ?, ?, ?)",
+                                     (name.casefold(), file_id, time.time(), amount))
+            self._connection.execute("DELETE FROM share_passes WHERE paid < ?", (time.time() - 7 * 86400,))
+
     def count_download(self, file_id: int) -> None:
         with self._connection:
             self._connection.execute("UPDATE share_files SET downloads = downloads + 1 WHERE id = ?", (file_id,))
@@ -160,3 +184,4 @@ class ShareStore:
     def delete_share_file(self, file_id: int) -> None:
         with self._connection:
             self._connection.execute("DELETE FROM share_files WHERE id = ?", (file_id,))
+            self._connection.execute("DELETE FROM share_passes WHERE file_id = ?", (file_id,))

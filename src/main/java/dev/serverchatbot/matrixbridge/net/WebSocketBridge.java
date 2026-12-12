@@ -262,6 +262,9 @@ public final class WebSocketBridge implements AutoCloseable {
         features.add("jcoin");
         // 2.1.0: answers module_social's social.enable / social.say / social.tell
         features.add("social");
+        // 2.3.0: web.register (registration from the website, AuthMe's limits) and jcoin.commands
+        features.add("web_register");
+        features.add("jcoin_commands");
         hello.add("features", features);
         plugin.social().reset();
         hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());

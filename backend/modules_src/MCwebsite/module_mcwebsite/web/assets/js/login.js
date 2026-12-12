@@ -9,10 +9,10 @@ export function showMessage(text) {
 
 // ------------------------------------------------------------------- login
 
-export function renderLogin() {
+export function renderLogin(filledName = "") {
   document.getElementById("account").hidden = true;
   const error = el("p", { class: "error", role: "alert" });
-  const name = el("input", { name: "name", autocomplete: "username", placeholder: "游戏名", maxlength: "32", required: "" });
+  const name = el("input", { name: "name", autocomplete: "username", placeholder: "游戏名", maxlength: "32", required: "", value: filledName });
   const password = el("input", { name: "password", type: "password", autocomplete: "current-password", placeholder: "游戏内的登录密码（AuthMe）", required: "" });
   const submit = el("button", { type: "submit", text: "登录" });
   const form = el("form", {
@@ -36,6 +36,10 @@ export function renderLogin() {
     el("h2", { text: "登录" }),
     me.loginNotice ? el("p", { class: "notice muted", text: me.loginNotice }) : null,
     form);
+  if (me.allowRegister && me.passwordLogin) {
+    box.append(el("p", { class: "muted small center" }, "还没有游戏账号？",
+      el("button", { type: "button", class: "link", text: "注册新账号", onclick: () => renderRegister() })));
+  }
   if (me.allowGuest) {
     box.append(el("p", { class: "or", text: "或" }), el("button", {
       type: "button", class: "ghost", style: "width:100%",
@@ -51,4 +55,79 @@ export function renderLogin() {
     }));
   }
   document.getElementById("app").replaceChildren(box);
+}
+
+// ------------------------------------------------------------------- register
+
+// 先学会 AuthMe 的三个命令（答对三道题），再填游戏名和两次密码；限制按服务器 AuthMe 的配置。
+export async function renderRegister() {
+  document.getElementById("account").hidden = true;
+  const app = document.getElementById("app");
+  const box = el("section", { class: "login register card" }, el("h2", { text: "注册新账号" }), el("p", { class: "muted", text: "加载中…" }));
+  app.replaceChildren(box);
+  const back = el("button", { type: "button", class: "ghost", text: "← 返回登录", onclick: () => renderLogin() });
+  let info;
+  try {
+    info = await api("GET", "/api/register");
+  } catch (problem) {
+    box.replaceChildren(el("h2", { text: "注册新账号" }), el("p", { class: "error", text: problem.message }), back);
+    return;
+  }
+  if (!info.enabled) {
+    box.replaceChildren(el("h2", { text: "注册新账号" }), el("p", { class: "error", text: info.reason || "服务器没有开放注册" }), back);
+    return;
+  }
+  const c = info.commands;
+  const lesson = el("div", { class: "register-lesson" },
+    el("p", { text: `在网页注册的账号就是 ${info.server} 的游戏账号（AuthMe）。进服务器后还要用下面的命令，请先记住：` }),
+    el("dl", {},
+      el("dt", {}, el("code", { text: c.register })), el("dd", { text: "注册：第一次进服务器、还没有账号时用（在网页注册过就不用再注册）。" }),
+      el("dt", {}, el("code", { text: c.login })), el("dd", { text: "登录：以后每次进服务器都要输入，密码就是这里设置的密码。" }),
+      el("dt", {}, el("code", { text: c.changepassword })), el("dd", { text: "修改密码：在游戏里随时可以改；网页“账号安全”组件里也能改。" })),
+    el("p", { class: "muted small", text: "命令都在聊天栏（按 T）里输入；密码不要告诉任何人，管理员也不会向你要密码。" }));
+  const answers = {};
+  const quiz = el("ol", { class: "register-quiz" }, ...info.questions.map((question) => {
+    const name = "q-" + question.id;
+    const options = [...question.options].sort(() => Math.random() - 0.5);
+    const mark = el("span", { class: "small" });
+    return el("li", {}, el("p", { text: question.text }), ...options.map((option) => el("label", { class: "register-option" },
+      el("input", { type: "radio", name, value: option.value, onchange: () => {
+        answers[question.id] = option.value;
+        const right = option.value === question.answer;
+        mark.textContent = right ? "✔ 正确" : "✘ 不对，再看看上面的说明";
+        mark.className = "small " + (right ? "ok" : "error");
+        check();
+      } }), " ", el("code", { text: option.text }))), mark);
+  }));
+  const rules = info.rules;
+  const name = el("input", { autocomplete: "username", placeholder: "游戏名", maxlength: String(rules.maxName || 16), required: "" });
+  const password = el("input", { type: "password", autocomplete: "new-password", placeholder: "密码", maxlength: String(rules.maxPassword || 30), required: "" });
+  const confirm = el("input", { type: "password", autocomplete: "new-password", placeholder: "再输入一次密码", maxlength: String(rules.maxPassword || 30), required: "" });
+  const error = el("p", { class: "error", role: "alert" });
+  const submit = el("button", { type: "submit", text: "注册", disabled: "" });
+  const hint = el("p", { class: "muted small", text: `游戏名 ${rules.minName}–${rules.maxName} 个字符；密码 ${rules.minPassword}–${rules.maxPassword} 个字符` +
+    (rules.maxPerIp ? `；同一 IP 最多注册 ${rules.maxPerIp} 个账号` : "") + "。" });
+  const fields = el("fieldset", { disabled: "" }, el("legend", { text: "答对上面三道题后填写" }), name, password, confirm, hint);
+  function check() {
+    const done = info.questions.every((q) => answers[q.id] === q.answer);
+    fields.disabled = !done;
+    submit.disabled = !done;
+  }
+  const form = el("form", {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.textContent = "";
+      if (password.value !== confirm.value) { error.textContent = "两次输入的密码不一致"; return; }
+      submit.disabled = true;
+      try {
+        const result = await api("POST", "/api/register", { name: name.value.trim(), password: password.value, confirm: confirm.value, answers });
+        alert(`注册成功！你的游戏名是 ${result.name}。\n\n请务必牢记密码：进服务器后用 /login <密码> 登录，网页也用这个密码登录。密码忘了只能找管理员重置。`);
+        renderLogin(result.name);
+      } catch (problem) {
+        error.textContent = problem.message;
+        submit.disabled = false;
+      }
+    },
+  }, el("h3", { text: "小测验" }), quiz, fields, submit, error);
+  box.replaceChildren(el("h2", { text: "注册新账号" }), lesson, form, back);
 }

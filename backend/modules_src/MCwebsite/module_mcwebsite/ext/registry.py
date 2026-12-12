@@ -180,15 +180,24 @@ class WebsiteAPI:
         if self._app is not None:
             self._app.remember_skin_texture(name, texture_url)
 
-    def birthday(self, name: str) -> str:
-        """``MM-DD`` (or ``YYYY-MM-DD``) the player set, or ""."""
+    def birthday(self, name: str, *, any_visibility: bool = False) -> str:
+        """"M月D日" of a public birthday, or "". ``any_visibility``: also a private one
+        (the caller decides who may see it, e.g. module_social's privacy settings)."""
         app = self._app
         if app is None:
             return ""
         try:
-            return app.birthday_text(name)
+            return app.birthday_text(name, raw=any_visibility)
         except Exception:   # noqa: BLE001 - optional
             return ""
+
+    def birthday_public(self, name: str) -> bool | None:
+        """The birthday's own public switch; None when the player has not set one."""
+        app = self._app
+        if app is None or not app.options.birthdays_enabled:
+            return None
+        entry = app.store.birthday(name)
+        return None if entry is None else bool(entry["public"])
 
     def online_sessions(self, name: str) -> float:
         """When the player last used the website (0: not in the session table)."""

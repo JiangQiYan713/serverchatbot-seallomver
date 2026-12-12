@@ -214,11 +214,11 @@ class Website210Test(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(view["canDm"])
         await self.api(alex, "GET", S + "profile/Steve/markdown", expect=403)          # reuse not allowed
         # friends after following back; the DM channel opens only between friends
-        await self.api(alex, "PUT", S + "privacy", {"follow": "friends", "dm": "friends"})
-        await self.api(steve, "POST", S + "follow", {"name": "alex"}, expect=403)  # "friends": only those Alex follows... Steve is not followed
-        await self.api(alex, "PUT", S + "privacy", {"follow": "no_following"})
-        await self.api(steve, "POST", S + "follow", {"name": "alex"}, expect=403)  # Alex follows Steve: excluded
-        await self.api(alex, "PUT", S + "privacy", {"follow": "everyone"})
+        await self.api(alex, "PUT", S + "privacy", {"follow": "self", "dm": "friends"})
+        await self.api(steve, "POST", S + "follow", {"name": "alex"}, expect=403)  # nobody may follow Alex
+        # 1.2: levels that make no sense for following are not offered any more
+        await self.api(alex, "PUT", S + "privacy", {"follow": "no_following"}, expect=400)
+        await self.api(alex, "PUT", S + "privacy", {"follow": "following"})   # only those Alex follows (Steve)
         relations = await self.api(steve, "POST", S + "follow", {"name": "alex"})
         self.assertTrue(relations["friend"])
         dm = await self.api(alex, "POST", S + "dm/Steve")

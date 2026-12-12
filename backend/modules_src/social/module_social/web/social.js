@@ -162,13 +162,20 @@ function renderDm(data, { reload }) {
   const list = el("ul", { class: "social-conversations" });
   const pane = el("div", { class: "social-dm-pane" }, el("p", { class: "muted", text: "选择一个好友开始聊天。" }));
   const drawList = () => {
-    list.replaceChildren(...data.conversations.map((c) => el("li", { class: c.name === current ? "active" : "" },
+    // pinned first; each group by the newest message (the server sorts)
+    list.replaceChildren(...data.conversations.map((c) => el("li", { class: [c.name === current ? "active" : "", c.pinned ? "pinned" : ""].join(" ").trim() },
       el("button", { type: "button", class: "social-conversation", onclick: () => open(c) },
         el("img", { class: "social-avatar", src: c.avatar, alt: "" }),
-        el("span", { class: "social-conversation-text" }, el("strong", { text: c.name }),
-          el("span", { class: "muted small", text: c.last ? c.last.text : c.friend ? "还没有消息" : "已不是好友" })),
-        c.unread ? el("span", { class: "social-unread", text: String(c.unread) }) : null))));
-    if (!data.conversations.length) list.append(el("li", { class: "muted small", text: "还没有好友。互相关注后就能发私信。" }));
+        el("span", { class: "social-conversation-text" },
+          el("strong", {}, c.self ? el("span", { "data-i18n-skip": "", text: c.name }) : c.name, c.self ? el("span", { class: "badge", text: "我自己" }) : null),
+          el("span", { class: "muted small", text: c.last ? c.last.text : c.self ? "发给自己：备忘、草稿、存东西" : c.friend ? "还没有消息" : "已不是好友" })),
+        c.unread ? el("span", { class: "social-unread", text: String(c.unread) }) : null),
+      el("button", { type: "button", class: "ghost small social-pin" + (c.pinned ? " active" : ""), title: c.pinned ? "取消置顶" : "置顶",
+        "aria-pressed": String(Boolean(c.pinned)), text: "📌", onclick: async (event) => {
+          event.stopPropagation();
+          try { data = await call("PUT", `dm/${encodeURIComponent(c.name)}/pin`, { pinned: !c.pinned }); drawList(); }
+          catch (error) { alert(error.message); }
+        } }))));
   };
   const refreshList = () => call("GET", "dms").then((result) => { data = result; drawList(); }).catch(() => {});
   const open = async (c) => {
@@ -177,7 +184,8 @@ function renderDm(data, { reload }) {
     try {
       const result = await call("POST", `dm/${encodeURIComponent(c.name)}`);
       pane.replaceChildren(chatView(result.channel, { onRead: refreshList }),
-        el("p", { class: "muted small", text: "对方在线时消息会以悄悄话发到游戏里；你们在游戏里互相 /msg 的悄悄话也会出现在这里。" }));
+        el("p", { class: "muted small", text: c.self ? "发给自己的消息只有你能看到，不会发到游戏里；发出的红包没有人会领，到期后自动退还。"
+          : "对方在线时消息会以悄悄话发到游戏里；你们在游戏里互相 /msg 的悄悄话也会出现在这里。" }));
       refreshList();
     } catch (error) { pane.replaceChildren(el("p", { class: "error", text: error.message })); }
   };
@@ -198,12 +206,14 @@ function renderPrivacy(data) {
   const note = message();
   return el("div", { class: "social-privacy" },
     ...Object.entries(data.items).map(([key, label]) => {
-      const select = el("select", {}, ...data.levels.map((l) => el("option", { value: l.id, text: l.name })));
+      const select = el("select", {}, ...(data.choices[key] || []).map((l) => el("option", { value: l.id, text: l.name })));
       select.value = data.values[key];
       select.addEventListener("change", tryRun(note, () => call("PUT", "privacy", { [key]: select.value }), () => { note.textContent = "已保存。"; }));
       return el("label", { class: "social-privacy-row" }, el("span", { text: label }), select);
     }),
-    note, el("p", { class: "muted small", text: "默认全部“仅自己（和 owner）”：别人看不到你的主页、不能关注你、不能给你发私信。拉黑的人在任何设置下都不可以。" }));
+    note, el("p", { class: "muted small", text: "默认全部“仅自己（和 owner）”：别人看不到你的主页、不能关注你、不能给你发私信。拉黑的人在任何设置下都不可以。" }),
+    el("p", { class: "muted small", text: "私信本来就只在好友（互相关注）之间；选“仅自己和 owner”就不接收任何人的私信（owner 除外）。" +
+      "“只有我关注的人”：你先关注了对方，对方才能关注你（回关）。" }));
 }
 
 function renderBlocks(data) {

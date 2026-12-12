@@ -35,6 +35,14 @@ def days_until(month: int, day: int, today: date) -> int:
     return (next_day - today).days
 
 
+def days_since(month: int, day: int, today: date) -> int:
+    """How many days ago the last birthday was (0 = today)."""
+    last = celebrated_on(month, day, today.year)
+    if last > today:
+        last = celebrated_on(month, day, today.year - 1)
+    return (today - last).days
+
+
 def valid_day(month: Any, day: Any) -> tuple[int, int]:
     if not isinstance(month, int) or not isinstance(day, int) or isinstance(month, bool) or isinstance(day, bool):
         raise ApiError(400, "请选择月份和日期")
@@ -49,10 +57,10 @@ class BirthdayRoutes:
     def _today(self) -> date:
         return date.today()
 
-    def birthday_text(self, name: str) -> str:
-        """"M月D日" for a public birthday (profiles of module_social), else ""."""
+    def birthday_text(self, name: str, raw: bool = False) -> str:
+        """"M月D日" for a public birthday (profiles of module_social), else ""; ``raw``: also a private one."""
         entry = self.store.birthday(name) if self.options.birthdays_enabled else None
-        if entry is None or not entry["public"]:
+        if entry is None or (not entry["public"] and not raw):
             return ""
         return f"{entry['month']}月{entry['day']}日"
 
@@ -62,23 +70,42 @@ class BirthdayRoutes:
         entry = self.store.birthday(name)
         return entry is not None and days_until(entry["month"], entry["day"], self._today()) == 0
 
+    def birthday_visible_to(self, entry: dict[str, Any], session: Session) -> bool:
+        """With module_social: its 隐私设置 → 谁可以看到我的生日; otherwise the public switch."""
+        if entry["name_key"] == session.name.casefold() or session.owner:
+            return True
+        social = self.website_api.extension("social")
+        check = getattr(social, "birthday_visible", None)
+        if callable(check):
+            try:
+                return bool(check(entry["name"], "" if session.guest else session.name, bool(entry["public"])))
+            except Exception:   # noqa: BLE001 - the social module stopped: fall back to the switch
+                pass
+        return bool(entry["public"])
+
     async def _widget_birthday(self, session: Session) -> dict[str, Any]:
         today = self._today()
         mine = self.store.birthday(session.name)
         coming = []
         for entry in self.store.birthdays():
-            if not entry["public"] and entry["name_key"] != session.name.casefold():
-                continue
             left = days_until(entry["month"], entry["day"], today)
+            ago = days_since(entry["month"], entry["day"], today)
             if left <= self.options.birthdays_upcoming_days:
-                coming.append({"name": entry["name"], "month": entry["month"], "day": entry["day"], "inDays": left,
-                               "mine": entry["name_key"] == session.name.casefold()})
+                offset = left
+            elif 0 < ago <= self.options.birthdays_past_days:
+                offset = -ago          # a birthday a few days ago: "3 天前"
+            else:
+                continue
+            if not self.birthday_visible_to(entry, session):
+                continue
+            coming.append({"name": entry["name"], "month": entry["month"], "day": entry["day"], "inDays": offset,
+                           "mine": entry["name_key"] == session.name.casefold()})
         coming.sort(key=lambda e: (e["inDays"], e["name"].casefold()))
         return {
             "name": session.name,
             "mine": {"month": mine["month"], "day": mine["day"], "public": bool(mine["public"])} if mine else None,
             "today": bool(mine) and days_until(mine["month"], mine["day"], today) == 0,
-            "coming": coming[:50], "days": self.options.birthdays_upcoming_days,
+            "coming": coming[:80], "days": self.options.birthdays_upcoming_days, "pastDays": self.options.birthdays_past_days,
             "greetInGame": self.options.birthdays_greet, "announce": self.options.birthdays_announce,
             "date": today.isoformat(),
             # players set their birthday once; changing it is up to whoever manages birthdays

@@ -240,7 +240,7 @@ class Website153Test(WebsiteTest):
         try:
             await self.login("opal", "pw-opal", session=admin)
             _, view, _ = await self.call("GET", "/api/widget/jcoin_admin", session=admin)
-            self.assertEqual(6, len(view["tasks"]))
+            self.assertEqual(7, len(view["tasks"]))   # 6 examples + the 1.3 limited-time one
             self.assertFalse(any(t["enabled"] for t in view["tasks"]))   # examples start disabled
             level = next(t for t in view["tasks"] if t["name"] == "等级达到 15 级")
             hidden = next(t for t in view["tasks"] if t["name"] == "一天死亡 10 次")   # -5, hidden, start period

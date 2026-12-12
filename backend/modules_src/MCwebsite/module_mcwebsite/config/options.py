@@ -74,6 +74,7 @@ class WebsiteOptions:
     skin_server_id: str = ""
     skin_name_placeholder: str = "%skinsrestorer_skin_name%"
     password_change: bool = True
+    allow_register: bool = True
     password_min_length: int = 6
     export_enabled: bool = True
     export_cooldown_seconds: int = 600
@@ -103,6 +104,7 @@ class WebsiteOptions:
     leaderboards_cache_seconds: int = 30
     birthdays_enabled: bool = True
     birthdays_upcoming_days: int = 30
+    birthdays_past_days: int = 5
     birthdays_greet: bool = True
     birthdays_announce: bool = True
     birthdays_gift_role: str = "op"
@@ -188,6 +190,7 @@ class WebsiteOptions:
             trusted_proxies=tuple(proxies),
             server_id=str(minecraft.get("server_id", "") or "").strip(),
             allow_guest=_bool(login, "allow_guest", True, "login"),
+            allow_register=_bool(login, "allow_register", True, "login"),
             require_binding=_bool(login, "require_matrix_binding", False, "login"),
             session_hours=_int(login, "session_hours", 72, "login"),
             failure_window_seconds=_int(login, "failure_window_minutes", 15, "login") * 60,
@@ -240,6 +243,7 @@ class WebsiteOptions:
             leaderboards_cache_seconds=_int(boards, "cache_seconds", 30, "leaderboards", low=0),
             birthdays_enabled=_bool(birthdays, "enabled", True, "birthdays"),
             birthdays_upcoming_days=min(_int(birthdays, "upcoming_days", 30, "birthdays", low=0), 366),
+            birthdays_past_days=min(_int(birthdays, "past_days", 5, "birthdays", low=0), 60),
             birthdays_greet=_bool(birthdays, "greet_in_game", True, "birthdays"),
             birthdays_announce=_bool(birthdays, "announce", True, "birthdays"),
             birthdays_gift_role="owner" if str(birthdays.get("gift_role", "op")).strip().lower() == "owner" else "op",

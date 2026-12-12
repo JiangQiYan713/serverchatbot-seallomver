@@ -15,7 +15,7 @@
 #         ajLeaderboards（排行榜组件）、
 #         ViaVersion / ViaBackwards / ViaRewind 等跨版本插件（服务器概况里的兼容客户端版本范围）
 
-config_version: 11
+config_version: 12
 
 site:
   # 网页标题
@@ -46,6 +46,11 @@ minecraft:
 login:
   # 允许无账号游客进入（只能看到游客组件）
   allow_guest: true
+  # 允许在登录页注册新的游戏账号（2.3.0+ 插件）。注册的限制全部按认证服务器上 AuthMe 的
+  # plugins/AuthMe/config.yml：是否开放注册、游戏名长度和字符、同一 IP 最多注册几个账号（maxRegPerIp，
+  # 按访客的真实 IP 计算）、限定 IP 的游戏名、国家限制、密码规则。注册前要先答对 /reg、/login、
+  # /changepassword 三道命令题，密码要输两次。账号由插件通过 AuthMe 自己保存，不直接写 AuthMe 的数据库。
+  allow_register: true
   # 只允许已绑定 Matrix 账号的游戏账号登录
   require_matrix_binding: false
   # 登录有效期（小时）
@@ -224,8 +229,11 @@ birthdays:
   # 生日当天打开网页会有庆祝特效；进入任意一台服务器时收到游戏内祝福（每台服务器每天一次）。
   # 需要 2.0.0-alpha.1 或更新的 MC 插件。false：不提供这个组件
   enabled: true
-  # 组件里列出未来多少天内过生日的玩家（只列出选择公开的玩家；0 = 只列出今天的）
+  # 组件里列出未来多少天内过生日的玩家（只列出允许你看的玩家：装了 module_social 时按各人“隐私设置”
+  # 里的“谁可以看到我的生日”，否则按生日的公开开关；0 = 只列出今天的）
   upcoming_days: 30
+  # 也列出过去多少天内过了生日的玩家（显示“3 天前”；0 = 不列出）
+  past_days: 5
   # 生日当天给本人发标题和聊天消息，并放烟花粒子、播放音效
   greet_in_game: true
   # 同时向这台服务器的所有在线玩家广播

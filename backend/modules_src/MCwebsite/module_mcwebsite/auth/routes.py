@@ -85,6 +85,7 @@ class AuthRoutes:
         base = {
             "title": self.options.title,
             "allowGuest": self.options.allow_guest,
+            "allowRegister": self.options.allow_register,
             "passwordLogin": possible,
             "loginNotice": reason,
         }

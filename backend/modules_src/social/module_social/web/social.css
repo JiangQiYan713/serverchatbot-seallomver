@@ -17,6 +17,7 @@
   --social-packet: #e0473c;
   --social-packet-done: #c98b84;
   --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);
+  --social-pinned: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 .social-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
 .social-chat-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -169,3 +170,10 @@ label.button { padding: 6px 12px; border-radius: 8px; background: var(--accent);
   border: 1px solid var(--accent); font-size: 14px; }
 label.button.ghost { background: transparent; color: var(--accent); }
 label.button.small { padding: 2px 8px; font-size: 12px; }
+
+/* 私信：置顶 */
+.social-conversations li { position: relative; }
+.social-conversations li .social-pin { position: absolute; right: 4px; top: 4px; opacity: 0; padding: 0 4px; filter: grayscale(1); }
+.social-conversations li:hover .social-pin, .social-conversations li .social-pin:focus-visible { opacity: .7; }
+.social-conversations li .social-pin.active { opacity: 1; filter: none; }
+.social-conversations li.pinned { background: var(--social-pinned); }

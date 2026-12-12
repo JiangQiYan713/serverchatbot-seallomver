@@ -3,6 +3,7 @@ sync to every server (for %jcoin_value% / %jcoin_top%), and setup()."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,9 +13,11 @@ from app.modapi import BridgeModule, ModuleContext, ModuleError
 
 from . import conditions as cond
 from .store import BalanceError, JcoinStore
-from .tasks import EXAMPLES, period_key, period_start
+from .tasks import (EXAMPLES, EXAMPLES_13, CommandsError, active_window, fill_commands, parse_commands, period_key,
+                    period_start)
 
 FEATURE = "jcoin"           # what a plugin that answers jcoin.* announces in hello.features
+COMMANDS_FEATURE = "jcoin_commands"   # 2.3.0+ plugins: jcoin.commands (task reward commands)
 DEFAULT_COIN = "J币"
 
 
@@ -94,11 +97,25 @@ class JcoinModule(BridgeModule):
         return self.context.service("minecraft")
 
     def _seed(self) -> None:
-        """First start: the example tags and tasks (all disabled)."""
+        """First start: the example tags and tasks (all disabled); 1.3 adds its examples once."""
         store = self.store
         assert store is not None
-        if store.setting("seeded"):
-            return
+        if not store.setting("seeded"):
+            self._seed_examples()
+        if not store.setting("seeded_13"):
+            for path, name, description, period, reward, text, dates, commands in EXAMPLES_13:
+                parent = None
+                for tag_name in path:
+                    existing = next((t for t in store.tags() if t["name"].casefold() == tag_name.casefold() and t["parent_id"] == parent), None)
+                    parent = existing["id"] if existing else store.add_tag(tag_name, parent)
+                store.save_task(None, {"tag_id": parent, "name": name, "description": description, "period": period,
+                                       "reward": reward, "reward_hidden": 0, "conditions": text, "enabled": 0, "sort": 0,
+                                       "dates": dates, "commands": commands}, "示例")
+            store.set_setting("seeded_13", True)
+
+    def _seed_examples(self) -> None:
+        store = self.store
+        assert store is not None
         tags: dict[tuple[str, ...], int] = {}
         for path, name, description, period, reward, hidden, text in EXAMPLES:
             parent = None
@@ -236,6 +253,25 @@ class JcoinModule(BridgeModule):
         self._rules[task["id"]] = (task["updated"], parsed, error)
         return parsed, error
 
+    @staticmethod
+    def task_servers(task: dict[str, Any], rules: cond.Rules | None) -> tuple[str, ...]:
+        """Where the task is checked: the servers ticked in the task (empty: every server),
+        narrowed by a ``server`` line in its conditions."""
+        try:
+            chosen = tuple(str(s) for s in json.loads(task.get("servers") or "[]") if str(s))
+        except (TypeError, ValueError):
+            chosen = ()
+        written = rules.servers if rules is not None else ()
+        if chosen and written:
+            return tuple(s for s in chosen if s in written) or ("\0none",)
+        return chosen or written
+
+    def window(self, task: dict[str, Any], now: datetime) -> tuple[Any, Any] | None | bool:
+        """A limited-time task's open window; True for ordinary tasks; None when closed today."""
+        if not (task.get("dates") or "").strip():
+            return True
+        return active_window(task["dates"], now.date())
+
     async def _loop(self) -> None:
         while True:
             try:
@@ -244,6 +280,7 @@ class JcoinModule(BridgeModule):
                 await self.sync_all(force=False)
                 if self.store is not None:
                     self.store.purge_parkour(time.time() - 40 * 86400)
+                    self.store.purge_pending()
             except Exception:
                 self.context.logger.exception("代币任务检测失败")
             await asyncio.sleep(self.options.check_seconds)
@@ -265,9 +302,13 @@ class JcoinModule(BridgeModule):
             return []
         sid = server["serverId"]
         tasks = []
+        today = datetime.now(self.timezone)
         for task in store.tasks(enabled_only=True):
             rules, _error = self.rules(task)
-            if rules is not None and (not rules.servers or sid in rules.servers):
+            if rules is None or self.window(task, today) is None:
+                continue
+            servers = self.task_servers(task, rules)
+            if not servers or sid in servers:
                 tasks.append((task, rules))
         placeholders = sorted({p for _t, r in tasks for p in r.placeholders()})[:self.options.max_placeholders]
         boards = sorted({b for _t, r in tasks for b in r.boards()})
@@ -285,6 +326,8 @@ class JcoinModule(BridgeModule):
                                   int(event.get("timeMs") or 0), float(event.get("at") or time.time() * 1000) / 1000)
         now = datetime.now(self.timezone)
         completed = []
+        online = {str(p["name"]).casefold() for p in result.get("players") or [] if isinstance(p, dict) and p.get("name")}
+        await self._flush_pending(server, online)
         for player in result.get("players") or []:
             if not isinstance(player, dict) or not player.get("name"):
                 continue
@@ -296,6 +339,7 @@ class JcoinModule(BridgeModule):
                 if done is not None:
                     completed.append(done)
                     await self._notify(sid, name, task, done["balance"])
+                    await self.reward_commands(task, name, sid)
         return completed
 
     def evaluate(self, task: dict[str, Any], rules: cond.Rules, name: str, values: dict[str, Any],
@@ -303,10 +347,14 @@ class JcoinModule(BridgeModule):
         """Updates the player's progress; completes the task when every condition holds."""
         store = self.store
         assert store is not None
-        key = period_key(task["period"], now)
+        window = self.window(task, now)
+        if window is None:
+            return None
+        window = None if window is True else window
+        key = period_key(task["period"], now, window)
         if store.completed(task["id"], name, key):
             return None
-        since = period_start(task["period"], now).timestamp()
+        since = period_start(task["period"], now, window).timestamp()
         effective: list[Any] = []
         for index, condition in enumerate(rules.conditions):
             if condition.kind == "parkour_finish":
@@ -345,6 +393,65 @@ class JcoinModule(BridgeModule):
             await minecraft.request(server, "jcoin.notify", {"player": name, "message": text}, timeout=10)
         except minecraft.RequestError:
             pass
+
+    # ------------------------------------------------------------ reward commands
+
+    async def reward_commands(self, task: dict[str, Any], name: str, completed_on: str) -> None:
+        """Sends the task's commands to its command server (default: where it was completed);
+        kept for later when the player must be online and is not, or the server is away."""
+        store = self.store
+        if store is None or not (task.get("commands") or "").strip():
+            return
+        try:
+            commands = parse_commands(task["commands"])
+        except CommandsError as error:
+            self.context.logger.warning("任务「%s」的奖励命令有误，没有执行：%s", task["name"], error)
+            return
+        if not commands:
+            return
+        server = task.get("command_server") or completed_on
+        values = {"player": name, "task": task["name"], "server": server,
+                  "date": datetime.now(self.timezone).strftime("%Y-%m-%d")}
+        filled = fill_commands(commands, values)
+        online = bool(task.get("command_online", 1))
+        error = await self._send_commands(server, name, filled, online)
+        if error is not None:
+            store.add_pending(task, name, server, filled, online, error)
+
+    async def _send_commands(self, server: str, name: str, commands: list[dict[str, Any]], online: bool) -> str | None:
+        """None when done; otherwise why it has to wait."""
+        minecraft = self.minecraft()
+        if minecraft is None:
+            return "没有加载 module_MCserver"
+        known = next((s for s in minecraft.servers() if s["serverId"] == server), None)
+        if known is None:
+            return f"服务器 {server} 没有连接"
+        if COMMANDS_FEATURE not in (known.get("features") or []):
+            return f"{server} 的插件版本过旧（任务奖励命令需要 2.3.0+）"
+        try:
+            result = await minecraft.request(server, "jcoin.commands",
+                                             {"player": name, "online": online, "commands": commands}, timeout=15)
+        except minecraft.RequestError as error:
+            return str(error)
+        if online and not result.get("online"):
+            return "等玩家上线"
+        self.context.logger.info("任务奖励命令：%s 在 %s 执行了 %s 条", name, server, result.get("ran", 0))
+        return None
+
+    async def _flush_pending(self, server: dict[str, Any], online: set[str]) -> None:
+        """Commands kept for this server: those waiting for a player who is now online,
+        and those that could not be sent before."""
+        store = self.store
+        if store is None:
+            return
+        for item in store.pending(server["serverId"]):
+            if item["online"] and item["name_key"] not in online:
+                continue
+            error = await self._send_commands(server["serverId"], item["name"], item["commands"], bool(item["online"]))
+            if error is None:
+                store.pending_done(item["id"])
+            else:
+                store.pending_failed(item["id"], error)
 
     # ------------------------------------------------------------ status
 

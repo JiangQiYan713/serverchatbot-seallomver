@@ -106,6 +106,18 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
 .login { max-width: 360px; margin: 48px auto; }
 .login form { display: grid; gap: 12px; }
 .login .or { text-align: center; color: var(--muted); margin: 12px 0; }
+.login.register { max-width: 560px; }
+.register-lesson dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }
+.register-lesson dd { margin: 0; }
+.register-quiz { display: grid; gap: 10px; padding-left: 20px; }
+.register-quiz p { margin: 0 0 4px; }
+.register-option { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 3px 0; }
+.register-option input { width: auto; margin: 0; flex: none; }
+.register-quiz li > p { margin: 10px 0 4px; }
+.login fieldset { display: grid; gap: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.login fieldset[disabled] { opacity: .55; }
+.login .ok { color: var(--ok, #2e9d5b); }
+button.link { background: none; border: none; color: var(--accent); padding: 0 4px; cursor: pointer; text-decoration: underline; }
 .login .notice { background: var(--card); border: 1px solid var(--border); padding: 10px; border-radius: 8px; }
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
@@ -495,6 +507,7 @@ table.audit td, table.audit th { font-size: 13px; }
 .birthday-list li { display: grid; grid-template-columns: minmax(8em, 1fr) max-content max-content; gap: 10px; align-items: center;
   padding: 3px 6px; border-radius: 6px; }
 .birthday-list li.muted { display: block; }
+.birthday-list li.past { opacity: .65; }
 .birthday-list li.today { background: color-mix(in srgb, #f5c542 25%, transparent); font-weight: 600; }
 .birthday-list li.mine { outline: 1px dashed var(--accent); }
 .birthday-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -578,3 +591,12 @@ table.audit td, table.audit th { font-size: 13px; }
 .lang-menu button { text-align: left; background: transparent; color: var(--text); border: 0; border-radius: 6px; padding: 6px 10px; }
 .lang-menu button:hover, .lang-menu button.active { background: var(--bg); }
 .lang-menu button.active { font-weight: 600; }
+
+/* 文件分享：SHA-256、说明、校验 */
+.share-hash code { font-size: 11px; word-break: break-all; cursor: copy; }
+.share-hash code.copied { outline: 1px solid var(--ok); }
+.share-notice { margin: 6px 0 10px; }
+.share-notice p { margin: 4px 0; }
+.share-verify { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }
+.share-verify dd { margin: 0; }
+p.ok { color: var(--ok); }

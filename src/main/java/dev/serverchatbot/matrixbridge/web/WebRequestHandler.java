@@ -5,6 +5,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 import dev.serverchatbot.matrixbridge.web.auth.AuthMeAccess;
+import dev.serverchatbot.matrixbridge.web.auth.AuthMeRegister;
 import dev.serverchatbot.matrixbridge.web.files.PlayerFiles;
 import dev.serverchatbot.matrixbridge.web.inventory.InventoryReader;
 import dev.serverchatbot.matrixbridge.web.leaderboard.AjLeaderboards;
@@ -85,6 +86,8 @@ public final class WebRequestHandler {
         switch (action) {
             case "web.auth" -> async(requestId, () -> AuthMeAccess.authenticate(data));
             case "web.password.change" -> async(requestId, () -> AuthMeAccess.changePassword(data));
+            case "web.register.rules" -> async(requestId, () -> AuthMeRegister.rules(data));
+            case "web.register" -> async(requestId, () -> AuthMeRegister.register(data));
             case "web.player" -> sync(requestId, () -> players.player(data));
             case "web.overview" -> sync(requestId, players::overview);
             case "web.inventory" -> syncLater(requestId, () -> inventories.readWithBackpacks(data));
@@ -104,6 +107,7 @@ public final class WebRequestHandler {
             case "jcoin.sync" -> sync(requestId, () -> jcoin.sync(data));
             case "jcoin.check" -> sync(requestId, () -> jcoin.check(data));
             case "jcoin.notify" -> sync(requestId, () -> jcoin.notify(data));
+            case "jcoin.commands" -> sync(requestId, () -> jcoin.commands(data));
             case "social.enable" -> sync(requestId, () -> plugin.social().enable(data));
             case "social.say" -> sync(requestId, () -> plugin.social().say(data));
             case "social.tell" -> sync(requestId, () -> plugin.social().tell(data));
