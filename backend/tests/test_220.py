@@ -4,6 +4,7 @@ followed leaderboards, red packets with tax, chat search / jump, the game format
 import asyncio
 import json
 import time
+from pathlib import Path
 import unittest
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
@@ -42,7 +43,11 @@ class Website220Test(social_tests.Website210Test):
         _, ja, _ = await self.call("GET", "/api/lang/ja.json")
         self.assertEqual(["ja", "en"], ja["chain"])
         self.assertEqual("ログアウト", ja["strings"]["退出当前账号"])
-        self.assertEqual("Backend modules: ", ja["strings"]["后台模块："])       # from en
+        lang_dir = Path(__file__).resolve().parents[1] / "lang"
+        own_ja = json.loads((lang_dir / "ja.json").read_text(encoding="utf-8"))["strings"]
+        en = json.loads((lang_dir / "en.json").read_text(encoding="utf-8"))["strings"]
+        only_en = next(key for key in sorted(en) if en[key] and key not in own_ja)
+        self.assertEqual(en[only_en], ja["strings"][only_en])       # from en
         override = self.web.app.lang_override_dir
         override.mkdir(parents=True, exist_ok=True)
         (override / "ja.json").write_text(json.dumps({"strings": {"退出当前账号": "さようなら"}}), encoding="utf-8")

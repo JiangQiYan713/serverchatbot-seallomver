@@ -98,6 +98,15 @@ CREATE TABLE IF NOT EXISTS activity (name_key TEXT PRIMARY KEY, web REAL NOT NUL
 """
 
 
+# Columns added after 1.0 (older databases get them on start): (table, column, definition)
+ADDED_COLUMNS = [
+    # 1.2: '' = not chosen yet (follows the birthday's own public switch)
+    ("privacy", "birthday", "TEXT NOT NULL DEFAULT ''"),
+    # 1.3: which of the owner's CSS slots styles the profile (0 = the viewer's own look)
+    ("profiles", "css_slot", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
 class SocialStore:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -106,9 +115,9 @@ class SocialStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.executescript(SCHEMA)
-        columns = {row[1] for row in self.db.execute("PRAGMA table_info(privacy)").fetchall()}
-        if "birthday" not in columns:   # 1.2: '' = not chosen yet (follows the birthday's own public switch)
-            self.db.execute("ALTER TABLE privacy ADD COLUMN birthday TEXT NOT NULL DEFAULT ''")
+        for table, column, definition in ADDED_COLUMNS:
+            if column not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})").fetchall()}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         if self.db.execute("SELECT 1 FROM channels WHERE id = ?", (PUBLIC_CHANNEL,)).fetchone() is None:
             self.db.execute("INSERT INTO channels (id, kind, created) VALUES (?, 'public', ?)", (PUBLIC_CHANNEL, time.time()))
         self.db.commit()
@@ -164,14 +173,16 @@ class SocialStore:
     def profile(self, name: str) -> dict[str, Any]:
         row = self._one("SELECT * FROM profiles WHERE name_key = ?", (name.casefold(),))
         return row or {"name_key": name.casefold(), "name": name, "markdown": "", "gender": "secret", "status": "",
-                       "updated": 0}
+                       "updated": 0, "css_slot": 0}
 
-    def save_profile(self, name: str, markdown: str, gender: str, status: str) -> None:
+    def save_profile(self, name: str, markdown: str, gender: str, status: str, css_slot: int = 0) -> None:
         with self.db:
             self.db.execute(
-                "INSERT INTO profiles VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO UPDATE SET name = excluded.name, "
+                "INSERT INTO profiles (name_key, name, markdown, gender, status, updated, css_slot) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO UPDATE SET name = excluded.name, "
                 "markdown = excluded.markdown, gender = excluded.gender, status = excluded.status, "
-                "updated = excluded.updated", (name.casefold(), name, markdown, gender, status, time.time()))
+                "updated = excluded.updated, css_slot = excluded.css_slot",
+                (name.casefold(), name, markdown, gender, status, time.time(), css_slot))
 
     def privacy(self, name: str) -> dict[str, str]:
         """Each setting (birthday may be '': not chosen yet)."""

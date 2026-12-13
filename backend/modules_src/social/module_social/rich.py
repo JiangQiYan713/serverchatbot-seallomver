@@ -93,7 +93,7 @@ def export_html(title: str, messages: list[dict[str, Any]], me: str) -> str:
         if not message["deleted"] and message["kind"] != "redpacket":
             notes = ("（已被协管隐藏）" if message["hidden"] else "") + ("（已编辑）" if message["edited"] else "")
             body += f'<span class="note">{html.escape(notes)}</span>' if notes else ""
-        side = "mine" if message["sender"] == me.casefold() else ("game" if message["kind"] == "game" else "other")
+        side = ("mine" if message["sender"] == me.casefold() else "other") + (" game" if message["kind"] == "game" else "")
         rows.append(f'<div class="msg {side}"><div class="meta">{html.escape(_who(message))} · '
                     f'{_stamp(message["created"])}</div><div class="bubble">{body}</div></div>')
     return f"""<!doctype html>
@@ -107,7 +107,8 @@ h1 {{ font-size: 18px; }} .muted {{ color: #6b7280; }}
 .meta {{ font-size: 12px; color: #6b7280; }}
 .bubble {{ background: #fff; border: 1px solid #dde1e7; border-radius: 12px; padding: 6px 10px; max-width: 75%; overflow-wrap: anywhere; }}
 .msg.mine .bubble {{ background: #dbeafe; border-color: #bfdbfe; }}
-.msg.game .bubble {{ background: #eef2f6; }}
+.msg.game .bubble {{ background: #eef2f6; border-style: dashed; }}
+.msg.game .meta {{ color: #9ca3af; }}
 .note {{ color: #6b7280; font-size: 12px; }}
 </style></head><body>
 <h1>{html.escape(title)}</h1>

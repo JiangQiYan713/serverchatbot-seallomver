@@ -2,6 +2,7 @@
 // 所有文字都用 textContent / DOM 写入，不使用 innerHTML。
 "use strict";
 import { api, el, me, openDialog } from "/assets/js/core.js";
+import { scopedSheet, siteSheet } from "/assets/js/cssscope.js";
 
 export const BASE = "/api/ext/social/";
 export const call = (method, path, body) => api(method, BASE + path, body);
@@ -107,7 +108,7 @@ export function richNode(html) {
 
 // ------------------------------------------------------------------ Markdown (+ {{变量}})
 
-const INLINE = /(\{\{\s*[a-z.]+(?:\s+[^{}\s]+){0,3}\s*\}\})|\*\*(.+?)\*\*|~~(.+?)~~|\*(.+?)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+const INLINE = /(\{\{\s*[A-Za-z0-9_.]+(?:\s+[^{}\s]+){0,3}\s*\}\})|\*\*(.+?)\*\*|~~(.+?)~~|\*(.+?)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
 
 function inline(text, variable) {
   const out = [];
@@ -180,7 +181,7 @@ export function markdown(source, variable = (t) => document.createTextNode(t)) {
 
 function profileVariable(data) {
   return (token) => {
-    const match = /^\{\{\s*([a-z.]+)((?:\s+[^{}\s]+){0,3})\s*\}\}$/.exec(token);
+    const match = /^\{\{\s*([A-Za-z0-9_.]+)((?:\s+[^{}\s]+){0,3})\s*\}\}$/.exec(token);
     if (!match) return document.createTextNode(token);
     const name = match[1];
     const words = [], named = {};
@@ -190,6 +191,12 @@ function profileVariable(data) {
     }
     const vars = data.vars || {};
     if (name === "head") return el("img", { class: "social-md-head", src: data.avatar, alt: data.name });
+    if (name.toLowerCase() === "skin_3d") {   // the owner's 3D viewer settings, not the visitor's
+      const box = el("div", { class: "social-md-skin3d" });
+      import("/assets/js/skinviewer.js").then((m) => box.append(m.skinViewer3D(data.name, data.skin3d)))
+        .catch((e) => box.replaceChildren(el("p", { class: "error", text: e.message })));
+      return box;
+    }
     if (name === "skin") return el("img", { class: "social-md-skin", src: `/api/head/${encodeURIComponent(data.name)}.png?body=1`, alt: `${data.name} 的皮肤` });
     if (name === "image" || name === "gif" || name === "file") {
       const item = (data.attachments || {})[(words[0] || "").toLowerCase()];
@@ -217,7 +224,29 @@ function profileVariable(data) {
 export function renderProfileBody(data) {
   if (!data.canView) return el("p", { class: "muted", text: `${data.name} 没有对你公开个人主页。` });
   if (!data.markdown.trim()) return el("p", { class: "muted", text: `${data.name} 还没有写个人主页。` });
-  return markdown(data.markdown, profileVariable(data));
+  const body = markdown(data.markdown, profileVariable(data));
+  return data.css ? styledProfile(body, data.css) : body;
+}
+
+// 主页外观: the profile drawn with its owner's CSS slot (cleaned by the backend), inside a
+// Shadow DOM so it styles this profile only. contain: layout paint keeps even position: fixed
+// inside the box.
+const PROFILE_FRAME = new CSSStyleSheet();
+PROFILE_FRAME.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: layout paint;
+  border-radius: var(--radius); }
+.social-profile-frame { background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); padding: 12px 16px; }`);
+
+function styledProfile(content, css) {
+  const host = el("div", { class: "social-profile-styled", "data-theme": document.documentElement.dataset.theme || "auto" });
+  const root = host.attachShadow({ mode: "open" });
+  const frame = el("div", { class: "social-profile-frame" }, content);
+  frame.style.visibility = "hidden";     // not unstyled while the sheets load
+  root.append(frame);
+  Promise.all([siteSheet("/assets/style.css"), siteSheet("/ext/social/social.css")])
+    .then(([site, social]) => { root.adoptedStyleSheets = [site, social, PROFILE_FRAME, scopedSheet(css)]; })
+    .catch(() => { root.adoptedStyleSheets = [PROFILE_FRAME]; })
+    .finally(() => { frame.style.visibility = ""; });
+  return host;
 }
 
 export async function openProfile(name, { onChange } = {}) {

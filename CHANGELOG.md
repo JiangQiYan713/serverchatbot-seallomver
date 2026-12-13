@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.4.0-alpha.1 - 2026-12-13
+
+Pre-release (alpha). Shell and plugin 2.4.0-alpha.1 (plugin: no code
+changes), module MCwebsite 2.4.0-alpha.1, social 1.3.0-alpha.1 (jcoin stays
+1.3.0-alpha.1, MCserver 1.5.0-alpha.1).
+
+Shell
+- Language files: Japanese now covers about 1840 texts (1290 added); new
+  texts in en / ja / de; zh-TW regenerated with OpenCC (s2twp).
+- `tools/theme_css.py`: regenerates the variable blocks of style.css and
+  social.css from one list (`--check` for CI / tests).
+
+MCwebsite 2.4.0-alpha.1
+- Themes: every colour that was hard-coded is now a variable (inputs,
+  shadows, backdrop, links, top bar, inventory and tooltips, medals,
+  birthdays, pins, warnings…). The three built-in looks (跟随系统 / 浅色 /
+  深色) set all of them (built-in revision 2; slots loaded from a built-in
+  look are offered the update like public CSS). Dark values are derived
+  with color-mix so old light slots stay readable.
+- The example CSS lists every variable with a note (light and dark) and
+  every customisable element, grouped by page, top bar, buttons, cards,
+  dialogs, login, overview / map, skin, inventory, leaderboards, birthdays,
+  the CSS widget, file sharing and social.
+- 生日管理: past birthdays (within `birthdays.past_days`) show as “N 天前”
+  instead of “362 天”; the column is now “距离生日”.
+- `/api/head/<name>.png?skin=1` returns the skin texture (for 3D views).
+- Refactoring (same behaviour): `js/skinviewer.js` (the 3D stage, shared
+  with module_social), `js/cssscope.js` (scoping CSS into Shadow DOM),
+  `relative_day()` / `whenText()` shared by both birthday widgets,
+  `ext.registry.viewer_settings / css_slots / css_slot` for modules.
+
+social 1.3.0-alpha.1
+- Chat: messages from game servers have grey names and dashed bubbles, web
+  messages blue names; your own game messages are on the right like your
+  web messages (also in HTML exports).
+- The emoji / format buttons above the input follow the theme (they were
+  white on light themes).
+- Profiles: `{{skin_3D}}` shows the owner's 3D skin with the owner's
+  viewer settings (background, pose, light…); it is in the template.
+  “主页外观”: the visitor's own look or one of the owner's CSS slots 1–3,
+  applied inside the profile only (Shadow DOM); external images, @import,
+  expression() and the like are removed (attachments via
+  `url("/api/ext/social/file/ID")` work).
+- New social CSS variables (`--social-web-name`, `--social-game-name`,
+  `--social-toolbar-text`, `--social-unread`…).
+- Refactoring (same behaviour): channels.py split into channels / dms /
+  packets / exports; schema migrations listed in `ADDED_COLUMNS`.
+
 ## module_social 1.2.0-alpha.2 - 2026-12-12
 
 - Privacy: “everyone except my followers” and “everyone except people I

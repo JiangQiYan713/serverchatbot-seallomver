@@ -207,6 +207,31 @@ class WebsiteAPI:
         rows = app.store.sessions_of(name)
         return max((row["last_seen"] for row in rows), default=0.0)
 
+    # ------------------------------------------------------------ appearance (2.4.0)
+
+    def viewer_settings(self, name: str) -> dict[str, Any]:
+        """The player's own 3D skin viewer settings (皮肤组件 → ⚙: background, pose…);
+        {} = the defaults."""
+        app = self._app
+        if app is None:
+            return {}
+        viewer = app.store.settings(name).get("viewer")
+        return dict(viewer) if isinstance(viewer, dict) else {}
+
+    def css_slots(self, name: str) -> list[dict[str, Any]]:
+        """The player's three CSS slots: ``slot``, ``title``, ``empty`` (not the CSS)."""
+        app = self._app
+        slots = app.store.css_slots(name) if app is not None else {}
+        return [{"slot": n, "title": slots.get(n, {}).get("title", ""),
+                 "empty": not slots.get(n, {}).get("css", "").strip()} for n in (1, 2, 3)]
+
+    def css_slot(self, name: str, slot: int) -> str:
+        """The CSS in one of the player's slots ("" when empty)."""
+        app = self._app
+        if app is None or slot not in (1, 2, 3):
+            return ""
+        return app.store.css_slots(name).get(slot, {}).get("css", "")
+
     def servers(self) -> list[dict[str, Any]]:
         """Connected data servers (``serverId``, ``displayName``, ``integrations``, ``features``)."""
         return self._app.data_servers() if self._app is not None else []

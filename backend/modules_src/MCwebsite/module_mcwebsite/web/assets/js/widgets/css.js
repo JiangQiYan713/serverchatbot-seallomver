@@ -5,6 +5,7 @@
 // 可追溯信息（版本等）；从公共库加载的槽位有新版本时可以更新、忽略这次或不再提醒。
 "use strict";
 import { codeEditor } from "../codeedit.js";
+import { scopedSheet, siteSheet } from "../cssscope.js";
 import { api, el, me, openDialog, reloadUserCss, size, time } from "../core.js";
 import { t } from "../i18n.js";
 
@@ -38,18 +39,7 @@ function metaLine(meta) {
 }
 
 // ---- 预览按钮：用这份 CSS 自己的样子（Shadow DOM 里，:root → :host）
-let baseSheet = null;
-// :root → :host, and :root[attr]:not(…) → :host([attr]:not(…)) (a compound on the host must be inside :host(…))
-const scope = (css) => css.replace(/:root((?:\[[^\]]*\]|:not\([^)]*\))*)/g, (_, rest) => (rest ? `:host(${rest})` : ":host"))
-  .replace(/@import[^;]*;/g, "");
-async function baseStyles() {
-  if (!baseSheet) {
-    baseSheet = new CSSStyleSheet();
-    const response = await fetch("/assets/style.css", { credentials: "same-origin" });
-    baseSheet.replaceSync(scope(await response.text()));
-  }
-  return baseSheet;
-}
+const baseStyles = () => siteSheet("/assets/style.css");
 const TILE = new CSSStyleSheet();
 TILE.replaceSync(`:host { display: inline-block; vertical-align: middle; }
 .tile { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--radius, 8px);
@@ -80,9 +70,8 @@ function previewTile(entry, label, active, onclick) {
   root.adoptedStyleSheets = [TILE];
   host.loadStyle = async () => {
     try {
-      const own = new CSSStyleSheet();
       const response = await fetch(entry.url, { credentials: "same-origin" });
-      own.replaceSync(scope(await response.text()));
+      const own = scopedSheet(await response.text());
       root.adoptedStyleSheets = [await baseStyles(), TILE, own];
     } catch { /* the plain button stays */ }
   };

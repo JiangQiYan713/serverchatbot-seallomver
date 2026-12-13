@@ -17,7 +17,7 @@ from aiohttp import web
 
 from ..core.http import ApiError
 from ..core.records import Session
-from .builtin import BUILTINS
+from .builtin import BUILTINS, builtin_entry, declarations
 from .meta import css_meta
 from .store import CATEGORIES
 
@@ -197,13 +197,23 @@ class CssRoutes:
             raise ApiError(404, "公共库里没有这份 CSS")
         return entry["css"], entry["name"]
 
+    def _source_entry(self, source: str) -> dict[str, Any] | None:
+        """What a slot was loaded from, as a library entry (css, name, approved, revision,
+        updated): a public entry, or a built-in look (whose revision rises when it changes)."""
+        if source.startswith("public:") and source[7:].isdigit():
+            return self.store.css_entry(int(source[7:]))
+        if source.startswith("builtin:") and source[8:] in BUILTINS:
+            return builtin_entry(source[8:])
+        return None
+
     def _slot_tracking(self, session: Session, slot: dict[str, Any] | None) -> dict[str, Any]:
-        """A slot loaded from a public entry: is a newer revision there (and not skipped / muted)?"""
-        source = (slot or {}).get("source", "")
-        if not source.startswith("public:") or not source[7:].isdigit():
+        """A slot loaded from the library: is a newer revision there (and not skipped / muted)?"""
+        if slot is None:
             return {"update": None, "noUpdates": False}
-        entry = self.store.css_entry(int(source[7:]))
-        if entry is None or not entry["approved"]:
+        entry = self._source_entry(slot.get("source", ""))
+        if entry is None:
+            return {"update": None, "noUpdates": False}
+        if not entry["approved"]:
             return {"update": None, "noUpdates": bool(slot.get("no_updates"))}
         revision = int(entry.get("revision") or 1)
         if slot["css"] == entry["css"]:
@@ -226,7 +236,7 @@ class CssRoutes:
         slots, _active = self._css_state(session.name)
         current = slots.get(slot)
         source = (current or {}).get("source", "")
-        entry = self.store.css_entry(int(source[7:])) if source.startswith("public:") and source[7:].isdigit() else None
+        entry = self._source_entry(source)
         if current is None or entry is None:
             raise ApiError(404, "这个槽位不是从公共库里加载的，或那一份已被删除")
         revision = int(entry.get("revision") or 1)
@@ -251,7 +261,10 @@ class CssRoutes:
             f"{getattr(e, 'name', '?')} {getattr(e, 'version', '') or '?'}" for e in self.website_api.extensions()]
         from app import __version__ as shell
         text = (text.replace("{{web_version}}", str(self.version)).replace("{{shell_version}}", str(shell))
-                .replace("{{modules}}", ", ".join(modules)).replace("{{date}}", time.strftime("%Y-%m-%d")))
+                .replace("{{modules}}", ", ".join(modules)).replace("{{date}}", time.strftime("%Y-%m-%d"))
+                .replace("{{light_variables}}", declarations(False, comments=True))
+                .replace("{{dark_variables_indented}}", declarations(True, "    "))
+                .replace("{{dark_variables}}", declarations(True)))
         return web.Response(text=text, content_type="text/css", charset="utf-8",
                             headers={"Content-Disposition": "attachment; filename*=UTF-8''example.css"})
 
@@ -263,7 +276,7 @@ class CssRoutes:
         css, name = self._library_css(source, session)
         self._css_state(session.name)
         self.store.save_css_slot(session.name, slot, css=css, title=name, source=source)
-        entry = self.store.css_entry(int(source[7:])) if source.startswith("public:") else None
+        entry = self._source_entry(source)
         self.store.set_css_slot_tracking(session.name, slot, source_revision=int((entry or {}).get("revision") or 0),
                                          skip_revision=0, no_updates=0)
         return web.json_response({"ok": True, **self.css_overview(session)})

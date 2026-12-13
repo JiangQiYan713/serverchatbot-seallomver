@@ -198,7 +198,9 @@ export function chatView(initial, { compact = false, onRead } = {}) {
 
   const refresh = () => poll();
   const bubble = (m) => {
-    const side = m.kind === "game" ? "game" : m.kind === "system" ? "system" : m.mine ? "mine" : "other";
+    // mine / other: whose message (own messages on the right, also those sent in game);
+    // game: sent from a Minecraft server (grey name, dashed bubble) rather than from the website
+    const side = m.kind === "system" ? "system" : (m.mine ? "mine" : "other") + (m.kind === "game" ? " game" : " web");
     const menu = el("span", { class: "social-actions" },
       m.canEdit ? el("button", { type: "button", class: "link small", text: "编辑", onclick: () => edit(m) }) : null,
       m.canDelete ? el("button", { type: "button", class: "link small", text: "删除", onclick: async () => {

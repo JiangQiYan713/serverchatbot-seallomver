@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .channels import ChannelRoutes
+from .dms import DmRoutes
+from .exports import ExportRoutes
+from .packets import PacketRoutes
 from .profiles import ProfileRoutes
 from .store import PRIVACY_CHOICES, PRIVACY_KEYS
 from .teams import TeamRoutes
@@ -33,7 +36,7 @@ PRIVACY_ITEMS = {"profile_view": "个人主页（Markdown）谁可以看", "prof
                  "birthday": "谁可以看到我的生日", "follow": "谁可以关注我", "dm": "谁可以给我发私信"}
 
 
-class SocialWeb(ProfileRoutes, ChannelRoutes, TeamRoutes):
+class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRoutes, TeamRoutes):
     name = "social"
     script = "social.js"
     static_dir = Path(__file__).resolve().parent / "web"

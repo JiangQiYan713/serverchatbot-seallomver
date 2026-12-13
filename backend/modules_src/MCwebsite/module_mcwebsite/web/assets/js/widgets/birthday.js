@@ -7,7 +7,8 @@ import { celebrate } from "../effects.js";
 
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-function whenText(entry) {
+// inDays: 0 today, > 0 coming, < 0 a few days ago (also used by 生日管理)
+export function whenText(entry) {
   if (entry.inDays === 0) return "今天 🎂";
   if (entry.inDays === 1) return "明天";
   if (entry.inDays === -1) return "昨天";

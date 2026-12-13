@@ -10,6 +10,8 @@ them, this file supplies their values:
     {{online}}                                          where the player is online now
     {{papi %player_level% server=ID}}                   a PlaceholderAPI value of the profile's player
     {{head}} {{skin}}                                   head / whole skin (front)
+    {{skin_3D}}                                         the skin in 3D, with the owner's own viewer settings
+                                                        (皮肤组件 → ⚙: background, pose, light…)
     {{image 文件名}} {{gif 文件名}} {{file 文件名}}        an attachment (picture, animated GIF, download)
     {{inventory server=ID}}                             the player's inventory (shared with whoever may see
                                                         the profile)
@@ -22,9 +24,10 @@ import lzma
 import re
 from typing import Any
 
+from .profile_css import profile_css
 from .store import GENDERS
 
-VARIABLE = re.compile(r"\{\{\s*([a-z.]+)((?:\s+[^{}\s]+){0,3})\s*\}\}")
+VARIABLE = re.compile(r"\{\{\s*([A-Za-z0-9_.]+)((?:\s+[^{}\s]+){0,3})\s*\}\}")
 PAPI = re.compile(r"%[A-Za-z0-9_]{1,60}%")
 MAX_PAPI = 10
 GENDER_NAMES = {"secret": "不愿透露", "male": "男", "female": "女", "nonbinary": "非二元"}
@@ -48,6 +51,10 @@ TEMPLATE = """# 你好，我是 {{name}} 👋
 ## 我的皮肤
 
 {{skin}}
+
+3D 皮肤（背景、动作、光照用我自己在“皮肤”组件 ⚙ 里的设置）：
+
+{{skin_3D}}
 
 ## 我的背包
 
@@ -110,7 +117,13 @@ class ProfileRoutes:
             "attachments": self._attachment_list(viewer.name),
             "quota": {"used": store.used_bytes(viewer.name), "total": self.options.quota_bytes},
             "privacy": self.store.privacy(viewer.name),
+            "cssSlot": int(profile.get("css_slot") or 0), "cssSlots": self._css_slots(viewer.name),
         }
+
+    def _css_slots(self, name: str) -> list[dict[str, Any]]:
+        """My CSS slots to choose the profile's look from (module_MCwebsite 2.4.0+)."""
+        website = self.module.website()
+        return website.css_slots(name) if website is not None and hasattr(website, "css_slots") else []
 
     def _attachment_list(self, name: str) -> list[dict[str, Any]]:
         return [{"id": a["id"], "filename": a["filename"], "kind": a["kind"], "mime": a["mime"],
@@ -129,7 +142,10 @@ class ProfileRoutes:
             if gender not in GENDERS:
                 raise self.error(400, "性别选项无效")
             status = " ".join(str(data.get("status", "")).split())[:60]
-            store.save_profile(viewer.name, markdown, gender, status)
+            css_slot = data.get("cssSlot", store.profile(viewer.name).get("css_slot") or 0)
+            if css_slot not in (0, 1, 2, 3):
+                raise self.error(400, "主页外观只能是 0（跟随查看者）或 CSS 槽位 1–3")
+            store.save_profile(viewer.name, markdown, gender, status, css_slot)
             return {"ok": True}
         if parts == ["profile", "template"]:
             return {"markdown": TEMPLATE}
@@ -166,6 +182,22 @@ class ProfileRoutes:
         result["vars"] = await self._variables(name, profile, viewer)
         result["attachments"] = {a["filename"].casefold(): a for a in self._attachment_list(name)}
         result["inventoryServers"] = sorted(self.inventory_servers(profile["markdown"]))
+        result.update(self._appearance(name, profile))
+        return result
+
+    def _appearance(self, name: str, profile: dict[str, Any]) -> dict[str, Any]:
+        """The owner's look for visitors: their 3D viewer settings (for {{skin_3D}}) and the
+        CSS of the slot chosen in 主页外观 (cleaned, see profile_css)."""
+        website = self.module.website()
+        result: dict[str, Any] = {"skin3d": {}, "css": ""}
+        if website is None:
+            return result
+        if hasattr(website, "viewer_settings") and any(
+                m.group(1).casefold() == "skin_3d" for m in VARIABLE.finditer(profile["markdown"] or "")):
+            result["skin3d"] = website.viewer_settings(name)
+        slot = int(profile.get("css_slot") or 0)
+        if slot and hasattr(website, "css_slot"):
+            result["css"] = profile_css(website.css_slot(name, slot))
         return result
 
     def _birthday_for(self, name: str, viewer: Any) -> str:

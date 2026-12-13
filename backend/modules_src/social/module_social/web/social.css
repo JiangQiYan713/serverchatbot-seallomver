@@ -3,22 +3,55 @@
    --social-mine-text / --social-other-text          气泡文字颜色
    --social-radius                                   气泡圆角
    --social-danger                                   警告色（拉黑按钮、隐藏标记），默认跟随 --danger
-   --social-packet / --social-packet-done            红包颜色
+   --social-packet / --social-packet-done            红包颜色（--social-packet-text 红包上的文字）
+   --social-unread / --social-unread-text            未读数的小圆点
+   --social-toolbar-text                             输入框上方的格式按钮、表情的颜色
    --social-highlight                                “定位到原文”时消息的高亮色
+   --social-web-name / --social-game-name           网页消息 / 游戏里发的消息的发言人名字颜色（游戏消息默认灰色）
+   消息的类名：.social-msg.mine（自己的，靠右）/ .other（别人的），再加 .web（网页发的）或 .game（游戏里发的）。
    例如 .social-msg.game .social-bubble { font-family: monospace; } 让游戏聊天用等宽字体。 */
+/* ==== 变量开始（由 css/builtin.py 的 VARIABLES 生成，测试会检查两边一致；改默认外观时请两边一起改） ==== */
 :root {
-  --social-mine: color-mix(in srgb, var(--accent) 18%, var(--card));
-  --social-other: var(--card);
-  --social-game: color-mix(in srgb, var(--muted) 12%, var(--card));
-  --social-mine-text: var(--text);
-  --social-other-text: var(--text);
-  --social-radius: 14px;
-  --social-danger: var(--danger);
-  --social-packet: #e0473c;
-  --social-packet-done: #c98b84;
-  --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);
-  --social-pinned: color-mix(in srgb, var(--accent) 7%, transparent);
+  /* 社交（module_social） */
+  --social-mine: color-mix(in srgb, var(--accent) 18%, var(--card));  /* 自己的气泡 */
+  --social-other: var(--card);  /* 别人的气泡 */
+  --social-game: color-mix(in srgb, var(--muted) 12%, var(--card));  /* 游戏里发的消息的气泡 */
+  --social-mine-text: var(--text);  /* 自己气泡的文字 */
+  --social-other-text: var(--text);  /* 别人气泡的文字 */
+  --social-web-name: var(--accent);  /* 网页消息的发言人名字 */
+  --social-game-name: var(--muted);  /* 游戏里发的消息的发言人名字（灰色） */
+  --social-radius: 14px;  /* 气泡圆角 */
+  --social-danger: var(--danger);  /* 拉黑按钮、“已隐藏”标记 */
+  --social-packet: #e0473c;  /* 红包 */
+  --social-packet-done: #c98b84;  /* 领完的红包 */
+  --social-packet-text: #ffffff;  /* 红包上的文字 */
+  --social-unread: var(--danger);  /* 未读数的小圆点 */
+  --social-unread-text: #ffffff;  /* 未读数的文字 */
+  --social-toolbar-text: var(--text);  /* 输入框上方的格式按钮和表情 */
+  --social-highlight: color-mix(in srgb, var(--accent) 30%, transparent);  /* “定位到原文”时消息的高亮 */
+  --social-pinned: color-mix(in srgb, var(--accent) 7%, transparent);  /* 私信列表里置顶的对话 */
 }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    /* 社交（module_social） */
+    --social-mine: color-mix(in srgb, var(--accent) 30%, var(--card));
+    --social-other: color-mix(in srgb, var(--card) 92%, var(--text));
+    --social-web-name: var(--link);
+    --social-packet: #c93a30;
+    --social-packet-done: #7a4f4a;
+    --social-pinned: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+}
+:root[data-theme="dark"] {
+  /* 社交（module_social） */
+  --social-mine: color-mix(in srgb, var(--accent) 30%, var(--card));
+  --social-other: color-mix(in srgb, var(--card) 92%, var(--text));
+  --social-web-name: var(--link);
+  --social-packet: #c93a30;
+  --social-packet-done: #7a4f4a;
+  --social-pinned: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* ==== 变量结束 ==== */
 .social-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
 .social-chat-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .social-chat-head .row { margin-left: auto; }
@@ -41,9 +74,11 @@
 .social-bubble { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: var(--social-radius);
   border: 1px solid var(--border); background: var(--social-other); color: var(--social-other-text);
   overflow-wrap: anywhere; white-space: normal; line-height: 1.45; text-align: left; }
-.social-msg.other .social-bubble, .social-msg.game .social-bubble { border-top-left-radius: 4px; }
+.social-msg.other .social-bubble { border-top-left-radius: 4px; }
 .social-msg.mine .social-bubble { background: var(--social-mine); color: var(--social-mine-text); border-top-right-radius: 4px; }
-.social-msg.game .social-bubble { background: var(--social-game); border-style: dashed; }
+.social-msg.game .social-bubble { background: var(--social-game); color: var(--social-other-text); border-style: dashed; }
+.social-msg.web .social-name { color: var(--social-web-name); }
+.social-msg.game .social-name { color: var(--social-game-name); }
 .social-server { padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .social-actions { display: none; gap: 6px; }
 .social-msg:hover .social-actions, .social-msg:focus-within .social-actions { display: inline-flex; }
@@ -74,6 +109,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 
 .social-composer { display: grid; gap: 4px; }
 .social-toolbar { position: relative; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.social-toolbar > button.ghost { color: var(--social-toolbar-text); }
 .social-format.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .social-hint { margin: 0; }
 /* the toolbar sits at the bottom of the chat: pop-ups open upwards so the card does not cut them off */
@@ -83,7 +119,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-palette { display: grid; grid-template-columns: repeat(8, 20px); gap: 4px; }
 .social-color-box input[type=color] { width: 32px; height: 24px; padding: 0; border: 1px solid var(--border); }
 .social-emoji-box { display: grid; grid-template-columns: repeat(11, 28px); gap: 2px; max-width: 340px; }
-.social-emoji { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; background: transparent;
+/* 表情是按钮：按钮默认用主题色上的文字颜色（白色），浅色主题下会看不见，所以这里用正文颜色 */
+.social-emoji { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; background: transparent; color: var(--social-toolbar-text);
   border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
 .social-emoji:hover { border-color: var(--border); background: var(--bg); }
 .social-emoji-row { display: inline-flex; flex-wrap: wrap; gap: 2px; }
@@ -100,7 +137,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-send { justify-content: flex-end; align-items: center; }
 .social-join { text-align: center; margin: auto; }
 
-.social-packet { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--social-packet); color: #fff;
+.social-packet { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--social-packet); color: var(--social-packet-text);
   border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer; min-width: 180px; }
 .social-packet.done { background: var(--social-packet-done); }
 .social-packet-icon { font-size: 26px; }
@@ -115,6 +152,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-markdown pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow-x: auto; }
 .social-md-head { width: 64px; height: 64px; image-rendering: pixelated; }
 .social-md-skin { width: 96px; height: 192px; image-rendering: pixelated; }
+.social-md-skin3d { display: flex; width: min(100%, 320px); height: 380px; margin: 8px 0; }
+.social-md-skin3d .skin3d { flex: 1; }
+.social-profile-styled { margin: -4px 0; }
 .social-md-image { max-width: 100%; border-radius: 6px; }
 .social-md-var { font-weight: 600; }
 .social-md-token { color: var(--accent); }
@@ -145,7 +185,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-conversations li.active .social-conversation { border-color: var(--accent); }
 .social-conversation-text { display: grid; min-width: 0; }
 .social-conversation-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.social-unread { margin-left: auto; background: var(--danger); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 12px; }
+.social-unread { margin-left: auto; background: var(--social-unread); color: var(--social-unread-text); border-radius: 999px; padding: 0 6px; font-size: 12px; }
 .social-dm-pane { min-height: 0; display: flex; flex-direction: column; }
 
 .social-privacy { display: grid; gap: 8px; }

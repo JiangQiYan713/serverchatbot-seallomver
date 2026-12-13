@@ -1,3 +1,3 @@
 """Matrix–Minecraft bridge backend."""
 
-__version__ = "2.3.0-alpha.1"
+__version__ = "2.4.0-alpha.1"

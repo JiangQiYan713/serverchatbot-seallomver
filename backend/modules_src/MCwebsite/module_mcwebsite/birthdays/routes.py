@@ -43,6 +43,13 @@ def days_since(month: int, day: int, today: date) -> int:
     return (today - last).days
 
 
+def relative_day(month: int, day: int, today: date, past_days: int) -> int:
+    """Days to the birthday (0 = today), or minus the days since it when that was at most
+    ``past_days`` ago, so lists show "3 天前" instead of "362 天后"."""
+    ago = days_since(month, day, today)
+    return -ago if 0 < ago <= past_days else days_until(month, day, today)
+
+
 def valid_day(month: Any, day: Any) -> tuple[int, int]:
     if not isinstance(month, int) or not isinstance(day, int) or isinstance(month, bool) or isinstance(day, bool):
         raise ApiError(400, "请选择月份和日期")
@@ -88,13 +95,8 @@ class BirthdayRoutes:
         mine = self.store.birthday(session.name)
         coming = []
         for entry in self.store.birthdays():
-            left = days_until(entry["month"], entry["day"], today)
-            ago = days_since(entry["month"], entry["day"], today)
-            if left <= self.options.birthdays_upcoming_days:
-                offset = left
-            elif 0 < ago <= self.options.birthdays_past_days:
-                offset = -ago          # a birthday a few days ago: "3 天前"
-            else:
+            offset = relative_day(entry["month"], entry["day"], today, self.options.birthdays_past_days)
+            if offset > self.options.birthdays_upcoming_days:
                 continue
             if not self.birthday_visible_to(entry, session):
                 continue
@@ -152,7 +154,8 @@ class BirthdayRoutes:
     async def _widget_birthdays(self, session: Session) -> dict[str, Any]:
         today = self._today()
         entries = [{"name": e["name"], "month": e["month"], "day": e["day"], "public": bool(e["public"]),
-                    "inDays": days_until(e["month"], e["day"], today)} for e in self.store.birthdays()]
+                    "inDays": relative_day(e["month"], e["day"], today, self.options.birthdays_past_days)}
+                   for e in self.store.birthdays()]
         entries.sort(key=lambda e: (e["inDays"], e["name"].casefold()))
         return {
             "birthdays": entries,

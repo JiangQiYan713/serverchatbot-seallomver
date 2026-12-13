@@ -107,6 +107,11 @@ class HeadRoutes:
         name = request.match_info["name"].removesuffix(".png")
         if not PLAYER_NAME.fullmatch(name):
             raise ApiError(400, "玩家名无效")
+        if request.query.get("skin") == "1":     # the skin texture itself (for 3D views such as {{skin_3D}})
+            png = await self.skin_texture(name)
+            if png is None:
+                raise ApiError(404, "这个玩家没有可用的皮肤")
+            return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
         png = await (self.body_png(name) if request.query.get("body") == "1" else self.head_png(name))
         return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -136,6 +141,17 @@ class HeadRoutes:
             png, texture = default_head(), ""
         self.store.save_head(key, png, texture)
         return png
+
+    async def skin_texture(self, name: str) -> bytes | None:
+        """The player's skin PNG (64×64 or legacy 64×32), cached like heads; None: none found."""
+        key = name + "#skin"
+        cached = self.store.head(key)
+        wanted = self.store.known_texture(name)
+        if cached is not None and (cached[1] == wanted or not wanted) and time.time() - cached[2] < FRESH_SECONDS:
+            return cached[0] or None
+        skin, texture = await self._skin_of(name, wanted)
+        self.store.save_head(key, skin or b"", texture)
+        return skin
 
     async def _skin_of(self, name: str, texture: str) -> tuple[bytes | None, str]:
         if texture:

@@ -1,54 +1,171 @@
 /* MatrixChatBridge 网页默认样式。玩家可以在“自定义 CSS”组件里覆盖这些变量和规则；
    服主可以直接修改 DataAndConfig/data_MCwebsite/web/ 下的文件（模块更新时不会覆盖改过的文件）。 */
+/* ==== 变量开始（由 css/builtin.py 的 VARIABLES 生成，测试会检查两边一致；改默认外观时请两边一起改） ==== */
 :root {
-  --bg: #f4f5f7;
-  --card: #ffffff;
-  --text: #1d2129;
-  --muted: #6b7280;
-  --border: #e3e5e8;
-  --accent: #3b82f6;
-  --accent-text: #ffffff;
-  --danger: #dc2626;
-  --ok: #16a34a;
-  --radius: 10px;
-  --gap: 16px;
-  --cell-gap: 6px;          /* 组件与网格线之间的间隙（组件箱里可以关掉） */
-  --grid-line: rgb(59 130 246 / .25);
-  --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  /* CSS 编辑区的配色（类似 Notepad++ 的默认样式） */
-  --code-bg: var(--card); --code-text: var(--text); --code-gutter-bg: var(--bg); --code-gutter-text: var(--muted);
-  --code-font: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
-  --code-comment: #008000; --code-selector: #0000ff; --code-tag: #800000; --code-pseudo: #8000ff;
-  --code-property: #b5651d; --code-value: #0451a5; --code-number: #ff4500; --code-color: #c71585;
-  --code-string: #808080; --code-atrule: #af00db; --code-variable: #267f99; --code-important: #dc2626;
-  --code-punct: var(--muted);
+  /* 基础颜色 */
+  --bg: #f4f5f7;  /* 页面背景 */
+  --card: #ffffff;  /* 组件卡片、弹窗背景 */
+  --text: #1d2129;  /* 文字 */
+  --muted: #6b7280;  /* 次要文字（说明、时间等） */
+  --border: #e3e5e8;  /* 边框、分隔线 */
+  --accent: #3b82f6;  /* 主题色：按钮、选中的标签 */
+  --accent-text: #ffffff;  /* 主题色上面的文字（按钮文字） */
+  --link: var(--accent);  /* 链接 */
+  --danger: #dc2626;  /* 删除、错误 */
+  --danger-text: #ffffff;  /* 红色按钮上的文字 */
+  --ok: #16a34a;  /* 成功、在线 */
+  --warn: #d97706;  /* 警告、待审核 */
+  /* 页面元素 */
+  --topbar-bg: var(--card);  /* 顶栏背景 */
+  --input-bg: var(--card);  /* 输入框背景 */
+  --input-text: var(--text);  /* 输入框文字 */
+  --input-border: var(--border);  /* 输入框边框 */
+  --inline-code-bg: var(--bg);  /* 文字里的 `代码` 底色 */
+  --card-shadow: none;  /* 组件卡片的阴影，例如 0 2px 8px rgb(0 0 0 / .08) */
+  --popup-shadow: 0 8px 24px rgb(0 0 0 / .18);  /* 弹出菜单、浮层的阴影 */
+  --backdrop: rgb(0 0 0 / .4);  /* 弹窗后面的遮罩 */
+  --design-shade: rgb(110 118 128 / .45);  /* 组件箱编辑时组件上的灰色蒙版 */
+  --grid-line: rgb(59 130 246 / .25);  /* 组件箱的网格线 */
+  /* 形状与字体 */
+  --radius: 10px;  /* 卡片和弹窗的圆角 */
+  --button-radius: 8px;  /* 按钮圆角 */
+  --input-radius: 8px;  /* 输入框圆角 */
+  --gap: 16px;  /* 大块之间的间距 */
+  --cell-gap: 6px;  /* 组件与网格线之间的间隙（组件箱里可以关掉） */
+  --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;  /* 字体 */
+  /* 皮肤与背包 */
+  --skin-bg: #2b3038;  /* 3D 皮肤预览的背景（皮肤组件里还能单独设置） */
+  --inv-panel: #c6c6c6;  /* 背包底色（游戏界面的灰色） */
+  --inv-slot: #8b8b8b;  /* 物品格 */
+  --inv-slot-shadow: #373737;  /* 物品格左上的暗边 */
+  --inv-slot-light: #ffffff;  /* 物品格右下的亮边、选中框 */
+  --inv-count: #ffffff;  /* 物品数量 */
+  --inv-text: #222222;  /* 没有材质时格子里的文字 */
+  --tooltip-bg: rgb(16 0 16 / .94);  /* 物品悬停说明的背景 */
+  --tooltip-border: #2a0a5e;  /* 物品悬停说明的边框 */
+  --tooltip-text: #ffffff;  /* 物品悬停说明的文字 */
+  /* 排行榜与生日 */
+  --gold: #f5c542;  /* 排行榜第 1 名 */
+  --silver: #c9ced6;  /* 第 2 名 */
+  --bronze: #d79a63;  /* 第 3 名 */
+  --medal-text: #222222;  /* 名次圆点上的数字 */
+  --birthday: #f5c542;  /* 生日当天的高亮 */
+  --birthday-banner: linear-gradient(90deg, #ff9a9e, #fad0c4, #fbc2eb, #a6c1ee);  /* 生日横幅 */
+  --birthday-banner-text: #3b1f2b;  /* 生日横幅的文字 */
+  --pin: #b45309;  /* “置顶”标记的文字 */
+  --pin-border: #f59e0b;  /* “置顶”标记的边框 */
+  /* CSS 编辑区 */
+  --code-bg: var(--card);  /* 编辑区背景 */
+  --code-text: var(--text);  /* 编辑区文字 */
+  --code-gutter-bg: var(--bg);  /* 行号栏背景 */
+  --code-gutter-text: var(--muted);  /* 行号 */
+  --code-font: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;  /* 编辑区字体 */
+  --code-comment: #008000;  /* 注释 */
+  --code-selector: #0000ff;  /* .类名 #id */
+  --code-tag: #800000;  /* 元素名 body、button */
+  --code-pseudo: #8000ff;  /* :hover ::before */
+  --code-property: #b5651d;  /* 属性名 color */
+  --code-value: #0451a5;  /* 值 auto、solid */
+  --code-number: #ff4500;  /* 数字和单位 12px */
+  --code-color: #c71585;  /* 颜色 #fff */
+  --code-string: #808080;  /* 字符串 */
+  --code-atrule: #af00db;  /* @media @keyframes */
+  --code-variable: #267f99;  /* --变量 */
+  --code-important: #dc2626;  /* !important */
+  --code-punct: var(--muted);  /* 标点 */
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
-    --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038;
-    --code-comment: #6a9955; --code-selector: #d7ba7d; --code-tag: #569cd6; --code-pseudo: #c586c0;
-    --code-property: #9cdcfe; --code-value: #ce9178; --code-number: #b5cea8; --code-color: #f48fb1;
-    --code-string: #ce9178; --code-atrule: #c586c0; --code-variable: #4fc1ff; --code-important: #f87171;
+    /* 基础颜色 */
+    --bg: #111317;
+    --card: #1b1e24;
+    --text: #e6e8eb;
+    --muted: #9aa1ab;
+    --border: #2b3038;
+    --accent: #3b82f6;
+    --link: #60a5fa;
+    --danger: #ef4444;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    /* 页面元素 */
+    --input-bg: color-mix(in srgb, var(--card) 60%, var(--bg));
+    --input-border: color-mix(in srgb, var(--border) 85%, var(--text));
+    --popup-shadow: 0 8px 24px rgb(0 0 0 / .5);
+    --backdrop: rgb(0 0 0 / .6);
+    --design-shade: rgb(20 22 26 / .55);
+    --grid-line: rgb(96 165 250 / .3);
+    /* 皮肤与背包 */
+    --skin-bg: #0c0e11;
+    /* 排行榜与生日 */
+    --birthday: #d4a72c;
+    --pin: #fbbf24;
+    --pin-border: #d97706;
+    /* CSS 编辑区 */
+    --code-comment: #6a9955;
+    --code-selector: #d7ba7d;
+    --code-tag: #569cd6;
+    --code-pseudo: #c586c0;
+    --code-property: #9cdcfe;
+    --code-value: #ce9178;
+    --code-number: #b5cea8;
+    --code-color: #f48fb1;
+    --code-string: #ce9178;
+    --code-atrule: #c586c0;
+    --code-variable: #4fc1ff;
+    --code-important: #f87171;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #111317; --card: #1b1e24; --text: #e6e8eb; --muted: #9aa1ab; --border: #2b3038;
-    --code-comment: #6a9955; --code-selector: #d7ba7d; --code-tag: #569cd6; --code-pseudo: #c586c0;
-    --code-property: #9cdcfe; --code-value: #ce9178; --code-number: #b5cea8; --code-color: #f48fb1;
-    --code-string: #ce9178; --code-atrule: #c586c0; --code-variable: #4fc1ff; --code-important: #f87171;
+  /* 基础颜色 */
+  --bg: #111317;
+  --card: #1b1e24;
+  --text: #e6e8eb;
+  --muted: #9aa1ab;
+  --border: #2b3038;
+  --accent: #3b82f6;
+  --link: #60a5fa;
+  --danger: #ef4444;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  /* 页面元素 */
+  --input-bg: color-mix(in srgb, var(--card) 60%, var(--bg));
+  --input-border: color-mix(in srgb, var(--border) 85%, var(--text));
+  --popup-shadow: 0 8px 24px rgb(0 0 0 / .5);
+  --backdrop: rgb(0 0 0 / .6);
+  --design-shade: rgb(20 22 26 / .55);
+  --grid-line: rgb(96 165 250 / .3);
+  /* 皮肤与背包 */
+  --skin-bg: #0c0e11;
+  /* 排行榜与生日 */
+  --birthday: #d4a72c;
+  --pin: #fbbf24;
+  --pin-border: #d97706;
+  /* CSS 编辑区 */
+  --code-comment: #6a9955;
+  --code-selector: #d7ba7d;
+  --code-tag: #569cd6;
+  --code-pseudo: #c586c0;
+  --code-property: #9cdcfe;
+  --code-value: #ce9178;
+  --code-number: #b5cea8;
+  --code-color: #f48fb1;
+  --code-string: #ce9178;
+  --code-atrule: #c586c0;
+  --code-variable: #4fc1ff;
+  --code-important: #f87171;
   color-scheme: dark;
 }
-
+/* ==== 变量结束 ==== */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); }
 h2, h3 { margin: 0 0 8px; font-weight: 600; }
 h2 { font-size: 18px; }
 h3 { font-size: 15px; }
-code { font-size: 13px; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
-a { color: var(--accent); }
+code { font-size: 13px; background: var(--inline-code-bg); padding: 1px 4px; border-radius: 4px; }
+a { color: var(--link); }
 .muted { color: var(--muted); }
 .center { text-align: center; }
 .error { color: var(--danger); min-height: 1.5em; margin: 8px 0 0; }
@@ -61,21 +178,21 @@ button, a.button, .file, .chip, .badge, .tab, label.check, label.inline, th, .st
 
 button, .file {
   font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
-  border-radius: 8px; padding: 6px 14px; cursor: pointer;
+  border-radius: var(--button-radius); padding: 6px 14px; cursor: pointer;
 }
 button.ghost, .file { background: transparent; color: var(--text); border-color: var(--border); }
 button:disabled { opacity: .5; cursor: default; }
 .file input { display: none; }
 input, select, textarea {
-  font: inherit; color: var(--text); background: var(--card);
-  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
+  font: inherit; color: var(--input-text); background: var(--input-bg);
+  border: 1px solid var(--input-border); border-radius: var(--input-radius); padding: 7px 10px; width: 100%;
 }
 textarea { font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; }
 select { width: auto; }
 
 .topbar {
   display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5;
-  padding: 8px 20px; background: var(--card); border-bottom: 1px solid var(--border);
+  padding: 8px 20px; background: var(--topbar-bg); border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 600; white-space: nowrap; }
 .tabs-bar { flex: 1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; min-width: 0; }
@@ -116,11 +233,11 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
 .register-quiz li > p { margin: 10px 0 4px; }
 .login fieldset { display: grid; gap: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .login fieldset[disabled] { opacity: .55; }
-.login .ok { color: var(--ok, #2e9d5b); }
+.login .ok { color: var(--ok); }
 button.link { background: none; border: none; color: var(--accent); padding: 0 4px; cursor: pointer; text-decoration: underline; }
 .login .notice { background: var(--card); border: 1px solid var(--border); padding: 10px; border-radius: 8px; }
 
-.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--card-shadow); }
 .card header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; gap: 8px; }
 .card header .tier { font-size: 12px; color: var(--muted); }
 
@@ -167,7 +284,7 @@ button.small { padding: 2px 8px; font-size: 13px; }
 /* 编辑时组件照常显示内容，上面盖一层灰色蒙版（鼠标点不到组件），用来按真实内容判断尺寸 */
 .design-preview { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .design-preview > .card-body { overflow: hidden; }
-.design-shade { position: absolute; inset: -2px; background: rgba(110, 118, 128, 0.45); border-radius: 6px;
+.design-shade { position: absolute; inset: -2px; background: var(--design-shade); border-radius: 6px;
   display: flex; align-items: flex-end; justify-content: center; padding: 6px; cursor: default; }
 .design-shade-text { font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.45); border-radius: 6px; padding: 2px 8px;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -185,7 +302,7 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .owner-box { display: grid; gap: 6px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; }
 .owner-box.elevated { border-style: solid; border-color: var(--accent); }
 .owner-box input { flex: 1; min-width: 0; }
-button.danger:not(.ghost) { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.danger:not(.ghost) { background: var(--danger); border-color: var(--danger); color: var(--danger-text); }
 .big { font-size: 32px; font-weight: 600; line-height: 1.1; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 dl.kv dt { color: var(--muted); }
@@ -216,7 +333,7 @@ dialog.panel-dialog[open] { display: flex; flex-direction: column; overflow: hid
   .panel-dialog > .dialog-head, .dialog-body, .dialog-foot { padding-left: 12px; padding-right: 12px; }
   .dialog-tools { padding: 6px 12px 0; }
 }
-dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog::backdrop { background: var(--backdrop); }
 dialog.wide { width: min(860px, 96vw); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .dialog-head h2 { margin: 0; }
@@ -230,7 +347,7 @@ button.danger { color: var(--danger); }
 
 /* 3D 皮肤 */
 .skin-widget { display: flex; flex-direction: column; gap: 8px; height: 100%; }
-.skin3d { position: relative; flex: 1; min-height: 180px; border-radius: 8px; overflow: hidden; background: #2b3038; }
+.skin3d { position: relative; flex: 1; min-height: 180px; border-radius: 8px; overflow: hidden; background: var(--skin-bg); }
 .skin3d-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .skin3d .gear { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; font-size: 18px;
   line-height: 30px; border-radius: 50%; background: rgb(0 0 0 / .35); border-color: transparent; color: #fff; }
@@ -278,28 +395,28 @@ button.danger { color: var(--danger); }
 .tab { background: transparent; color: var(--text); border-color: var(--border); padding: 3px 12px; }
 .tab.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .inv-panel { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start;
-  background: #c6c6c6; padding: 10px; border-radius: 6px; width: max-content; max-width: 100%; overflow-x: auto; }
+  background: var(--inv-panel); padding: 10px; border-radius: 6px; width: max-content; max-width: 100%; overflow-x: auto; }
 .armor { display: grid; gap: 2px; }
 .armor .offhand { margin-top: 8px; }
 /* 界面尺寸和游戏里的“界面尺寸”一样：1 格 = 18 × 尺寸 像素（物品 16 × 尺寸），默认 2，窄屏自动缩小 */
 .inventory { --gui: var(--inv-gui, 2); --slot: calc(var(--gui) * 18px); }
 .slots { display: grid; grid-template-columns: repeat(9, var(--slot)); gap: 2px; }
 .hotbar-gap { height: calc(var(--slot) / 4.5); }
-.slot { --edge: max(1px, calc(var(--slot) / 18)); position: relative; width: var(--slot); height: var(--slot); background: #8b8b8b;
-  border: var(--edge) solid; border-color: #373737 #fff #fff #373737; display: grid; place-items: center; }
-.slot.selected { outline: 2px solid #fff; outline-offset: 1px; }
+.slot { --edge: max(1px, calc(var(--slot) / 18)); position: relative; width: var(--slot); height: var(--slot); background: var(--inv-slot);
+  border: var(--edge) solid; border-color: var(--inv-slot-shadow) var(--inv-slot-light) var(--inv-slot-light) var(--inv-slot-shadow); display: grid; place-items: center; }
+.slot.selected { outline: 2px solid var(--inv-slot-light); outline-offset: 1px; }
 .slot img { width: calc(var(--slot) - 2 * var(--edge)); height: calc(var(--slot) - 2 * var(--edge)); image-rendering: pixelated; }
 @media (max-width: 480px) {
   .inventory { --gui: var(--inv-gui, 1.6); }
   .inv-panel { padding: 6px; gap: 6px; }
 }
-.slot .count { position: absolute; right: 1px; bottom: -2px; color: #fff; font: 600 calc(var(--slot) * .36)/1 var(--font);
+.slot .count { position: absolute; right: 1px; bottom: -2px; color: var(--inv-count); font: 600 calc(var(--slot) * .36)/1 var(--font);
   text-shadow: calc(var(--slot) / 18) calc(var(--slot) / 18) 0 #3f3f3f; }
 .inv-scale { display: flex; gap: 4px; align-items: center; margin-left: auto; font-size: 13px; }
 .inv-scale button { padding: 1px 8px; font-size: 13px; }
 .inv-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .inv-head .tabs { margin-bottom: 0; }
-.slot .slot-text { font-size: clamp(9px, calc(var(--slot) * .3), 16px); color: #222; text-align: center; line-height: 1.1; }
+.slot .slot-text { font-size: clamp(9px, calc(var(--slot) * .3), 16px); color: var(--inv-text); text-align: center; line-height: 1.1; }
 .slot .slot-hint { font-size: 10px; color: #555; }
 .slot .durability { position: absolute; left: calc(var(--slot) / 12); right: calc(var(--slot) / 12); bottom: calc(var(--slot) / 18);
   height: max(2px, calc(var(--slot) / 12)); background: #000; }
@@ -323,7 +440,7 @@ button.danger { color: var(--danger); }
 .recipe-arrow { font-size: 22px; color: var(--muted); }
 .banner-recipe .slot { --slot: 40px; }
 .item-tooltip { position: fixed; z-index: 10; max-width: 280px; padding: 6px 8px; display: grid; gap: 2px;
-  background: rgb(16 0 16 / .94); color: #fff; border: 2px solid #2a0a5e; border-radius: 4px; font-size: 13px;
+  background: var(--tooltip-bg); color: var(--tooltip-text); border: 2px solid var(--tooltip-border); border-radius: 4px; font-size: 13px;
   pointer-events: none; }
 .item-tooltip .enchanted { color: #55ffff; }
 .item-tooltip .ench { color: #aaaaaa; }
@@ -375,9 +492,9 @@ table.audit td, table.audit th { font-size: 13px; }
 .status { font-size: 12px; margin-left: 6px; }
 .status.yes { color: var(--ok); }
 .status.no { color: var(--danger); }
-.status.warn { color: #d97706; font-weight: 600; }
+.status.warn { color: var(--warn); font-weight: 600; }
 .status.muted { color: var(--muted); }
-.badge.warn { color: #d97706; border-color: #d97706; }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
 .badge.cat-required { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 .badge.cat-optional { color: var(--accent); border-color: var(--accent); }
 .plugin-table tr.disabled td { opacity: .6; }
@@ -394,7 +511,7 @@ table.audit td, table.audit th { font-size: 13px; }
 .css-list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--border);
   border-radius: 8px; flex-wrap: wrap; align-items: center; }
 .css-list li.current { border-color: var(--accent); }
-.css-list li.pending { border-style: dashed; border-color: #d97706; }
+.css-list li.pending { border-style: dashed; border-color: var(--warn); }
 .css-list .badge { margin-left: 6px; }
 .css-entry { min-width: 0; flex: 1 1 14em; }
 .css-entry-title { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; }
@@ -402,7 +519,7 @@ table.audit td, table.audit th { font-size: 13px; }
 .slot.container { cursor: zoom-in; }
 .slot.container::before { content: ""; position: absolute; left: 2px; top: 2px; width: 5px; height: 5px;
   border-radius: 50%; background: #ffd23f; box-shadow: 0 0 2px #000; }
-.container-view .main-inv { background: var(--container, #c6c6c6); padding: 8px; border-radius: 6px; width: max-content; max-width: 100%; overflow-x: auto; }
+.container-view .main-inv { background: var(--container, var(--inv-panel)); padding: 8px; border-radius: 6px; width: max-content; max-width: 100%; overflow-x: auto; }
 .item-tooltip .effect { color: #5555ff; }
 .item-tooltip .hidden-ench { color: #777; }
 .item-tooltip .hint { color: #ffd23f; font-size: 12px; }
@@ -446,10 +563,10 @@ table.audit td, table.audit th { font-size: 13px; }
 .lb-row { display: grid; grid-template-columns: 1.8em minmax(9.5em, 1fr) minmax(5em, max-content); gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; }
 .lb-row.mine { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
 .lb-pos { text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
-.lb-row.gold .lb-pos, .lb-row.silver .lb-pos, .lb-row.bronze .lb-pos { color: #222; border-radius: 50%; font-weight: 700; font-size: 12px; line-height: 1.6em; }
-.lb-row.gold .lb-pos { background: #f5c542; }
-.lb-row.silver .lb-pos { background: #c9ced6; }
-.lb-row.bronze .lb-pos { background: #d79a63; }
+.lb-row.gold .lb-pos, .lb-row.silver .lb-pos, .lb-row.bronze .lb-pos { color: var(--medal-text); border-radius: 50%; font-weight: 700; font-size: 12px; line-height: 1.6em; }
+.lb-row.gold .lb-pos { background: var(--gold); }
+.lb-row.silver .lb-pos { background: var(--silver); }
+.lb-row.bronze .lb-pos { background: var(--bronze); }
 .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-value { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .lb-me { display: flex; gap: 8px; align-items: baseline; border-top: 1px dashed var(--border); padding-top: 6px; font-size: 13px; }
@@ -502,33 +619,34 @@ table.audit td, table.audit th { font-size: 13px; }
 .birthday h3 { margin-top: 10px; }
 .birthday .check { margin-top: 6px; font-size: 14px; }
 .birthday-today { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px;
-  background: color-mix(in srgb, #f5c542 25%, var(--card)); border: 1px solid #f5c542; }
+  background: color-mix(in srgb, var(--birthday) 25%, var(--card)); border: 1px solid var(--birthday); }
 .birthday-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
 .birthday-list li { display: grid; grid-template-columns: minmax(8em, 1fr) max-content max-content; gap: 10px; align-items: center;
   padding: 3px 6px; border-radius: 6px; }
 .birthday-list li.muted { display: block; }
 .birthday-list li.past { opacity: .65; }
-.birthday-list li.today { background: color-mix(in srgb, #f5c542 25%, transparent); font-weight: 600; }
+.birthday-list li.today { background: color-mix(in srgb, var(--birthday) 25%, transparent); font-weight: 600; }
 .birthday-list li.mine { outline: 1px dashed var(--accent); }
 .birthday-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .birthday-when { white-space: nowrap; text-align: right; }
 .birthday-banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; gap: 10px;
   align-items: center; padding: 10px 14px 10px 18px; border-radius: 999px; font-size: 16px; font-weight: 600;
-  background: linear-gradient(90deg, #ff9a9e, #fad0c4, #fbc2eb, #a6c1ee); color: #3b1f2b; box-shadow: 0 6px 24px rgb(0 0 0 / .2);
+  background: var(--birthday-banner); color: var(--birthday-banner-text); box-shadow: 0 6px 24px rgb(0 0 0 / .2);
   max-width: calc(100vw - 24px); transition: opacity 1s; }
 .birthday-banner.fade { opacity: 0; }
-.birthday-banner button { color: #3b1f2b; border-color: transparent; }
+.birthday-banner button { color: var(--birthday-banner-text); border-color: transparent; }
 .birthday-cake { font-size: 22px; animation: cake 1.2s ease-in-out infinite alternate; }
 @keyframes cake { from { transform: rotate(-10deg) scale(1); } to { transform: rotate(10deg) scale(1.15); } }
 .birthday-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
-.badge.pin { color: #b45309; border-color: #f59e0b; margin-right: 6px; }
+.badge.pin { color: var(--pin); border-color: var(--pin-border); margin-right: 6px; }
 .share-card .badge.pin { justify-self: start; }
 .birthday-mine { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 16px; }
-.birthday-table tr.today td { background: color-mix(in srgb, #f5c542 22%, transparent); }
+.birthday-table tr.past td { opacity: .65; }
+.birthday-table tr.today td { background: color-mix(in srgb, var(--birthday) 22%, transparent); }
 .gift-list li { align-items: flex-start; }
 /* 组件箱：组件依赖（OP / owner 点标题栏的“依赖”展开） */
 .design-deps { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; padding: 8px 10px; font-size: 13px;
-  background: var(--card); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); }
+  background: var(--card); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--popup-shadow); }
 .design-deps p { margin: 0 0 4px; }
 .design-deps p:last-child { margin-bottom: 0; }
 .card-tools button.active { border-color: var(--accent); color: var(--accent); }
@@ -587,7 +705,7 @@ table.audit td, table.audit th { font-size: 13px; }
 .lang-slot { position: relative; margin-left: 8px; }
 .lang-button { white-space: nowrap; }
 .lang-menu { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 50; display: grid; min-width: 140px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); padding: 4px; }
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--popup-shadow); padding: 4px; }
 .lang-menu button { text-align: left; background: transparent; color: var(--text); border: 0; border-radius: 6px; padding: 6px 10px; }
 .lang-menu button:hover, .lang-menu button.active { background: var(--bg); }
 .lang-menu button.active { font-weight: 600; }

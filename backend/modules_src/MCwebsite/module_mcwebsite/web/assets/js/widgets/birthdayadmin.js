@@ -3,6 +3,7 @@
 "use strict";
 import { codeEditor } from "../codeedit.js";
 import { api, el, openDialog, time } from "../core.js";
+import { whenText } from "./birthday.js";
 
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -99,10 +100,10 @@ export function renderBirthdayAdmin(data, { reload } = {}) {
   function draw() {
     const needle = search.value.trim().toLowerCase();
     const rows = data.birthdays.filter((b) => !needle || b.name.toLowerCase().includes(needle));
-    table.replaceChildren(el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "生日" }), el("th", { text: "还有" }), el("th", { text: "公开" }), el("th", {})),
-      ...rows.map((b) => el("tr", { class: b.inDays === 0 ? "today" : "" },
+    table.replaceChildren(el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "生日" }), el("th", { text: "距离生日" }), el("th", { text: "公开" }), el("th", {})),
+      ...rows.map((b) => el("tr", { class: b.inDays === 0 ? "today" : b.inDays < 0 ? "past" : "" },
         el("td", { text: b.name }), el("td", { class: "nowrap", text: `${b.month} 月 ${b.day} 日` }),
-        el("td", { class: "nowrap", text: b.inDays === 0 ? "今天 🎂" : `${b.inDays} 天` }),
+        el("td", { class: "nowrap", text: whenText(b) }),
         el("td", { text: b.public ? "是" : "否" }),
         el("td", {}, el("span", { class: "skin-actions" },
           el("button", { type: "button", class: "ghost small", text: "修改", onclick: () => birthdayDialog(b, refresh) }),

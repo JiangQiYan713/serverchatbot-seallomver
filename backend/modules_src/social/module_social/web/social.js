@@ -17,6 +17,12 @@ function editProfile(data, reload) {
   const status = el("input", { value: data.status, maxlength: "60", placeholder: "一句话状态（类似个性签名）" });
   const gender = el("select", {}, ...data.genders.map((g) => el("option", { value: g.id, text: g.name })));
   gender.value = data.gender;
+  // 主页外观: visitors see the profile with one of my CSS slots (it may differ from what my own page uses)
+  const look = el("select", {}, el("option", { value: "0", text: "跟随查看者自己的网页外观" }),
+    ...(data.cssSlots || []).map((slot) => el("option", { value: String(slot.slot), disabled: slot.empty ? "" : null,
+      text: slot.empty ? `我的 CSS 槽位 ${slot.slot}（空）` : slot.title ? `我的 CSS 槽位 ${slot.slot} · ${slot.title}`
+        : `我的 CSS 槽位 ${slot.slot}` })));
+  look.value = String(data.cssSlot || 0);
   const text = el("textarea", { class: "social-md-editor", rows: "16", maxlength: String(data.maxMarkdown), spellcheck: "false" });
   text.value = data.markdown;
   const preview = el("div", { class: "social-md-preview" });
@@ -30,7 +36,9 @@ function editProfile(data, reload) {
     birthday.replaceChildren(birthdayEditor(b, { reload: () => {} }));
   }).catch(() => birthday.replaceChildren(el("span", { class: "muted small", text: "本站没有开启生日功能。" })));
   view.body.append(
-    el("div", { class: "form-grid" }, el("label", {}, "状态", status), el("label", {}, "性别", gender)),
+    el("div", { class: "form-grid" }, el("label", {}, "状态", status), el("label", {}, "性别", gender),
+      data.cssSlots && data.cssSlots.length ? el("label", {}, "主页外观", look) : null),
+    data.cssSlots && data.cssSlots.length ? el("p", { class: "muted small", text: "别人打开你的主页时用这个槽位的 CSS 显示主页（和你自己网页用的槽位可以不同）。外部图片链接和 @import 不会生效；背景图请上传为附件后用 url(\"/api/ext/social/file/编号\")。" }) : null,
     el("div", { class: "social-birthday" }, el("strong", { text: "生日" }), birthday),
     el("div", { class: "row gap wrap" },
       el("button", { type: "button", class: "ghost small", text: "插入示例模板", onclick: () => {
@@ -49,7 +57,7 @@ function editProfile(data, reload) {
       el("span", { class: "muted small", text: "变量写成 {{名称}}，见示例模板；预览里变量显示为代码。" })),
     el("div", { class: "social-md-split" }, text, preview), note);
   view.foot.append(el("button", { type: "button", text: "保存", onclick: tryRun(note, () => call("PUT", "profile", {
-    markdown: text.value, gender: gender.value, status: status.value }), () => { note.textContent = "已保存。"; }) }));
+    markdown: text.value, gender: gender.value, status: status.value, cssSlot: Number(look.value) }), () => { note.textContent = "已保存。"; }) }));
 }
 
 function attachmentsDialog(data, reload) {
