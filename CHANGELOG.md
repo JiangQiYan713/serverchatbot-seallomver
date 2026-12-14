@@ -1,5 +1,46 @@
 # Changelog
 
+## 2.5.0 - 2026-12-14
+
+Stable release. Shell and plugin 2.5.0, module_MCwebsite 2.5.0, module_social
+1.4.0, module_jcoin 1.3.0, module_MCserver 1.5.0 (jcoin, MCserver and
+MCwebsite have the same code as 1.3.0-alpha.1, 1.5.0-alpha.1 and
+2.5.0-alpha.3; module_game and module_demo stay 1.1.0-alpha.1).
+
+Since 1.4.1, the last stable release (details in the pre-release entries below):
+- Website: themes with variables, custom CSS with a public library, review,
+  checks and traceable versions; the 组件箱 layout; languages (简体中文,
+  繁體中文, English, 日本語, Deutsch); HTTPS; per-server OPs and owner IDs;
+  birthdays; leaderboards; the dynmap map with Residence claims; the skin
+  library and 3D skins; file sharing; data export; registration from the
+  login page; owner-only password resets.
+- module_jcoin: coins, transfers with tax, tasks with conditions, limited-time
+  tasks and reward commands, placeholders.
+- module_social: profiles (Markdown with formats, pages and variables, drawn
+  with the owner's CSS), the public channel linked with every server's chat,
+  follows / friends and private messages linked with whispers, red packets,
+  privacy settings, blocks, exports, and teams (channel, contribution pool,
+  upgrades, subsidies, join approval, blacklist, member history, time
+  limits).
+- Plugin: everything the website needs from the servers (ViaVersion,
+  Residence, ajLeaderboards, SkinsRestorer, AuthMe, Slimefun backpacks,
+  PlaceholderAPI).
+
+Changes since 2.5.0-alpha.4:
+- social: every confirmation in the social widgets is a dialog in the page's
+  look (joining a team, creating one, contributing, deleting the pool log,
+  blocking a player, replacing the profile text, deleting an attachment);
+  before, some used the browser's own box.
+- Refactoring (same behaviour): the team widgets moved from web/social.js to
+  web/teams.js; the shared helpers (status line, error handling, the
+  confirmation dialog) live in web/common.js; the team tables of social.db
+  moved from store.py to team_store.py (a mixin of SocialStore).
+- README: the current version line was still 1.3.1-alpha.1.
+
+Upgrading from 1.4.x: replace the plugin jar on every server, update the shell
+(`update check`, `update confirm`), then `module update` (MCwebsite, MCserver);
+`module install jcoin` and `module install social` add the new modules.
+
 ## 2.5.0-alpha.4 - 2026-12-14
 
 Pre-release (alpha). Shell and plugin 2.5.0-alpha.4 (plugin: no code

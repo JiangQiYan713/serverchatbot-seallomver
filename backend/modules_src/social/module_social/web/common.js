@@ -16,6 +16,27 @@ export const call = (method, path, body) => api(method, BASE + path, body);
   if (user) user.before(link); else document.head.append(link);
 })();
 
+// a status line under a form, and a click handler that shows an error there instead of throwing
+export const message = () => el("p", { class: "muted small", role: "status" });
+export const tryRun = (out, fn, after) => async () => {
+  try { const result = await fn(); if (after) after(result); } catch (error) { out.textContent = error.message; }
+};
+
+// A confirmation dialog with 取消 / a red (or normal) confirm button; resolves true when confirmed.
+export function confirmDialog(title, text, { ok = "确认", danger = true } = {}) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const view = openDialog(title, { onClose: () => resolve(answer) });
+    view.dialog.classList.add("social-confirm");
+    view.body.append(...String(text).split("\n").map((line) => el("p", { text: line })));
+    const yes = el("button", { type: "button", class: danger ? "danger" : "", text: ok, onclick: () => { answer = true; view.close(); } });
+    view.foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: view.close }), yes);
+    yes.focus();
+  });
+}
+export const confirmed = async (...args) => { if (!(await confirmDialog(...args))) throw new Error("已取消"); };
+
+
 export async function upload(path, file) {
   const response = await fetch(BASE + path, {
     method: "POST", credentials: "same-origin", body: file,
@@ -64,7 +85,7 @@ export function openDirectMessage(name) {
 // The red "!" that unfolds into 拉黑 while the pointer is on it; asks before blocking.
 export function blockButton(name, after) {
   return el("button", { type: "button", class: "social-block", title: `拉黑 ${name}`, "aria-label": `拉黑 ${name}`, onclick: async () => {
-    if (!confirm(`拉黑 ${name}？\n你们互相的关注都会被取消，TA 不能再关注你、给你发私信，你也看不到 TA 的消息。可以在“黑名单”里原谅。`)) return;
+    if (!(await confirmDialog("拉黑", `拉黑 ${name}？\n你们互相的关注都会被取消，TA 不能再关注你、给你发私信，你也看不到 TA 的消息。可以在“黑名单”里原谅。`, { ok: "确认拉黑" }))) return;
     try { await call("POST", "block", { name }); if (after) after(); } catch (error) { alert(error.message); }
   } }, el("span", { class: "social-block-mark", text: "!" }), el("span", { class: "social-block-text", text: "拉黑" }));
 }
