@@ -71,6 +71,20 @@ class PureTest(unittest.TestCase):
         self.assertEqual([], check_css(BUILTINS["auto"]["css"], "2.5.0", site())["unset"])
 
 
+class SocialFormatsTest(unittest.TestCase):
+    def test_template_shows_every_format(self) -> None:
+        from module_social.profiles import TEMPLATE
+        for sample in ("**", "*斜体*", "__", "~~", "||", "`", "](https://", "data-mx-color=", "data-mx-bg-color=",
+                       "<font color=", "<sub>", "<sup>", "- [x]", "- [ ]", "1. ", "> > ", "| :---: |", "```mcfunction",
+                       "<details>", "<summary>", "</details>", "\n---\n", "=== 分页：", "{{skin_3D}}"):
+            self.assertIn(sample, TEMPLATE)
+
+    def test_team_channel_is_laid_out_like_the_public_one(self) -> None:
+        from module_social.web import SocialWeb
+        size = {w["id"]: (w["w"], w["h"], w["min_w"], w["min_h"]) for w in SocialWeb.widgets}
+        self.assertEqual(size["social_channel"], size["social_team_channel"])
+
+
 class Website250Test(previous.Website240Test):
     for _name in [n for n in dir(previous.Website240Test) if n.startswith("test_")]:
         locals()[_name] = None

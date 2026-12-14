@@ -4,6 +4,7 @@
 import { api, el, openDialog, size, time } from "/assets/js/core.js";
 import { chatView, exportChannel } from "./chat.js";
 import { avatar, blockButton, call, download, markdown, nameLink, openDirectMessage, openProfile, upload } from "./common.js";
+import { markdownToolbar } from "./composer.js";
 
 const message = () => el("p", { class: "muted small", role: "status" });
 const tryRun = (out, fn, after) => async () => {
@@ -29,8 +30,17 @@ function editProfile(data, reload) {
   text.value = data.markdown;
   const preview = el("div", { class: "social-md-preview" });
   const note = message();
-  const showPreview = () => preview.replaceChildren(markdown(text.value, (t) => el("code", { class: "social-md-token", text: t })));
+  // the preview shows the page (=== 分页 ===) the cursor is on
+  const pageAt = () => (text.value.slice(0, text.selectionStart).match(/^\s*={3,}\s*(?:分页|分頁|page)\s*(?:[:：].*)?$/gim) || []).length;
+  let shownPage = -1;
+  const showPreview = () => {
+    shownPage = pageAt();
+    const top = preview.scrollTop;
+    preview.replaceChildren(markdown(text.value, (t) => el("code", { class: "social-md-token", text: t }), { page: shownPage }));
+    preview.scrollTop = top;
+  };
   text.addEventListener("input", showPreview);
+  for (const event of ["click", "keyup"]) text.addEventListener(event, () => { if (pageAt() !== shownPage) showPreview(); });
   showPreview();
   const birthday = el("div", { class: "muted small", text: "读取生日…" });
   api("GET", "/api/widget/birthday").then(async (b) => {
@@ -40,7 +50,7 @@ function editProfile(data, reload) {
   view.body.append(
     el("div", { class: "form-grid" }, el("label", {}, "状态", status), el("label", {}, "性别", gender),
       data.cssSlots && data.cssSlots.length ? el("label", {}, "主页外观", look) : null),
-    data.cssSlots && data.cssSlots.length ? el("p", { class: "muted small", text: "别人打开你的主页时，整个主页弹窗都用这里选的 CSS 显示；选的外观没有 CSS（网页默认外观或空槽位）时，用查看者自己的外观。外部图片链接和 @import 不会生效；背景图请上传为附件后用 url(\"/api/ext/social/file/编号\")。" }) : null,
+    data.cssSlots && data.cssSlots.length ? el("p", { class: "muted small", text: "别人打开你的主页时，整个主页弹窗都用这里选的 CSS 显示；选的外观没有 CSS（网页默认外观或空槽位）时，用查看者自己的外观。外部图片链接和 @import 不会生效；背景图请上传为附件后用 url(\"/api/ext/social/file/编号\")。" }) : "",
     el("div", { class: "social-birthday" }, el("strong", { text: "生日" }), birthday),
     el("div", { class: "row gap wrap" },
       el("button", { type: "button", class: "ghost small", text: "插入示例模板", onclick: () => {
@@ -56,8 +66,8 @@ function editProfile(data, reload) {
           text.value = result.markdown; showPreview();
         } catch (error) { note.textContent = error.message; }
       } }),
-      el("span", { class: "muted small", text: "变量写成 {{名称}}，见示例模板；预览里变量显示为代码。" })),
-    el("div", { class: "social-md-split" }, text, preview), note);
+      el("span", { class: "muted small", text: "变量写成 {{名称}}，见示例模板（也列出了全部格式）；预览里变量显示为代码。" })),
+    markdownToolbar(text), el("div", { class: "social-md-split" }, text, preview), note);
   view.foot.append(el("button", { type: "button", text: "保存", onclick: tryRun(note, () => call("PUT", "profile", {
     markdown: text.value, gender: gender.value, status: status.value, cssSlot: Number(look.value) }), () => { note.textContent = "已保存。"; }) }));
 }
@@ -301,25 +311,26 @@ function renderTeam(data, { reload }) {
     }, reload) }));
 }
 
+// laid out like 公共频道: the chat fills the card, title on top, input at the bottom
 function renderTeamChannel(data) {
-  const box = el("div", { class: "social-team-channel" });
-  if (data.all && data.all.length) {
+  if (data.all && data.all.length) {   // owners pick any team's channel above the same chat
     const picker = el("select", { "aria-label": "团队频道" }, ...data.all.map((t) => el("option", { value: String(t.channel), text: t.team })));
-    const area = el("div");
+    const area = el("div", { class: "social-team-channel-area" });
     const show = async () => {
-      const list = await call("GET", "channels");
-      const state = list.channels.find((c) => c.id === Number(picker.value));
-      area.replaceChildren(state ? chatView(state) : el("p", { class: "muted", text: "这个频道不存在了。" }));
+      try {
+        const list = await call("GET", "channels");
+        const state = list.channels.find((c) => c.id === Number(picker.value));
+        area.replaceChildren(state ? chatView(state) : el("p", { class: "muted", text: "这个频道不存在了。" }));
+      } catch (error) { area.replaceChildren(el("p", { class: "error", text: error.message })); }
     };
     picker.addEventListener("change", show);
     if (data.channel) picker.value = String(data.channel.id);
-    box.append(el("p", { class: "muted small" }, "owner：可以查看所有团队频道 ", picker), area);
     show();
-    return box;
+    return el("div", { class: "social-team-channel" },
+      el("label", { class: "row gap muted small social-team-picker" }, "owner：可以查看所有团队频道", picker), area);
   }
   if (!data.channel) return el("p", { class: "muted", text: "加入团队后这里是团队频道。" });
-  box.append(chatView(data.channel));
-  return box;
+  return chatView(data.channel);
 }
 
 function renderTeamBoard(data, { reload }) {
@@ -368,7 +379,7 @@ function renderTeamAdmin(data, { reload }) {
   mode.value = team.joinMode;
   const condition = el("textarea", { rows: "3", placeholder: "papi %player_level% >= 10\njcoin >= 1000", spellcheck: "false" });
   condition.value = team.joinCondition;
-  const notice = el("textarea", { rows: "6", placeholder: "Markdown" });
+  const notice = el("textarea", { rows: "6", placeholder: "Markdown", "aria-label": "公告（Markdown）" });
   notice.value = team.notice;
   const avatarInput = el("input", { type: "file", accept: "image/*" });
   avatarInput.addEventListener("change", tryRun(note, () => upload("team/avatar", avatarInput.files[0]), reload));
@@ -380,7 +391,7 @@ function renderTeamAdmin(data, { reload }) {
     el("div", { class: "form-grid" }, el("label", {}, "名称", name), el("label", {}, "加入方式", mode),
       el("label", { class: "wide" }, "加入条件（每行一个，全部满足才能加入）", condition)),
     el("p", { class: "muted small", text: "条件写法：papi %变量% >= 数 [server=服务器ID]（在服务器上查询申请人的变量）、jcoin >= 数（代币余额）。" }),
-    el("label", { class: "wide" }, "公告（Markdown）", notice),
+    el("label", { class: "wide" }, "公告（Markdown）"), markdownToolbar(notice), notice,
     el("div", { class: "row gap wrap" },
       el("button", { type: "button", text: "保存设置", onclick: tryRun(note, () => call("PUT", "team/settings", {
         name: name.value, joinMode: mode.value, joinCondition: condition.value, notice: notice.value }), () => { note.textContent = "已保存。"; }) }),

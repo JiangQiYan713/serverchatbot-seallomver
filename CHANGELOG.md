@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.5.0-alpha.2 - 2026-12-14
+
+Pre-release (alpha). Shell and plugin 2.5.0-alpha.2 (plugin: no code
+changes; shell: translations), module MCwebsite 2.5.0-alpha.2, social
+1.4.0-alpha.2.
+
+MCwebsite 2.5.0-alpha.2
+- Fixed a stray "null" between 下载 and 关闭 in the public CSS library's 信息
+  dialog, and before 保存 in the slot editor of the slot in use. Dialog
+  parts (`openDialog` tools / body / foot) now leave out null like `el()`.
+
+social 1.4.0-alpha.2
+- Profile Markdown: underline `__…__`, spoiler `||…||`, text colour and
+  highlight (`<span data-mx-color>` / `<span data-mx-bg-color>`, `<font
+  color>`, sub / sup …, allow-listed and built as DOM nodes), nested quotes
+  and lists, checklists, GFM tables with alignment, code blocks with a
+  language label, `<details><summary>` collapsible sections, `\` escapes,
+  and `=== 分页 ===` page breaks with page buttons and 上一页 / 下一页.
+- The profile and team-notice editors get the chat toolbar (formats, colour
+  palette / custom / gradient, highlight, emoji, clear) plus block buttons
+  (heading, quote, lists, link, table, code block, collapsible, divider,
+  page break). The example template's second page lists every format.
+- 团队-频道 is laid out like 公共频道 (title on top, messages filling the
+  card, input at the bottom; owners' team picker above), same default size.
+- Chat input: after applying a gradient the cursor moves after the text, so
+  an emoji or typing no longer replaces it.
+- The profile editor no longer shows "null" when the website has no CSS slots.
+
 ## 2.5.0-alpha.1 - 2026-12-14
 
 Pre-release (alpha). Shell and plugin 2.5.0-alpha.1 (plugin: no code

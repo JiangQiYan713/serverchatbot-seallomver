@@ -122,7 +122,7 @@ function editSlot(state, slot, done) {
     el("button", { type: "button", class: "ghost", text: "取消", onclick: () => {
       if (!dirty || confirm("放弃没有保存的修改？")) close();
     } }),
-    state.active === slot.slot ? null : el("button", { type: "button", class: "ghost", text: "保存并启用", onclick: () => save(true) }),
+    state.active === slot.slot ? "" : el("button", { type: "button", class: "ghost", text: "保存并启用", onclick: () => save(true) }),
     el("button", { type: "button", text: "保存", onclick: () => save(false) }));
 }
 
@@ -300,7 +300,7 @@ async function entryInfo(state, entry, done) {
           if (!response.ok) throw new Error(`读取失败（${response.status}）`);
           download(fileName(`${info.name}-new`, `css-${info.id}-new`), await response.text());
         } catch (error) { message.textContent = error.message; }
-      } }) : null);
+      } }) : "");   // native append() would print null
   }
   view.foot.append(el("button", { type: "button", text: "关闭", onclick: view.close }));
 }

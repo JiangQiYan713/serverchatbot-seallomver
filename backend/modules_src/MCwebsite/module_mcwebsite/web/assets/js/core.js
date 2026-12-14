@@ -144,6 +144,10 @@ export function openDialog(title, { wide = false, onClose } = {}) {
     el("header", { class: "dialog-head" }, el("h2", { text: title }), close), tools, body, foot);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { dialog.remove(); if (onClose) onClose(); });
+  // native append() writes null / undefined as text ("null" between two buttons): leave them out, like el()
+  for (const part of [tools, body, foot]) {
+    part.append = (...nodes) => Element.prototype.append.apply(part, nodes.filter((n) => n !== null && n !== undefined && n !== false));
+  }
   document.body.append(dialog);
   dialog.showModal();
   return { dialog, tools, body, foot, close: () => dialog.close() };

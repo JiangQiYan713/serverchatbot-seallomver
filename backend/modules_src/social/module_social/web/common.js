@@ -94,11 +94,7 @@ export function richNode(html) {
         copy = el("span");
         const color = node.getAttribute("data-mx-color");
         if (color && /^#[0-9a-fA-F]{6}$/.test(color)) copy.style.color = color;
-        if (node.hasAttribute("data-mx-spoiler")) {   // 剧透: hidden until clicked (in game: &k)
-          copy.className = "social-spoiler";
-          copy.title = "剧透：点一下显示";
-          copy.addEventListener("click", (event) => { event.stopPropagation(); copy.classList.toggle("revealed"); });
-        }
+        if (node.hasAttribute("data-mx-spoiler")) spoiler(copy);
       }
       if (copy) { walk(node, copy); target.append(copy); } else walk(node, target);
     }
@@ -108,73 +104,261 @@ export function richNode(html) {
 }
 
 // ------------------------------------------------------------------ Markdown (+ {{变量}})
+// Blocks: # 标题, 段落, > 引用 (anything inside), - / 1. / - [ ] 列表 (indent 2 spaces to nest), ``` 代码块 ```,
+// | 表格 | (GFM, :--: alignment), <details><summary>折叠</summary> … </details>, --- 分隔线, === 分页 === pages.
+// Inline: **粗体** *斜体* __下划线__ ~~删除线~~ ||剧透|| `代码` [链接](https://…) {{变量}} \转义, and the
+// HTML the toolbar writes: <span data-mx-color="#RRGGBB"> (文字颜色) <span data-mx-bg-color="#RRGGBB"> (底纹)
+// <font color> <b> <i> <u> <s> <del> <code> <sub> <sup> <mark> <br>. Everything is built as DOM nodes from an
+// allow-list: no other HTML, only http(s) links, only #RRGGBB colours.
 
-const INLINE = /(\{\{\s*[A-Za-z0-9_.]+(?:\s+[^{}\s]+){0,3}\s*\}\})|\*\*(.+?)\*\*|~~(.+?)~~|\*(.+?)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+const INLINE = new RegExp([
+  String.raw`(\{\{\s*[A-Za-z0-9_.]+(?:\s+[^{}\s]+){0,3}\s*\}\})`,               // 1 {{变量}}
+  String.raw`\\([\\\x60*_~|\[\]()<>{}#+\-.!=])`,                                   // 2 \escape
+  String.raw`\x60([^\x60]+)\x60`,                                                   // 3 `code`
+  String.raw`\*\*(.+?)\*\*`,                                                       // 4 **bold**
+  String.raw`__(.+?)__`,                                                           // 5 __underline__
+  String.raw`~~(.+?)~~`,                                                           // 6 ~~strike~~
+  String.raw`\|\|(.+?)\|\|`,                                                       // 7 ||spoiler||
+  String.raw`\*([^*\s](?:.*?[^*\s])?)\*`,                                          // 8 *italic*
+  String.raw`\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)`,                                // 9, 10 [text](url)
+  String.raw`<(\/?)(b|strong|i|em|u|s|del|strike|code|sub|sup|mark|span|font|br)\b([^<>]*)>`,  // 11–13 HTML
+].join("|"), "i");
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const ATTRIBUTE = /([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+const TAGS = { b: "strong", strong: "strong", i: "em", em: "em", u: "u", s: "del", del: "del", strike: "del", code: "code",
+  sub: "sub", sup: "sup", mark: "mark", span: "span", font: "span" };
+
+function spoiler(node) {   // 剧透: hidden until clicked (in game: &k)
+  node.classList.add("social-spoiler");
+  node.title = "剧透：点一下显示";
+  node.addEventListener("click", (event) => { event.stopPropagation(); node.classList.toggle("revealed"); });
+  return node;
+}
+
+function htmlTag(name, raw) {
+  const node = el(TAGS[name]);
+  const attrs = {};
+  for (const [, key, a, b, c] of raw.matchAll(ATTRIBUTE)) attrs[key.toLowerCase()] = a ?? b ?? c ?? "";
+  const color = attrs["data-mx-color"] || (name === "font" ? attrs.color : "");
+  const background = attrs["data-mx-bg-color"];
+  if (color && COLOR.test(color)) node.style.color = color;
+  if (background && COLOR.test(background)) {
+    node.style.backgroundColor = background;
+    node.classList.add("social-md-bg");
+    if (!(color && COLOR.test(color))) {   // readable on the highlight in light and dark looks alike
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+      node.style.color = 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#1d2330" : "#ffffff";
+    }
+  }
+  if (name === "span" && "data-mx-spoiler" in attrs) spoiler(node);
+  return node;
+}
 
 function inline(text, variable) {
-  const out = [];
+  const root = document.createDocumentFragment();
+  const stack = [{ node: root, name: "" }];          // open HTML tags; unclosed ones end with the line
+  const put = (node) => stack[stack.length - 1].node.append(node);
   let rest = text;
   while (rest) {
     const match = INLINE.exec(rest);
-    if (!match) { out.push(document.createTextNode(rest)); break; }
-    if (match.index) out.push(document.createTextNode(rest.slice(0, match.index)));
-    if (match[1]) out.push(variable(match[1]));
-    else if (match[2]) out.push(el("strong", {}, inline(match[2], variable)));
-    else if (match[3]) out.push(el("del", {}, inline(match[3], variable)));
-    else if (match[4]) out.push(el("em", {}, inline(match[4], variable)));
-    else if (match[5]) out.push(el("code", { text: match[5] }));
-    else if (match[6]) out.push(el("a", { href: match[7], target: "_blank", rel: "noopener noreferrer nofollow" }, inline(match[6], variable)));
+    if (!match) { put(document.createTextNode(rest)); break; }
+    if (match.index) put(document.createTextNode(rest.slice(0, match.index)));
+    if (match[1]) put(variable(match[1]));
+    else if (match[2]) put(document.createTextNode(match[2]));
+    else if (match[3]) put(el("code", { text: match[3] }));
+    else if (match[4]) put(el("strong", {}, inline(match[4], variable)));
+    else if (match[5]) put(el("u", {}, inline(match[5], variable)));
+    else if (match[6]) put(el("del", {}, inline(match[6], variable)));
+    else if (match[7]) put(spoiler(el("span", {}, inline(match[7], variable))));
+    else if (match[8]) put(el("em", {}, inline(match[8], variable)));
+    else if (match[9]) put(el("a", { href: match[10], target: "_blank", rel: "noopener noreferrer nofollow" }, inline(match[9], variable)));
+    else if (match[12]) {
+      const name = match[12].toLowerCase();
+      if (name === "br") put(el("br"));
+      else if (!match[11]) { const node = htmlTag(name, match[13]); put(node); stack.push({ node, name }); }
+      else {
+        const at = stack.map((s) => s.name).lastIndexOf(name);
+        if (at > 0) stack.length = at;
+      }
+    }
     rest = rest.slice(match.index + match[0].length);
   }
+  return [root];
+}
+
+const PAGE = /^\s*={3,}\s*(?:分页|分頁|page)\s*(?:[:：]\s*(.*?))?\s*=*\s*$/i;
+const FENCE = /^\s*(```+|~~~+)\s*([\w+#.-]*)\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+
+function cells(line) {
+  const out = [];
+  let cell = "";
+  const text = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\" && text[i + 1] === "|") { cell += "|"; i++; } else if (text[i] === "|") { out.push(cell.trim()); cell = ""; } else cell += text[i];
+  }
+  out.push(cell.trim());
   return out;
 }
 
-// variable(token) → a Node for "{{名称 参数}}" (the token text itself when unknown)
-export function markdown(source, variable = (t) => document.createTextNode(t)) {
-  const root = el("div", { class: "social-markdown" });
-  const lines = String(source || "").replace(/\r/g, "").split("\n");
-  let list = null, quote = null, paragraph = [];
+function table(lines, variable) {
+  const align = cells(lines[1]).map((c) => c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : "");
+  const row = (line, tag) => el("tr", {}, ...align.map((a, i) => {
+    const cell = el(tag, {}, inline(cells(line)[i] ?? "", variable));
+    if (a) cell.style.textAlign = a;
+    return cell;
+  }));
+  return el("div", { class: "social-md-table" }, el("table", {}, el("thead", {}, row(lines[0], "th")),
+    el("tbody", {}, ...lines.slice(2).map((line) => row(line, "td")))));
+}
+
+function blocks(lines, variable, target, depth = 0) {
+  let paragraph = [];
   const flush = () => {
-    if (paragraph.length) {
-      const p = el("p");
-      paragraph.forEach((line, i) => { if (i) p.append(el("br")); p.append(...inline(line, variable)); });
-      (quote || root).append(p);
-      paragraph = [];
-    }
+    if (!paragraph.length) return;
+    const p = el("p");
+    paragraph.forEach((line, i) => { if (i) p.append(el("br")); p.append(...inline(line.trim(), variable)); });
+    target.append(p);
+    paragraph = [];
   };
-  const endBlocks = () => { flush(); list = null; quote = null; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^```/.test(line)) {
-      endBlocks();
-      const code = [];
-      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
-      root.append(el("pre", {}, el("code", { text: code.join("\n") })));
-      continue;
-    }
     let match;
-    if (!line.trim()) { endBlocks(); continue; }
-    if ((match = /^(#{1,4})\s+(.*)$/.exec(line))) {
-      endBlocks();
-      root.append(el(`h${Math.min(6, match[1].length + 2)}`, {}, inline(match[2], variable)));
-    } else if (/^(-{3,}|\*{3,})\s*$/.test(line)) {
-      endBlocks();
-      root.append(el("hr"));
-    } else if ((match = /^>\s?(.*)$/.exec(line))) {
-      flush(); list = null;
-      if (!quote) { quote = el("blockquote"); root.append(quote); }
-      paragraph.push(match[1]);
-    } else if ((match = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line))) {
-      flush(); quote = null;
-      const ordered = /\d/.test(match[1]);
-      if (!list || list.tagName !== (ordered ? "OL" : "UL")) { list = el(ordered ? "ol" : "ul"); root.append(list); }
-      list.append(el("li", {}, inline(match[2], variable)));
+    if ((match = FENCE.exec(line))) {
+      flush();
+      const code = [];
+      for (i++; i < lines.length && !(lines[i].trim().startsWith(match[1]) && !lines[i].trim().slice(match[1].length).trim()); i++) code.push(lines[i]);
+      target.append(el("pre", { class: "social-md-code", "data-lang": match[2] || null }, el("code", { text: code.join("\n") })));
+    } else if (!line.trim()) {
+      flush();
+    } else if (depth < 8 && (match = /^\s*<details(\s+open)?\s*>\s*(.*)$/i.exec(line))) {
+      flush();
+      const body = [];
+      let summary = "", level = 1, first = match[2];
+      const take = (text) => {   // <summary>…</summary> right after <details>
+        const s = /^\s*<summary>(.*?)<\/summary>\s*(.*)$/i.exec(text);
+        if (s && !summary && !body.length) { summary = s[1]; return s[2]; }
+        return text;
+      };
+      first = take(first);
+      if (first.trim()) body.push(first);
+      for (i++; i < lines.length; i++) {
+        if (/^\s*<details\b/i.test(lines[i])) level++;
+        if (/^\s*<\/details>\s*$/i.test(lines[i]) && !--level) break;
+        const text = body.length || summary ? lines[i] : take(lines[i]);
+        if (text.trim() || body.length) body.push(text);
+      }
+      const box = el("details", { class: "social-md-details", open: match[1] ? "" : null },
+        el("summary", {}, summary.trim() ? inline(summary.trim(), variable) : "展开"));
+      blocks(body, variable, box, depth + 1);
+      target.append(box);
+    } else if ((match = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+      flush();
+      target.append(el(`h${Math.min(6, match[1].length + 2)}`, {}, inline(match[2], variable)));
+    } else if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush();
+      target.append(el("hr"));
+    } else if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && TABLE_RULE.test(lines[i + 1])) {
+      flush();
+      const rows = [line, lines[i + 1]];
+      for (i += 2; i < lines.length && lines[i].includes("|") && lines[i].trim(); i++) rows.push(lines[i]);
+      i--;
+      target.append(table(rows, variable));
+    } else if (depth < 8 && /^\s*>/.test(line)) {
+      flush();
+      const quoted = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ""));
+      i--;
+      const quote = el("blockquote");
+      blocks(quoted, variable, quote, depth + 1);
+      target.append(quote);
+    } else if (LIST.test(line)) {
+      flush();
+      const items = [];
+      for (; i < lines.length && (LIST.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length)); i++) items.push(lines[i]);
+      i--;
+      target.append(list(items, variable, depth));
     } else {
-      if (list) list = null;
       paragraph.push(line);
     }
   }
   flush();
+}
+
+// Lines of a list: items by indent; deeper lines (2+ spaces more) belong to the item above (nested lists, text)
+function list(lines, variable, depth) {
+  const base = LIST.exec(lines[0]);
+  const indent = base[1].length;
+  const ordered = /\d/.test(base[2]);
+  const node = el(ordered ? "ol" : "ul");
+  if (ordered && parseInt(base[2], 10) !== 1) node.setAttribute("start", String(parseInt(base[2], 10)));
+  let item = null, inner = [];
+  const close = () => { if (item && inner.length) blocks(inner.map((l) => l.slice(Math.min(l.search(/\S/), indent + 2))), variable, item, depth + 1); inner = []; };
+  for (const line of lines) {
+    const match = LIST.exec(line);
+    if (match && match[1].length <= indent + 1 && /\d/.test(match[2]) === ordered) {
+      close();
+      let text = match[3];
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(text);
+      item = el("li", task ? { class: "social-md-task" } : {});
+      if (task) { item.append(el("input", { type: "checkbox", disabled: "", checked: task[1] === " " ? null : "" }), " "); text = task[2]; }
+      item.append(...inline(text, variable));
+      node.append(item);
+    } else if (match && match[1].length <= indent + 1) {      // another kind of list at the same level
+      close();
+      item = null;
+      break;
+    } else inner.push(line);
+  }
+  close();
+  if (item === null && lines.length) {   // mixed bullets / numbers at one level: render the rest after this list
+    const at = lines.findIndex((l, i) => i && LIST.exec(l) && LIST.exec(l)[1].length <= indent + 1 && /\d/.test(LIST.exec(l)[2]) !== ordered);
+    const box = document.createDocumentFragment();
+    box.append(node);
+    blocks(lines.slice(at), variable, box, depth + 1);
+    return box;
+  }
+  return node;
+}
+
+// variable(token) → a Node for "{{名称 参数}}" (the token text itself when unknown).
+// Lines "=== 分页 ===" (or "=== 分页：标题 ===") split it into pages with 上一页 / 下一页 and page buttons;
+// options.page: the page shown first (0-based).
+export function markdown(source, variable = (t) => document.createTextNode(t), options = {}) {
+  const root = el("div", { class: "social-markdown" });
+  const lines = String(source || "").replace(/\r/g, "").split("\n");
+  const pages = [{ title: "", lines: [] }];
+  let fenced = null;
+  for (const line of lines) {
+    const fence = FENCE.exec(line);
+    if (fence && !fenced) fenced = fence[1]; else if (fenced && line.trim().startsWith(fenced) && !line.trim().slice(fenced.length).trim()) fenced = null;
+    const page = !fenced && PAGE.exec(line);
+    if (page) pages.push({ title: (page[1] || "").trim(), lines: [] }); else pages[pages.length - 1].lines.push(line);
+  }
+  if (pages.length === 1) { blocks(lines, variable, root); return root; }
+  const names = pages.map((p, i) => p.title || (/^\s*#{1,6}\s+(.+?)\s*#*\s*$/m.exec(p.lines.join("\n")) || [])[1] || `第 ${i + 1} 页`);
+  const bodies = pages.map((p) => { const box = el("div", { class: "social-md-page" }); blocks(p.lines, variable, box); return box; });
+  let current = Math.max(0, Math.min(pages.length - 1, options.page || 0));
+  const tabs = el("nav", { class: "social-md-pages", "aria-label": "分页" });
+  const counter = el("span", { class: "muted small" });
+  const prev = el("button", { type: "button", class: "ghost small", text: "‹ 上一页", onclick: () => show(current - 1, true) });
+  const next = el("button", { type: "button", class: "ghost small", text: "下一页 ›", onclick: () => show(current + 1, true) });
+  const buttons = names.map((name, i) => el("button", { type: "button", class: "ghost small", onclick: () => show(i) },
+    el("span", { translate: "no" }, inline(name, variable))));
+  tabs.append(...buttons);
+  const show = (index, scroll) => {
+    current = Math.max(0, Math.min(pages.length - 1, index));
+    bodies.forEach((b, i) => { b.hidden = i !== current; });
+    buttons.forEach((b, i) => { b.classList.toggle("active", i === current); b.setAttribute("aria-current", i === current ? "page" : "false"); });
+    prev.disabled = current === 0;
+    next.disabled = current === pages.length - 1;
+    counter.textContent = `${current + 1} / ${pages.length}`;
+    if (scroll) tabs.scrollIntoView({ block: "nearest" });
+  };
+  root.classList.add("paged");
+  root.append(tabs, ...bodies, el("div", { class: "social-md-pager" }, prev, counter, next));
+  show(current);
   return root;
 }
 

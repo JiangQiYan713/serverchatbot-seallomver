@@ -53,6 +53,10 @@
 }
 /* ==== 变量结束 ==== */
 .social-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
+.social-team-channel { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
+.social-team-picker { margin: 0; flex-wrap: wrap; }
+.social-team-channel-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.social-team-channel-area > .social-chat { flex: 1 1 auto; height: auto; }
 .social-chat-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .social-chat-head .row { margin-left: auto; }
 .social-messages-wrap { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; }
@@ -150,6 +154,29 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-markdown img { max-width: 100%; }
 .social-markdown blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--border); color: var(--muted); }
 .social-markdown pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow-x: auto; }
+.social-markdown pre.social-md-code[data-lang]::before { content: attr(data-lang); display: block; margin: -4px 0 4px; font-size: 11px; color: var(--muted); }
+.social-markdown :not(pre) > code { background: var(--bg); padding: 0 4px; border-radius: 4px; }
+.social-md-table { overflow-x: auto; margin: 6px 0; }
+.social-md-table table { border-collapse: collapse; min-width: 50%; }
+.social-md-table th, .social-md-table td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.social-md-table thead th { background: var(--bg); }
+.social-md-details { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; padding: 2px 10px; }
+.social-md-details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.social-md-details[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.social-md-bg { padding: 0 2px; border-radius: 3px; }
+.social-md-task { list-style: none; margin-left: -1.3em; }
+.social-md-task > input[type=checkbox] { display: inline-block; width: auto; min-width: 0; height: auto; margin: 0 .35em 0 0; vertical-align: -2px; }
+.social-markdown h3 { font-size: 1.35em; } .social-markdown h4 { font-size: 1.18em; }
+.social-markdown h5 { font-size: 1.05em; } .social-markdown h6 { font-size: 1em; }
+.social-md-pages { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+.social-md-pages button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.social-md-pages button span { display: inline-block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.social-md-pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 10px; padding-top: 6px;
+  border-top: 1px solid var(--border); }
+.social-md-toolbar { margin-bottom: 4px; }
+.social-toolbar-gap { width: 1px; align-self: stretch; margin: 0 4px; background: var(--border); }
+/* the profile editor's toolbar is above the text: pop-ups open downwards */
+.social-toolbar.below .social-popover { bottom: auto; top: 100%; margin: 4px 0 0; }
 .social-md-head { width: 64px; height: 64px; image-rendering: pixelated; }
 .social-md-skin { width: 96px; height: 192px; image-rendering: pixelated; }
 .social-md-skin3d { display: flex; width: min(100%, 320px); height: 380px; margin: 8px 0; }
