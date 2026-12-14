@@ -438,7 +438,7 @@ function renderTeam(data, { reload }) {
         return call("POST", "teams", { name: name.value });
       }, reload) })),
       el("p", { class: "muted small", text: (data.createCost ? `创建消耗 ${data.createCost} ${data.coin}；` : "") + "创建者成为队长。每人只能加入一个团队。" }),
-      data.joinAgainAt ? el("p", { class: "notice muted small", text: `你刚退出团队：${data.limits.joinHours} 小时内不能创建或加入其他团队，还要 ${until(data.joinAgainAt)}。` }) : "",
+      data.joinAgainAt ? el("p", { class: "notice muted small", text: `你刚退出团队：${data.limits.joinHours} 小时内不能加入其他团队（可以创建新团队），还要 ${until(data.joinAgainAt)}。` }) : "",
       note, ...list);
   }
   const team = data.team;
@@ -446,7 +446,7 @@ function renderTeam(data, { reload }) {
   const last = leader && team.count === 1;
   const leave = el("button", { type: "button", class: "ghost danger", text: last ? "解散团队" : "退出团队", onclick: tryRun(note, async () => {
     if (data.leaveAt) throw new Error(`加入团队 ${data.limits.leaveHours} 小时后才能退出，还要 ${until(data.leaveAt)}。`);
-    const after = `退出后 ${data.limits.joinHours} 小时内不能加入或创建其他团队，${data.limits.returnDays} 天内不能回到这个团队。`;
+    const after = `退出后 ${data.limits.joinHours} 小时内不能加入其他团队，${data.limits.returnDays} 天内不能回到这个团队。`;
     await confirmed(last ? "解散团队" : "退出团队", last
       ? `你是最后一个成员，退出后团队“${team.name}”会被解散，贡献库里的 ${team.pool} 也会消失。\n${after}`
       : `退出团队“${team.name}”？你的贡献记录会保留。\n${after}`, { ok: last ? "确认解散" : "确认退出" });

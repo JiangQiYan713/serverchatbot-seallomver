@@ -242,10 +242,6 @@ class TeamRoutes:
         store = self.store
         if store.team_of(viewer.name) is not None:
             raise self.error(409, "每人只能加入一个团队，请先退出现在的团队")
-        left = store.last_leave(viewer.name)
-        if left and time.time() < left + self.options.team_join_hours * 3600:
-            raise self.error(409, f"退出团队后 {self.options.team_join_hours} 小时内不能创建或加入其他团队"
-                                  f"（还要 {wait_text(left + self.options.team_join_hours * 3600 - time.time())}）")
         name = " ".join(str(data.get("name", "")).split())
         if not TEAM_NAME.fullmatch(name):
             raise self.error(400, "团队名称需要 2–16 个字（不能有 < > & §）")

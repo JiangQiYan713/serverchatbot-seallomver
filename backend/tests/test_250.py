@@ -197,7 +197,8 @@ class Website250Test(previous.Website240Test):
         status, error, _ = await self.call("POST", S + f"team/{tid}/join", session=carol)
         self.assertEqual(409, status)
         self.assertIn("24 小时", error["error"])
-        await self.api(carol, "POST", S + "teams", {"name": "另一个队"}, expect=409)
+        # creating a team is not limited (the name check comes after the old time check)
+        await self.api(carol, "POST", S + "teams", {"name": "x"}, expect=400)
         with store.db:
             store.db.execute("UPDATE team_leaves SET at = at - 25 * 3600")
         status, error, _ = await self.call("POST", S + f"team/{tid}/join", session=carol)

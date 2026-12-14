@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.0-alpha.4 - 2026-12-14
+
+Pre-release (alpha). Shell and plugin 2.5.0-alpha.4 (plugin: no code
+changes; shell: translations), social 1.4.0-alpha.4. MCwebsite stays
+2.5.0-alpha.3.
+
+social 1.4.0-alpha.4
+- Creating a team is no longer limited after leaving one (a disbanded
+  team's coins are not returned, so there is nothing to bypass); the 24 h
+  limit applies to joining only.
+
 ## 2.5.0-alpha.3 - 2026-12-14
 
 Pre-release (alpha). Shell and plugin 2.5.0-alpha.3 (plugin: no code
@@ -25,7 +36,7 @@ social 1.4.0-alpha.3
   已申请 / 取消申请, a greyed 加入 where the team blacklisted you (the API
   answers 403 “你已被这个团队拉黑”), and “leave your team first”.
 - Time limits: no leaving within `teams.leave_after_hours` (2) of joining;
-  after leaving no joining or creating another team for
+  after leaving no joining another team (creating one is allowed) for
   `teams.join_again_hours` (24) and no coming back for `teams.return_days`
   (7). Being moved out does not count. Leaving is confirmed in a dialog.
 - New tables team_requests, team_bans, team_events, team_leaves and the
