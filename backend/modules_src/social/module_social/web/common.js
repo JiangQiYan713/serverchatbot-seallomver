@@ -3,6 +3,7 @@
 "use strict";
 import { api, el, me, openDialog } from "/assets/js/core.js";
 import { scopedSheet, siteSheet } from "/assets/js/cssscope.js";
+import { translateTree } from "/assets/js/i18n.js";
 
 export const BASE = "/api/ext/social/";
 export const call = (method, path, body) => api(method, BASE + path, body);
@@ -224,29 +225,32 @@ function profileVariable(data) {
 export function renderProfileBody(data) {
   if (!data.canView) return el("p", { class: "muted", text: `${data.name} 没有对你公开个人主页。` });
   if (!data.markdown.trim()) return el("p", { class: "muted", text: `${data.name} 还没有写个人主页。` });
-  const body = markdown(data.markdown, profileVariable(data));
-  return data.css ? styledProfile(body, data.css) : body;
+  return markdown(data.markdown, profileVariable(data));
 }
 
-// 主页外观: the profile drawn with its owner's CSS slot (cleaned by the backend), inside a
-// Shadow DOM so it styles this profile only. contain: layout paint keeps even position: fixed
-// inside the box.
-const PROFILE_FRAME = new CSSStyleSheet();
-PROFILE_FRAME.replaceSync(`:host { display: block; position: relative; overflow: hidden; contain: layout paint;
-  border-radius: var(--radius); }
-.social-profile-frame { background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); padding: 12px 16px; }`);
+// 主页外观: the whole popup drawn with its owner's CSS (cleaned by the backend: by default the CSS their
+// own website uses), inside a Shadow DOM so it styles this popup only. The <dialog> stays (backdrop,
+// Esc, focus) but becomes transparent; its header, buttons and body move into the shadow root.
+// contain: layout paint keeps even position: fixed inside the box.
+const PROFILE_PANEL = new CSSStyleSheet();
+PROFILE_PANEL.replaceSync(`:host { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-height: inherit; }
+.social-profile-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden;
+  position: relative; contain: layout paint; background: var(--card); color: var(--text); font: 15px/1.5 var(--font);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--popup-shadow); }`);
 
-function styledProfile(content, css) {
-  const host = el("div", { class: "social-profile-styled", "data-theme": document.documentElement.dataset.theme || "auto" });
+function styleProfileDialog(view, css) {
+  const host = el("div", { class: "social-profile-styled", "data-theme": "auto" });
   const root = host.attachShadow({ mode: "open" });
-  const frame = el("div", { class: "social-profile-frame" }, content);
-  frame.style.visibility = "hidden";     // not unstyled while the sheets load
-  root.append(frame);
+  const panel = el("div", { class: "panel-dialog social-profile-panel" }, ...view.dialog.childNodes);
+  panel.style.visibility = "hidden";     // not unstyled while the sheets load
+  root.append(panel);
+  view.dialog.classList.add("social-profile-dialog");
+  view.dialog.append(host);
+  translateTree(root);
   Promise.all([siteSheet("/assets/style.css"), siteSheet("/ext/social/social.css")])
-    .then(([site, social]) => { root.adoptedStyleSheets = [site, social, PROFILE_FRAME, scopedSheet(css)]; })
-    .catch(() => { root.adoptedStyleSheets = [PROFILE_FRAME]; })
-    .finally(() => { frame.style.visibility = ""; });
-  return host;
+    .then(([site, social]) => { root.adoptedStyleSheets = [site, social, PROFILE_PANEL, scopedSheet(css)]; })
+    .catch(() => { root.adoptedStyleSheets = [PROFILE_PANEL]; })
+    .finally(() => { panel.style.visibility = ""; });
 }
 
 export async function openProfile(name, { onChange } = {}) {
@@ -272,9 +276,10 @@ export async function openProfile(name, { onChange } = {}) {
     r.blocked ? act("原谅（取消拉黑）", () => call("DELETE", `block/${encodeURIComponent(data.name)}`))
       : blockButton(data.name, () => { view.close(); openProfile(data.name, { onChange }); }),
   ];
-  view.tools.append(el("div", { class: "row gap wrap social-profile-head", translate: "no" },
+  view.tools.append(el("div", { class: "row gap wrap social-profile-head" },
     el("img", { class: "social-avatar big", src: data.avatar, alt: "" }),
-    el("div", {}, el("strong", { text: data.name }), el("div", { class: "muted small", text: data.status || "" })),
+    el("div", { translate: "no" }, el("strong", { text: data.name }), el("div", { class: "muted small", text: data.status || "" })),
     ...tools), message);
   view.body.replaceChildren(renderProfileBody(data));
+  if (data.css) styleProfileDialog(view, data.css);
 }

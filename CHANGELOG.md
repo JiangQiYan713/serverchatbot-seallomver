@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.5.0-alpha.1 - 2026-12-14
+
+Pre-release (alpha). Shell and plugin 2.5.0-alpha.1 (plugin: no code
+changes), module MCwebsite 2.5.0-alpha.1, social 1.4.0-alpha.1 (jcoin stays
+1.3.0-alpha.1, MCserver 1.5.0-alpha.1).
+
+MCwebsite 2.5.0-alpha.1
+- AuthMe passwords: the 管理员 widget (setting anyone's password without the
+  old one) is now an owner widget; `POST /api/admin/password` needs an
+  elevated owner (OPs of the login server could do it before). Players still
+  change their own password with the old one in 账号安全.
+- CSS traceability: the header is now a block, `@mcweb-css { key: value; }`,
+  which looks like code but is skipped by browsers (not a CSS at-rule); the
+  old `/* @mcweb-css … */` comment is still read. The example CSS and the
+  built-in looks carry one (with this module's version as `web`).
+- 检查 CSS (`POST /api/css/check`, the slot editor's 检查 button and the
+  library's 信息): unknown / misspelt variables with suggestions, var() of
+  variables that exist nowhere, class names and ids the website's own files
+  never use, syntax errors, properties and values the browser rejects
+  (CSS.supports), and the website variables a theme does not set — those
+  added after its declared `web` version marked new (`ADDED` in
+  css/builtin.py).
+- Public CSS library 信息 (`GET /api/css/library/<id>/info`) for everybody:
+  traceability info, declared version, check results (also of a change
+  waiting for review). The author and OPs / owners edit name / category /
+  description, download the CSS (and the pending version) and upload a new
+  version from a slot or a .css file (`PUT /api/css/library/<id>/content`;
+  players' versions wait for review).
+- Grid view of the library: long descriptions are clamped instead of the
+  buttons being cut off.
+- `ext.registry.css_active(name)`: the CSS a player's website uses.
+
+social 1.4.0-alpha.1
+- The whole profile popup (title, buttons, content) is drawn with its
+  owner's CSS. 主页外观 now defaults to the CSS the owner's own website uses;
+  one of the owner's slots or the visitor's own look can still be chosen.
+  Without CSS (default look or an empty slot) the visitor's look is used.
+  Texts inside the styled popup are translated too.
+
 ## 2.4.0-alpha.1 - 2026-12-13
 
 Pre-release (alpha). Shell and plugin 2.4.0-alpha.1 (plugin: no code

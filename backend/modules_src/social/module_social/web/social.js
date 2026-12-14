@@ -17,11 +17,13 @@ function editProfile(data, reload) {
   const status = el("input", { value: data.status, maxlength: "60", placeholder: "一句话状态（类似个性签名）" });
   const gender = el("select", {}, ...data.genders.map((g) => el("option", { value: g.id, text: g.name })));
   gender.value = data.gender;
-  // 主页外观: visitors see the profile with one of my CSS slots (it may differ from what my own page uses)
-  const look = el("select", {}, el("option", { value: "0", text: "跟随查看者自己的网页外观" }),
+  // 主页外观: visitors see the profile popup with the CSS my own website uses (the default), one of my
+  // slots, or their own look. Without CSS (default look / empty slot) it is always their own look.
+  const look = el("select", {}, el("option", { value: "0", text: "和我自己网页正在用的外观一样（默认）" }),
     ...(data.cssSlots || []).map((slot) => el("option", { value: String(slot.slot), disabled: slot.empty ? "" : null,
       text: slot.empty ? `我的 CSS 槽位 ${slot.slot}（空）` : slot.title ? `我的 CSS 槽位 ${slot.slot} · ${slot.title}`
-        : `我的 CSS 槽位 ${slot.slot}` })));
+        : `我的 CSS 槽位 ${slot.slot}` })),
+    el("option", { value: "-1", text: "跟随查看者自己的网页外观" }));
   look.value = String(data.cssSlot || 0);
   const text = el("textarea", { class: "social-md-editor", rows: "16", maxlength: String(data.maxMarkdown), spellcheck: "false" });
   text.value = data.markdown;
@@ -38,7 +40,7 @@ function editProfile(data, reload) {
   view.body.append(
     el("div", { class: "form-grid" }, el("label", {}, "状态", status), el("label", {}, "性别", gender),
       data.cssSlots && data.cssSlots.length ? el("label", {}, "主页外观", look) : null),
-    data.cssSlots && data.cssSlots.length ? el("p", { class: "muted small", text: "别人打开你的主页时用这个槽位的 CSS 显示主页（和你自己网页用的槽位可以不同）。外部图片链接和 @import 不会生效；背景图请上传为附件后用 url(\"/api/ext/social/file/编号\")。" }) : null,
+    data.cssSlots && data.cssSlots.length ? el("p", { class: "muted small", text: "别人打开你的主页时，整个主页弹窗都用这里选的 CSS 显示；选的外观没有 CSS（网页默认外观或空槽位）时，用查看者自己的外观。外部图片链接和 @import 不会生效；背景图请上传为附件后用 url(\"/api/ext/social/file/编号\")。" }) : null,
     el("div", { class: "social-birthday" }, el("strong", { text: "生日" }), birthday),
     el("div", { class: "row gap wrap" },
       el("button", { type: "button", class: "ghost small", text: "插入示例模板", onclick: () => {

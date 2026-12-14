@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
@@ -18,6 +19,7 @@ from aiohttp import web
 from ..core.http import ApiError
 from ..core.records import Session
 from .builtin import BUILTINS, builtin_entry, declarations
+from .check import check_css, known_names, site_files
 from .meta import css_meta
 from .store import CATEGORIES
 
@@ -325,17 +327,7 @@ class CssRoutes:
             if entry["author"] != session.name.casefold() and not is_op:
                 raise ApiError(403, "只能更新自己发布的 CSS")
             fields = self._clean_fields({k: data[k] for k in ("name", "category", "description") if k in data})
-            if review and entry["approved"]:
-                fields["pending_css"] = css   # the approved content stays in use until an OP approves
-            else:
-                fields["css"] = css
-            try:
-                self.store.update_css(entry["id"], **fields)
-            except ValueError as error:
-                raise ApiError(409, str(error)) from error
-            self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
-                             detail={"id": entry["id"], "name": fields.get("name", entry["name"]), "update": True})
-            return web.json_response({"ok": True, "id": entry["id"], "approved": not review})
+            return web.json_response(self._update_entry(request, session, entry, css, fields))
         fields = self._clean_fields(data)
         if "name" not in fields or "category" not in fields:
             raise ApiError(400, "请填写名称并选择分类")
@@ -348,6 +340,80 @@ class CssRoutes:
         self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
                          detail={"id": entry_id, "name": fields["name"], "approved": not review})
         return web.json_response({"ok": True, "id": entry_id, "approved": not review})
+
+    def _update_entry(self, request: web.Request, session: Session, entry: dict[str, Any], css: str,
+                      fields: dict[str, Any]) -> dict[str, Any]:
+        """New content for a public entry (and maybe name / category / description). Players'
+        changes of an approved entry wait for an OP; until then everybody gets the old content."""
+        review = self.options.css_library_review and not self.can_manage(session, "css")
+        if review and entry["approved"]:
+            fields["pending_css"] = css   # the approved content stays in use until an OP approves
+        else:
+            fields["css"] = css
+        try:
+            self.store.update_css(entry["id"], **fields)
+        except ValueError as error:
+            raise ApiError(409, str(error)) from error
+        self.store.audit(session.name, session.role, "css.publish", ip=self.client_ip(request),
+                         detail={"id": entry["id"], "name": fields.get("name", entry["name"]), "update": True})
+        return {"ok": True, "id": entry["id"], "approved": not review}
+
+    async def update_css_entry(self, request: web.Request) -> web.StreamResponse:
+        """信息 → 上传新版本 (author or OP): {"slot": 1–3} or {"css": text of a .css file}."""
+        session, entry = await self._editable_entry(request)
+        data = await self._json(request)
+        if "slot" in data:
+            slots, _active = self._css_state(session.name)
+            if data["slot"] not in SLOTS:
+                raise ApiError(400, "槽位只有 1–3")
+            css = slots.get(data["slot"], {}).get("css", "")
+        else:
+            css = str(data.get("css", ""))
+        if not css.strip():
+            raise ApiError(400, "新版本是空的")
+        self._check_css(css)
+        review = self.options.css_library_review and not self.can_manage(session, "css")
+        if review and entry["approved"] and entry.get("pending_css") is None \
+                and self.store.css_pending_by(session.name) >= self.options.css_pending_per_player:
+            raise ApiError(409, f"你已有 {self.options.css_pending_per_player} 份 CSS 在等待审核，请等审核后再上传")
+        return web.json_response(self._update_entry(request, session, entry, css, {}))
+
+    # ------------------------------------------------------------ 检查 CSS
+
+    def _site_names(self):
+        """Class names, ids and variables of the website's own files (cached 10 minutes)."""
+        cached = getattr(self, "_site_names_cache", None)
+        if cached and time.monotonic() - cached[0] < 600:
+            return cached[1]
+        roots = [self.web_root / "assets"] + [
+            Path(d) for e in self.website_api.extensions() if (d := getattr(e, "static_dir", None))]
+        site = known_names(site_files(roots))
+        self._site_names_cache = (time.monotonic(), site)
+        return site
+
+    def css_check(self, css: str) -> dict[str, Any]:
+        return check_css(css, str(self.version), self._site_names())
+
+    async def check_css_text(self, request: web.Request) -> web.StreamResponse:
+        """POST {"css"}: 检查 (the slot editor's button)."""
+        self._css_session(request)
+        css = str((await self._json(request)).get("css", ""))
+        self._check_css(css)
+        return web.json_response(self.css_check(css))
+
+    async def css_entry_info(self, request: web.Request) -> web.StreamResponse:
+        """信息: the entry, its @mcweb-css block, 检查 of its content (and of the change waiting
+        for review, for its author and OPs), and whether this player may download / update it."""
+        session = await self._refresh_role(self._library_session(request))
+        entry = self.store.css_entry(int(request.match_info["id"]))
+        if entry is None or not self._css_visible(entry, session):
+            raise ApiError(404, "公共库里没有这份 CSS")
+        view = self._entry_view(entry, session)
+        result = {**view, "check": self.css_check(entry["css"]), "canDownload": view["canEdit"],
+                  "pendingCheck": None}
+        if entry.get("pending_css") is not None and view["canEdit"]:
+            result["pendingCheck"] = self.css_check(entry["pending_css"])
+        return web.json_response(result)
 
     # ------------------------------------------------------------ library
 

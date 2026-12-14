@@ -154,7 +154,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); cur
 .social-md-skin { width: 96px; height: 192px; image-rendering: pixelated; }
 .social-md-skin3d { display: flex; width: min(100%, 320px); height: 380px; margin: 8px 0; }
 .social-md-skin3d .skin3d { flex: 1; }
-.social-profile-styled { margin: -4px 0; }
+/* a profile popup drawn with its owner's CSS: the dialog itself is only the frame */
+dialog.social-profile-dialog { background: transparent; border: 0; box-shadow: none; padding: 0; overflow: visible; }
 .social-md-image { max-width: 100%; border-radius: 6px; }
 .social-md-var { font-weight: 600; }
 .social-md-token { color: var(--accent); }

@@ -13,6 +13,9 @@ slots loaded from an older revision are offered the update.
 """
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 REVISION = 2
 UPDATED = 1797292800   # 2026-12-14, when revision 2 was written (shown with the update offer)
 
@@ -109,6 +112,19 @@ VARIABLES: list[tuple[str, str, str, str | None, str]] = [
      "color-mix(in srgb, var(--accent) 14%, transparent)", "私信列表里置顶的对话"),
 ]
 
+# Variables added in each website version (检查 CSS lists the ones newer than the
+# version a CSS declares in @mcweb-css web:). Add a line when VARIABLES grows.
+ADDED: dict[str, tuple[str, ...]] = {
+    "2.4.0-alpha.1": (
+        "--link", "--danger-text", "--warn", "--topbar-bg", "--input-bg", "--input-text", "--input-border",
+        "--inline-code-bg", "--card-shadow", "--popup-shadow", "--backdrop", "--design-shade", "--button-radius",
+        "--input-radius", "--skin-bg", "--inv-panel", "--inv-slot", "--inv-slot-shadow", "--inv-slot-light",
+        "--inv-count", "--inv-text", "--tooltip-bg", "--tooltip-border", "--tooltip-text", "--gold", "--silver",
+        "--bronze", "--medal-text", "--birthday", "--birthday-banner", "--birthday-banner-text", "--pin",
+        "--pin-border", "--social-web-name", "--social-game-name", "--social-packet-text", "--social-unread",
+        "--social-unread-text", "--social-toolbar-text"),
+}
+
 
 def declarations(dark: bool, indent: str = "  ", comments: bool = False) -> str:
     """Every variable as ``--name: value;`` lines, grouped, for a light or dark look."""
@@ -123,26 +139,39 @@ def declarations(dark: bool, indent: str = "  ", comments: bool = False) -> str:
     return "\n".join(lines)
 
 
-def _look(title: str, body: str) -> str:
+def _module_version() -> str:
+    """This module's version (module.yml next to the package), for the looks' @mcweb-css web:."""
+    try:
+        text = (Path(__file__).resolve().parents[2] / "module.yml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    found = re.search(r"^version:\s*(\S+)", text, re.MULTILINE)
+    return found.group(1) if found else ""
+
+
+def _look(name: str, title: str, body: str) -> str:
+    version = _module_version()
     return (f"/* {title}\n   内置外观（第 {REVISION} 版）：只设置了变量。复制到自己的槽位后可以随意修改；"
-            f"示例 CSS 里有每个变量的说明。 */\n{body}")
+            f"示例 CSS 里有每个变量的说明。下面的 @mcweb-css 是版本信息，浏览器会跳过它。 */\n"
+            f"@mcweb-css {{\n  名称: {name};\n  css-version: {REVISION};\n" + (f"  web: {version};\n" if version else "")
+            + f"  作者: 网站内置;\n}}\n{body}")
 
 
 BUILTINS: dict[str, dict[str, str]] = {
     "auto": {
         "name": "跟随系统", "category": "other",
         "description": "网页默认的外观：系统是深色时用深色，否则用浅色",
-        "css": _look("跟随系统：系统设置为深色模式时用深色，否则用浅色（网页默认外观）",
+        "css": _look("跟随系统", "跟随系统：系统设置为深色模式时用深色，否则用浅色（网页默认外观）",
                      f":root[data-theme] {{\n{declarations(False)}\n}}\n"
                      f"@media (prefers-color-scheme: dark) {{\n  :root[data-theme] {{\n{declarations(True, '    ')}\n  }}\n}}\n"),
     },
     "light": {
         "name": "浅色", "category": "light", "description": "总是浅色，不管系统设置",
-        "css": _look("浅色：总是浅色，不管系统设置", f":root[data-theme] {{\n{declarations(False)}\n}}\n"),
+        "css": _look("浅色", "浅色：总是浅色，不管系统设置", f":root[data-theme] {{\n{declarations(False)}\n}}\n"),
     },
     "dark": {
         "name": "深色", "category": "dark", "description": "总是深色，不管系统设置",
-        "css": _look("深色：总是深色，不管系统设置", f":root[data-theme] {{\n{declarations(True)}\n}}\n"),
+        "css": _look("深色", "深色：总是深色，不管系统设置", f":root[data-theme] {{\n{declarations(True)}\n}}\n"),
     },
 }
 

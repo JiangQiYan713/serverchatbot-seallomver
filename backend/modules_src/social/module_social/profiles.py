@@ -29,6 +29,8 @@ from .store import GENDERS
 
 VARIABLE = re.compile(r"\{\{\s*([A-Za-z0-9_.]+)((?:\s+[^{}\s]+){0,3})\s*\}\}")
 PAPI = re.compile(r"%[A-Za-z0-9_]{1,60}%")
+# 主页外观: 0 = the CSS my own website uses (the default), 1–3 = one of my slots, -1 = the visitor's own look
+LOOKS = (-1, 0, 1, 2, 3)
 MAX_PAPI = 10
 GENDER_NAMES = {"secret": "不愿透露", "male": "男", "female": "女", "nonbinary": "非二元"}
 IMAGE_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
@@ -143,8 +145,8 @@ class ProfileRoutes:
                 raise self.error(400, "性别选项无效")
             status = " ".join(str(data.get("status", "")).split())[:60]
             css_slot = data.get("cssSlot", store.profile(viewer.name).get("css_slot") or 0)
-            if css_slot not in (0, 1, 2, 3):
-                raise self.error(400, "主页外观只能是 0（跟随查看者）或 CSS 槽位 1–3")
+            if css_slot not in LOOKS:
+                raise self.error(400, "主页外观只能是 0（我网页正在用的外观）、-1（查看者自己的外观）或 CSS 槽位 1–3")
             store.save_profile(viewer.name, markdown, gender, status, css_slot)
             return {"ok": True}
         if parts == ["profile", "template"]:
@@ -187,7 +189,9 @@ class ProfileRoutes:
 
     def _appearance(self, name: str, profile: dict[str, Any]) -> dict[str, Any]:
         """The owner's look for visitors: their 3D viewer settings (for {{skin_3D}}) and the
-        CSS of the slot chosen in 主页外观 (cleaned, see profile_css)."""
+        CSS chosen in 主页外观 (cleaned, see profile_css): by default the CSS their own website
+        uses, or one of their slots; "" (the owner uses the default look, chose -1, or the
+        slot is empty) = the visitor's own look."""
         website = self.module.website()
         result: dict[str, Any] = {"skin3d": {}, "css": ""}
         if website is None:
@@ -196,7 +200,9 @@ class ProfileRoutes:
                 m.group(1).casefold() == "skin_3d" for m in VARIABLE.finditer(profile["markdown"] or "")):
             result["skin3d"] = website.viewer_settings(name)
         slot = int(profile.get("css_slot") or 0)
-        if slot and hasattr(website, "css_slot"):
+        if slot == 0 and hasattr(website, "css_active"):
+            result["css"] = profile_css(website.css_active(name))
+        elif slot > 0 and hasattr(website, "css_slot"):
             result["css"] = profile_css(website.css_slot(name, slot))
         return result
 

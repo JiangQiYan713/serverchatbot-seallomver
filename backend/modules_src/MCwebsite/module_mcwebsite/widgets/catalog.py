@@ -50,7 +50,7 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
-    Widget("admin", "管理员", "op", requires="AuthMe", description="修改玩家的 AuthMe 密码",
+    Widget("admin", "管理员", "owner", requires="AuthMe", description="不需要旧密码，直接修改玩家的 AuthMe 密码（只有已提权的 owner）",
            min_w=3, min_h=3, w=4, h=4),
     Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
            min_w=4, min_h=3, w=6, h=5),

@@ -1,8 +1,8 @@
 """AuthMe password changes from the website.
 
 * ``POST /api/password`` — a player changes their own password with the old one.
-* ``POST /api/admin/password`` — an OP / owner sets anyone's password; changing
-  an OP's or owner's password needs an owner.
+* ``POST /api/admin/password`` — an elevated owner sets anyone's password without
+  the old one (the 管理员 widget; OPs could do this before 2.5.0).
 
 Both go to the authentication server's plugin (AuthMe's own password rules
 apply), are written to the sensitive-operation log and log the account out
@@ -87,20 +87,14 @@ class PasswordRoutes:
     async def change_password_as_admin(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
         server = self._password_server()
-        if not session.server_op(server["serverId"]):
-            raise ApiError(403, f"只有 {server['displayName']}（登录用的服务器）的 OP 可以修改别人的密码")
+        if not session.owner:
+            raise ApiError(403, "只有已提权的 owner 可以不用旧密码修改别人的密码")
         data = await self._json(request)
         target = str(data.get("player", "")).strip()
         if not PLAYER_NAME.fullmatch(target):
             raise ApiError(400, "玩家名无效")
         new = self._check_new_password(target, data.get("new"))
-        info = await self._request(server["serverId"], "web.player", {"player": target})
-        protected = bool(info.get("op")) or self.is_owner_id(target)
         ip = self.client_ip(request)
-        if target.casefold() != session.name.casefold() and protected and not session.owner:
-            self.store.audit(session.name, session.role, "password.admin", target=target,
-                             server=server["serverId"], ip=ip, ok=False, detail={"error": "需要 owner 权限"})
-            raise ApiError(403, "修改 OP 或 owner 的密码需要已提权的 owner")
         try:
             await self._change(server, {"player": target, "newPassword": new})
         except ApiError as error:

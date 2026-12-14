@@ -1,13 +1,16 @@
-/* @mcweb-css
-   名称: 我的 CSS
-   css-version: 1.0.0
-   web: {{web_version}}
-   shell: {{shell_version}}
-   modules: {{modules}}
-   作者:
-   日期: {{date}}
-   说明: 改上面这些行，记下这份 CSS 的版本和写的时候网页 / 模块的版本（“可追溯信息”）。
-*/
+/* ↓ 可追溯信息：这一段是给网页看的版本信息，不是样式。浏览器会跳过它（不影响外观），
+     网页用它在“检查”和公共库的“信息”里比较版本、找出缺少和写错的地方。请保留，修改 CSS 后更新
+     css-version；按新版网页改过后把 web 改成新的网页版本。每项写成 键: 值;（值里不要有 { } ;） */
+@mcweb-css {
+  名称: 我的 CSS;
+  css-version: 1.0.0;
+  web: {{web_version}};
+  shell: {{shell_version}};
+  modules: {{modules}};
+  作者: ;
+  日期: {{date}};
+  说明: ;
+}
 /* ================================================================
    示例 CSS：网页里所有可以修改的变量和主要元素
    ----------------------------------------------------------------
@@ -156,6 +159,8 @@ dialog { }                                         弹窗（遮罩颜色用 --ba
 .css-list li.current { }                           公共库里正在使用的
 .css-list li.pending { }                           待审核（颜色用 --warn）
 .css-update { }                                    “有更新”提示
+.css-library-grid > li { }                         公共库平铺时的一格
+.css-check { }                                     “检查”的结果（.css-check-ok 没有问题时的文字）
 */
 
 /* ---------- 15. 文件分享、数据导出、插件检测 ---------- */
@@ -186,6 +191,7 @@ dialog { }                                         弹窗（遮罩颜色用 --ba
 .social-packet { }                        红包
 .social-conversations li { }              私信列表里的一个对话（置顶的背景用 --social-pinned）
 .social-unread { }                        未读数
+.social-profile-panel { }                 主页弹窗（别人打开你的主页时，整个弹窗用你在“主页外观”里选的 CSS）
 .social-profile-head { }                  个人主页顶部
 .social-markdown { }                      个人主页的 Markdown 内容
 .social-md-skin { }                       主页里的 {{skin}} 皮肤图

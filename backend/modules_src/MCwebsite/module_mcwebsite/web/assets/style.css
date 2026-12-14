@@ -688,8 +688,22 @@ table.audit td, table.audit th { font-size: 13px; }
 .css-update { display: grid; gap: 4px; margin-top: 4px; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: 8px; }
 .css-library-tools { justify-content: space-between; }
 .css-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.css-library-grid > li { flex-direction: column; align-items: stretch; min-height: 0; max-height: 220px; overflow: hidden; }
-.css-library-grid > li .skin-actions { flex-wrap: wrap; }
+/* 平铺: the text is clamped, never the buttons (they stay at the bottom of each tile) */
+.css-library-grid > li { flex-direction: column; align-items: stretch; min-height: 0; }
+.css-library-grid > li .css-entry { flex: 1 1 auto; overflow: hidden; }
+.css-library-grid > li .css-entry > .muted {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.css-library-grid > li .css-meta { max-height: 3em; overflow: hidden; }
+.css-library-grid > li .skin-actions { flex: none; flex-wrap: wrap; margin-top: auto; }
+/* 检查 CSS */
+.css-check { display: grid; gap: 6px; }
+.css-check > p { margin: 0; }
+.css-check .badge { margin-left: 6px; }
+.css-check-section summary { cursor: pointer; }
+.css-check-list { margin: 4px 0 0; padding-left: 1.2em; max-height: 260px; overflow: auto; }
+.css-check-list li { margin: 2px 0; }
+.css-check-ok { color: var(--ok); }
+.css-upload-version { border-top: 1px solid var(--border); padding-top: 8px; }
 .css-preview-tile { display: inline-block; }
 .lb-follow { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .lb-follow-list { display: grid; gap: 4px; max-height: 50vh; overflow: auto; margin-top: 6px; }

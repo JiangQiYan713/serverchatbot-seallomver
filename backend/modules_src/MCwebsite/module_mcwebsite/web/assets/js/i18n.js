@@ -96,15 +96,27 @@ function walk(root) {
   }
 }
 
-function start() {
-  walk(document.body);
+function observe(root) {
   new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === "childList") record.addedNodes.forEach(walk);
       else if (record.type === "characterData") translateText(record.target);
       else if (record.type === "attributes" && record.attributeName !== "data-i18n-done") translateAttributes(record.target);
     }
-  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+}
+
+// A shadow root (e.g. a profile drawn with its owner's CSS) is not seen by the page's observer:
+// translate it now and whenever it changes.
+export function translateTree(root) {
+  if (!strings) return;
+  walk(root);
+  observe(root);
+}
+
+function start() {
+  walk(document.body);
+  observe(document.documentElement);
   const { alert, confirm, prompt } = window;
   window.alert = (message) => alert.call(window, t(String(message ?? "")));
   window.confirm = (message) => confirm.call(window, t(String(message ?? "")));

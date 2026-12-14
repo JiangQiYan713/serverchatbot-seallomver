@@ -232,6 +232,15 @@ class WebsiteAPI:
             return ""
         return app.store.css_slots(name).get(slot, {}).get("css", "")
 
+    def css_active(self, name: str) -> str:
+        """The CSS the player's own website uses now (their enabled slot; "" = the default look
+        or custom CSS switched off). 2.5.0+"""
+        app = self._app
+        if app is None or not app.options.allow_css:
+            return ""
+        slots, active = app._css_state(name)
+        return slots.get(active, {}).get("css", "")
+
     def servers(self) -> list[dict[str, Any]]:
         """Connected data servers (``serverId``, ``displayName``, ``integrations``, ``features``)."""
         return self._app.data_servers() if self._app is not None else []

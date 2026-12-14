@@ -1,10 +1,12 @@
 // 自定义 CSS：我的 CSS 是 3 个槽位（编辑、下载、启用、请求上传、清空），启用中的槽位按钮变灰；
 // 启用空槽位 = 网页默认外观。示例 CSS 只能下载。公共 CSS 库（含内置的 跟随系统 / 浅色 / 深色）
 // 点按钮才在弹窗里加载（列表 / 平铺），不能直接编辑或使用：预览后“加载”到某个槽位（覆盖原内容）。
-// 每个“预览”按钮用它自己那份 CSS 画（Shadow DOM，不受当前外观影响）。CSS 开头的 @mcweb-css 注释是
-// 可追溯信息（版本等）；从公共库加载的槽位有新版本时可以更新、忽略这次或不再提醒。
+// 每个“预览”按钮用它自己那份 CSS 画（Shadow DOM，不受当前外观影响）。CSS 开头的 @mcweb-css { … } 是
+// 可追溯信息（版本等）；从公共库加载的槽位有新版本时可以更新、忽略这次或不再提醒。“信息”：版本、检查结果，
+// 作者和 OP / owner 还能下载、上传新版本；编辑槽位时可以“检查”（../csscheck.js）。
 "use strict";
 import { codeEditor } from "../codeedit.js";
+import { checkCssDialog, checkReport } from "../csscheck.js";
 import { scopedSheet, siteSheet } from "../cssscope.js";
 import { api, el, me, openDialog, reloadUserCss, size, time } from "../core.js";
 import { t } from "../i18n.js";
@@ -115,6 +117,8 @@ function editSlot(state, slot, done) {
   };
   foot.append(
     el("label", { class: "file", text: "从文件读取" }, file),
+    el("button", { type: "button", class: "ghost", text: "检查", title: "和本站最新的网页比较：写错的变量、类名，缺少的变量",
+      onclick: () => checkCssDialog(code.value) }),
     el("button", { type: "button", class: "ghost", text: "取消", onclick: () => {
       if (!dirty || confirm("放弃没有保存的修改？")) close();
     } }),
@@ -244,23 +248,95 @@ function loadInto(state, entry, redraw) {
     } }));
 }
 
-function editInfo(entry, done) {
-  const { body, foot, close } = openDialog(`“${entry.name}”的信息`);
-  const name = el("input", { maxlength: "32", value: entry.name });
-  const category = el("select", {}, el("option", { value: "light", text: "浅色" }), el("option", { value: "dark", text: "深色" }),
-    el("option", { value: "other", text: "其它" }));
-  category.value = entry.category;
-  const description = el("input", { maxlength: "200", placeholder: "简介（可选）", value: entry.description });
+// 信息: everybody sees the @mcweb-css block, the declared website version and 检查; the author and
+// OPs / owners also edit name / category / description, download it and upload a new version
+// (from one of their slots or a .css file; players' new versions wait for review).
+async function entryInfo(state, entry, done) {
+  const view = openDialog(`“${entry.name}”的信息`, { wide: true });
+  view.body.append(el("p", { class: "muted", text: "读取中…" }));
+  let info;
+  try {
+    info = await api("GET", `/api/css/library/${entry.id}/info`);
+  } catch (error) { view.body.replaceChildren(el("p", { class: "error", text: error.message })); return; }
   const message = el("p", { class: "error", role: "alert" });
-  body.append(el("div", { class: "stack" }, name, el("label", { class: "row" }, "分类", category), description,
-    el("p", { class: "muted small", text: "公共库里的 CSS 不能直接编辑。要改内容：加载到自己的槽位，修改后“请求上传”并勾选更新。" }), message));
-  foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: close }),
-    el("button", { type: "button", text: "保存", onclick: async () => {
-      try {
-        await api("PATCH", `/api/css/library/${entry.id}`, { name: name.value, category: category.value, description: description.value });
-        close(); done();
-      } catch (error) { message.textContent = error.message; }
-    } }));
+  const parts = [
+    el("div", { class: "muted small", text: [info.categoryName, info.author, info.updated ? time(info.updated) : "", size(info.size),
+      `第 ${info.revision} 版`].filter(Boolean).join(" · ") }),
+    info.meta.length ? el("div", {}, el("h3", { text: "可追溯信息（@mcweb-css）" }), metaLine(info.meta))
+      : el("p", { class: "muted small", text: "这份 CSS 开头没有 @mcweb-css 可追溯信息。" }),
+    el("h3", { text: "检查结果" }), checkReport(info.check),
+    info.pendingCheck ? el("div", {}, el("h3", { text: "等待审核的新版本的检查结果" }), checkReport(info.pendingCheck)) : null,
+  ];
+  if (info.canEdit) {
+    const name = el("input", { maxlength: "32", value: info.name });
+    const category = el("select", {}, el("option", { value: "light", text: "浅色" }), el("option", { value: "dark", text: "深色" }),
+      el("option", { value: "other", text: "其它" }));
+    category.value = info.category;
+    const description = el("input", { maxlength: "200", placeholder: "简介（可选）", value: info.description });
+    parts.unshift(el("div", { class: "stack" }, el("h3", { text: "名称、分类、简介" }), name, el("label", { class: "row" }, "分类", category),
+      description, el("span", {}, el("button", { type: "button", class: "small", text: "保存", onclick: async () => {
+        try {
+          await api("PATCH", `/api/css/library/${info.id}`, { name: name.value, category: category.value, description: description.value });
+          message.textContent = "";
+          done();
+          alert("已保存。");
+        } catch (error) { message.textContent = error.message; }
+      } }))));
+    parts.push(uploadVersion(state, info, () => { view.close(); done(); }, message));
+  }
+  view.body.replaceChildren(el("div", { class: "stack" }, ...parts.filter(Boolean), message));
+  if (info.canDownload) {
+    view.foot.append(
+      el("button", { type: "button", class: "ghost", text: "下载", title: "下载公共库里现在的内容", onclick: async () => {
+        try {
+          const response = await fetch(info.url, { credentials: "same-origin" });
+          if (!response.ok) throw new Error(`读取失败（${response.status}）`);
+          download(fileName(info.name, `css-${info.id}`), await response.text());
+        } catch (error) { message.textContent = error.message; }
+      } }),
+      info.pendingChange ? el("button", { type: "button", class: "ghost", text: "下载待审核的新版本", onclick: async () => {
+        try {
+          const response = await fetch(`${info.url}?pending=1`, { credentials: "same-origin" });
+          if (!response.ok) throw new Error(`读取失败（${response.status}）`);
+          download(fileName(`${info.name}-new`, `css-${info.id}-new`), await response.text());
+        } catch (error) { message.textContent = error.message; }
+      } }) : null);
+  }
+  view.foot.append(el("button", { type: "button", text: "关闭", onclick: view.close }));
+}
+
+// 上传新版本: from one of my slots or a .css file
+function uploadVersion(state, info, done, message) {
+  const source = el("select", {}, ...state.slots.map((slot) => el("option", { value: String(slot.slot), disabled: slot.empty ? "" : null,
+    text: slotLabel(slot) })), el("option", { value: "file", text: "从电脑上的 .css 文件…" }));
+  const firstFull = state.slots.find((slot) => !slot.empty);
+  source.value = firstFull ? String(firstFull.slot) : "file";
+  const file = el("input", { type: "file", accept: ".css,text/css" });
+  const fileRow = el("label", { class: "file", text: "选择文件" }, file);
+  const sync = () => { fileRow.hidden = source.value !== "file"; };
+  source.addEventListener("change", sync);
+  sync();
+  const reviewed = state.review && me.role !== "op" && me.role !== "owner";
+  return el("div", { class: "stack css-upload-version" },
+    el("h3", { text: "上传新版本" }),
+    el("p", { class: "muted small", text: "用新内容替换公共库里的这一份；从它加载过的槽位会收到更新提示。记得先改好开头 @mcweb-css 里的 css-version 和 web。" +
+      (reviewed ? "新版本要 OP / owner 审核，通过前大家用的还是现在的内容。" : "") }),
+    el("div", { class: "row gap wrap" }, source, fileRow,
+      el("button", { type: "button", class: "small", text: "上传新版本", onclick: async () => {
+        let payload;
+        if (source.value === "file") {
+          const chosen = file.files[0];
+          if (!chosen) { message.textContent = "请选择文件"; return; }
+          if (chosen.size > state.maxBytes) { message.textContent = `CSS 文件不能超过 ${Math.floor(state.maxBytes / 1024)} KB`; return; }
+          payload = { css: await chosen.text() };
+        } else payload = { slot: Number(source.value) };
+        if (!confirm(`用新内容替换公共库里的“${info.name}”？`)) return;
+        try {
+          const result = await api("PUT", `/api/css/library/${info.id}/content`, payload);
+          if (!result.approved) alert("已提交，等待 OP / owner 审核。");
+          done();
+        } catch (error) { message.textContent = error.message; }
+      } })));
 }
 
 function library(state, redraw) {
@@ -310,7 +386,9 @@ function library(state, redraw) {
               await api("POST", `/api/css/library/${entry.id}/review`, { approve: false }).catch((e) => alert(e.message));
               redraw.library();
             } }) : null,
-          entry.canEdit ? el("button", { type: "button", class: "ghost small", text: "信息", title: "修改名称、分类、简介", onclick: () => editInfo(entry, redraw.library) }) : null,
+          entry.builtin ? null : el("button", { type: "button", class: "ghost small", text: "信息",
+            title: entry.canEdit ? "版本、检查结果；修改名称和简介、下载、上传新版本" : "版本和检查结果",
+            onclick: () => entryInfo(state, entry, redraw.library) }),
           entry.canEdit ? el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
             if (!confirm(`从公共库删除“${entry.name}”？已经加载到槽位里的副本不受影响。`)) return;
             await api("DELETE", `/api/css/library/${entry.id}`).catch((e) => alert(e.message));
@@ -380,6 +458,6 @@ export function renderCss(data) {
     el("h3", { text: "我的 CSS（3 个槽位）" }), slotsBox,
     state.library !== false ? el("button", { type: "button", class: "ghost", text: "公共 CSS 库…", title: "打开公共 CSS 库（预览、加载、审核）",
       onclick: openLibrary }) : null,
-    el("p", { class: "muted small", text: "CSS 开头可以写 @mcweb-css 注释记录版本等可追溯信息（见示例 CSS）。从公共库加载的槽位在作者更新后会提示，可以更新、忽略这次或不再提醒。" })].filter(Boolean));
+    el("p", { class: "muted small", text: "CSS 开头的 @mcweb-css { … } 一段记录版本等可追溯信息（见示例 CSS；浏览器会跳过它，不影响外观，请不要删掉）。“编辑”里的“检查”和公共库的“信息”会按它写的网页版本检查缺少和写错的地方。从公共库加载的槽位在作者更新后会提示，可以更新、忽略这次或不再提醒。" })].filter(Boolean));
   return root;
 }

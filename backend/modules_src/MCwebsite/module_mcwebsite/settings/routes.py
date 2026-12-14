@@ -29,7 +29,7 @@ class SettingsRoutes:
             area = self.WIDGET_AREAS.get(widget.id) or self._extension_area(widget.id)
             if area and not self.can_manage(session, area):
                 continue
-            if widget.id == "admin" and not (auth is not None and session.server_op(auth["serverId"])):
+            if widget.id == "admin" and not (auth is not None and session.owner):   # owner widget (2.5.0)
                 continue
             result.append(widget)
         return result
