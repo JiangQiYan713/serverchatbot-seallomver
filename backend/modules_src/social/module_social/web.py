@@ -58,13 +58,17 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
          "description": "把公共频道、团队频道、私信的消息导出为 HTML 或 TXT（网页只保留最近的消息）",
          "dependencies": _WEB},
         {"id": "social_team", "title": "团队-主页", "tier": "player", "w": 5, "h": 6, "min_w": 4, "min_h": 4,
-         "description": "创建 / 加入团队、团队信息、公告、成员、退出 / 转让", "dependencies": _COINS},
+         "description": "我的团队（公告、成员、退出）和所有团队的列表：查看头像、公告和成员，加入或申请加入",
+         "dependencies": _COINS},
         {"id": "social_team_channel", "title": "团队-频道", "tier": "player", "w": 6, "h": 7, "min_w": 4, "min_h": 4,
          "description": "团队成员的频道：代币红包、队长 / 副队长协管（和公共频道一样的布局与功能）", "dependencies": _COINS},
         {"id": "social_team_board", "title": "团队-贡献榜", "tier": "player", "w": 4, "h": 5, "min_w": 3, "min_h": 3,
          "description": "向贡献库贡献代币、贡献榜", "dependencies": {"modules": ["MCwebsite", "social", "jcoin"]}},
+        {"id": "social_team_members", "title": "团队-成员管理", "tier": "player", "w": 5, "h": 6, "min_w": 4, "min_h": 4,
+         "description": "队长 / 副队长：设为副队长、移出、转让队长、加入申请审批、黑名单、成员变更记录（owner 可查看所有团队）",
+         "dependencies": _COINS},
         {"id": "social_team_admin", "title": "团队-管理", "tier": "player", "w": 5, "h": 6, "min_w": 4, "min_h": 4,
-         "description": "队长 / 副队长：名称、头像、加入条件、公告、升级、补助、贡献库记录",
+         "description": "队长 / 副队长：团队名称、头像、加入方式和审批、公告；贡献库管理（升级、补助、记录）",
          "dependencies": {"modules": ["MCwebsite", "social"], "optional": ["jcoin", "MCserver", _BRIDGE,
                                                                            "PlaceholderAPI"]}},
     ]
@@ -180,6 +184,8 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
             return self.team_channel_widget(viewer)
         if widget_id == "social_team_board":
             return self.team_board(viewer)
+        if widget_id == "social_team_members":
+            return self.team_members_widget(viewer)
         return self.team_admin(viewer)
 
     async def handle(self, method: str, path: str, viewer: Any, data: dict[str, Any],

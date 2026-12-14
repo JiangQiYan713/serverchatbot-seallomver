@@ -95,6 +95,17 @@ CREATE TABLE IF NOT EXISTS pool_log (
     note TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS pool_log_team ON pool_log(team_id, at);
 CREATE TABLE IF NOT EXISTS activity (name_key TEXT PRIMARY KEY, web REAL NOT NULL DEFAULT 0, game REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS team_requests (
+    team_id INTEGER NOT NULL, name_key TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (team_id, name_key));
+CREATE TABLE IF NOT EXISTS team_bans (
+    team_id INTEGER NOT NULL, name_key TEXT NOT NULL, by_name TEXT NOT NULL, at REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '', PRIMARY KEY (team_id, name_key));
+CREATE TABLE IF NOT EXISTS team_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL,
+    kind TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS team_events_team ON team_events(team_id, at);
+CREATE TABLE IF NOT EXISTS team_leaves (name_key TEXT NOT NULL, team_id INTEGER NOT NULL, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS team_leaves_name ON team_leaves(name_key, at);
 """
 
 
@@ -104,6 +115,8 @@ ADDED_COLUMNS = [
     ("privacy", "birthday", "TEXT NOT NULL DEFAULT ''"),
     # 1.3: which of the owner's CSS slots styles the profile (0 = the viewer's own look)
     ("profiles", "css_slot", "INTEGER NOT NULL DEFAULT 0"),
+    # 1.4.0-alpha.3: joining needs a leader's / vice leader's approval
+    ("teams", "approval", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -545,12 +558,12 @@ class SocialStore:
     # ------------------------------------------------------------ teams
 
     def teams(self) -> list[dict[str, Any]]:
-        return self._all("SELECT t.id, t.name, t.level, t.pool, t.join_mode, t.join_condition, t.created, "
+        return self._all("SELECT t.id, t.name, t.level, t.pool, t.join_mode, t.join_condition, t.approval, t.created, "
                          "t.thumb IS NOT NULL AS has_avatar, (SELECT COUNT(*) FROM team_members m WHERE m.team_id = t.id) "
                          "AS members FROM teams t ORDER BY t.level DESC, members DESC, t.name_key")
 
     def team(self, team_id: int) -> dict[str, Any] | None:
-        return self._one("SELECT id, name, name_key, level, pool, notice, join_mode, join_condition, channel_id, created, "
+        return self._one("SELECT id, name, name_key, level, pool, notice, join_mode, join_condition, approval, channel_id, created, "
                          "thumb IS NOT NULL AS has_avatar FROM teams WHERE id = ?", (team_id,))
 
     def team_by_channel(self, channel_id: int) -> dict[str, Any] | None:
@@ -578,12 +591,15 @@ class SocialStore:
             return
         with self.db:
             self.db.execute("DELETE FROM team_members WHERE team_id = ?", (team_id,))
+            self.db.execute("DELETE FROM team_requests WHERE team_id = ?", (team_id,))
+            self.db.execute("DELETE FROM team_bans WHERE team_id = ?", (team_id,))
             self.db.execute("DELETE FROM teams WHERE id = ?", (team_id,))
             self.db.execute("UPDATE members SET left_at = ? WHERE channel_id = ? AND left_at = 0",
                             (time.time(), team["channel_id"]))
 
     def update_team(self, team_id: int, **values: Any) -> None:
-        assert set(values) <= {"name", "name_key", "notice", "join_mode", "join_condition", "level", "avatar", "thumb"}
+        assert set(values) <= {"name", "name_key", "notice", "join_mode", "join_condition", "approval", "level", "avatar",
+                               "thumb"}
         with self.db:
             sets = ", ".join(f"{k} = ?" for k in values)
             self.db.execute(f"UPDATE teams SET {sets} WHERE id = ?", (*values.values(), team_id))
@@ -607,6 +623,7 @@ class SocialStore:
     def add_team_member(self, team_id: int, name: str, channel_id: int) -> None:
         with self.db:
             self.db.execute("INSERT INTO team_members VALUES (?, ?, 'member', ?)", (team_id, name.casefold(), time.time()))
+            self.db.execute("DELETE FROM team_requests WHERE name_key = ?", (name.casefold(),))
             self.db.execute("INSERT INTO members (channel_id, name_key, joined) VALUES (?, ?, ?) ON CONFLICT(channel_id, "
                             "name_key) DO UPDATE SET left_at = 0, joined = excluded.joined",
                             (channel_id, name.casefold(), time.time()))
@@ -623,6 +640,70 @@ class SocialStore:
         with self.db:
             self.db.execute("UPDATE team_members SET role = ? WHERE team_id = ? AND name_key = ?",
                             (role, team_id, name.casefold()))
+
+    # ------------------------------------------------------------ join requests, blacklist, member history
+
+    def request_join(self, team_id: int, name: str) -> None:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO team_requests VALUES (?, ?, ?)", (team_id, name.casefold(), time.time()))
+
+    def drop_requests(self, name: str, team_id: int | None = None) -> int:
+        with self.db:
+            if team_id is None:
+                return self.db.execute("DELETE FROM team_requests WHERE name_key = ?", (name.casefold(),)).rowcount
+            return self.db.execute("DELETE FROM team_requests WHERE team_id = ? AND name_key = ?",
+                                   (team_id, name.casefold())).rowcount
+
+    def team_requests(self, team_id: int) -> list[dict[str, Any]]:
+        return self._all("SELECT r.name_key, COALESCE(n.name, r.name_key) AS name, r.at FROM team_requests r "
+                         "LEFT JOIN names n ON n.name_key = r.name_key WHERE r.team_id = ? ORDER BY r.at", (team_id,))
+
+    def requested_teams(self, name: str) -> set[int]:
+        return {int(r[0]) for r in self.db.execute("SELECT team_id FROM team_requests WHERE name_key = ?", (name.casefold(),))}
+
+    def ban_from_team(self, team_id: int, name: str, by: str, note: str = "") -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO team_bans VALUES (?, ?, ?, ?, ?)",
+                            (team_id, name.casefold(), by, time.time(), note))
+            self.db.execute("DELETE FROM team_requests WHERE team_id = ? AND name_key = ?", (team_id, name.casefold()))
+
+    def unban_from_team(self, team_id: int, name: str) -> int:
+        with self.db:
+            return self.db.execute("DELETE FROM team_bans WHERE team_id = ? AND name_key = ?",
+                                   (team_id, name.casefold())).rowcount
+
+    def team_bans(self, team_id: int) -> list[dict[str, Any]]:
+        return self._all("SELECT b.name_key, COALESCE(n.name, b.name_key) AS name, b.by_name, b.at, b.note FROM team_bans b "
+                         "LEFT JOIN names n ON n.name_key = b.name_key WHERE b.team_id = ? ORDER BY b.at DESC", (team_id,))
+
+    def banned_teams(self, name: str) -> set[int]:
+        return {int(r[0]) for r in self.db.execute("SELECT team_id FROM team_bans WHERE name_key = ?", (name.casefold(),))}
+
+    def team_event(self, team_id: int, actor: str, kind: str, target: str = "", note: str = "") -> None:
+        with self.db:
+            self.db.execute("INSERT INTO team_events (team_id, at, actor, kind, target, note) VALUES (?, ?, ?, ?, ?, ?)",
+                            (team_id, time.time(), actor, kind, target, note))
+
+    def team_events(self, team_id: int, limit: int = 500) -> list[dict[str, Any]]:
+        return self._all("SELECT * FROM team_events WHERE team_id = ? ORDER BY id DESC LIMIT ?", (team_id, limit))
+
+    def purge_team_events(self, before: float) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM team_events WHERE at < ?", (before,))
+            self.db.execute("DELETE FROM team_leaves WHERE at < ?", (before,))
+
+    def record_leave(self, name: str, team_id: int) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO team_leaves VALUES (?, ?, ?)", (name.casefold(), team_id, time.time()))
+
+    def last_leave(self, name: str, team_id: int | None = None) -> float:
+        """When the player last left a team of their own accord (that team, or any)."""
+        if team_id is None:
+            row = self.db.execute("SELECT MAX(at) FROM team_leaves WHERE name_key = ?", (name.casefold(),)).fetchone()
+        else:
+            row = self.db.execute("SELECT MAX(at) FROM team_leaves WHERE name_key = ? AND team_id = ?",
+                                  (name.casefold(), team_id)).fetchone()
+        return float(row[0] or 0)
 
     # ------------------------------------------------------------ team coins
 

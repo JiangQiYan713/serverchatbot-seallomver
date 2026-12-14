@@ -40,6 +40,14 @@ teams:
   inactive_days: 90
   # 贡献库使用记录最多保留多少天
   log_days: 30
+  # 加入团队后多少小时内不能退出（0 = 随时可以）
+  leave_after_hours: 2
+  # 退出团队后多少小时内不能加入或创建其他团队（被移出不算）
+  join_again_hours: 24
+  # 退出团队后多少天内不能再回到这个团队
+  return_days: 7
+  # 成员变更记录（加入、退出、移出、设为副队长、拉黑等）最多保留多少天
+  member_log_days: 180
 
 profiles:
   # 每人附件（图片、GIF、文件）压缩后总共最多多少 MB

@@ -33,6 +33,10 @@ class SocialOptions:
     team_max_level: int = 30
     team_inactive_days: int = 90
     team_log_days: int = 30
+    team_leave_hours: int = 2            # after joining, can't leave for this long
+    team_join_hours: int = 24            # after leaving, can't join (or create) any team for this long
+    team_return_days: int = 7            # after leaving, can't come back to that team for this long
+    team_member_log_days: int = 180      # 成员变更记录
     quota_bytes: int = 15 * 1024 * 1024
     max_markdown: int = 20000
 
@@ -68,6 +72,10 @@ class SocialOptions:
             team_max_level=number(teams, "max_level", 30, 1, 1000, "teams"),
             team_inactive_days=number(teams, "inactive_days", 90, 1, 3650, "teams"),
             team_log_days=number(teams, "log_days", 30, 1, 3650, "teams"),
+            team_leave_hours=number(teams, "leave_after_hours", 2, 0, 8760, "teams"),
+            team_join_hours=number(teams, "join_again_hours", 24, 0, 8760, "teams"),
+            team_return_days=number(teams, "return_days", 7, 0, 3650, "teams"),
+            team_member_log_days=number(teams, "member_log_days", 180, 1, 3650, "teams"),
             quota_bytes=number(profiles, "attachment_quota_mb", 15, 0, 1024, "profiles") * 1024 * 1024,
             max_markdown=number(profiles, "max_markdown_chars", 20000, 100, 200000, "profiles"),
         )
@@ -284,6 +292,7 @@ class SocialModule(BridgeModule):
         if removed:
             self.context.logger.info("已删除 %d 条超过 %d 天的消息", removed, self.options.keep_days)
         store.purge_pool_log(time.time() - self.options.team_log_days * 86400)
+        store.purge_team_events(time.time() - max(self.options.team_member_log_days, self.options.team_return_days) * 86400)
         if self.web is not None:
             await self.web.check_inactive_leaders()
 

@@ -222,6 +222,19 @@ dialog.social-profile-dialog { background: transparent; border: 0; box-shadow: n
 .social-team-avatar { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
 .social-team-avatar.small { width: 32px; height: 32px; border-radius: 8px; }
 .social-team-avatar.empty { display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-text); font-weight: 700; }
+.social-team-avatar-button { padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; border-radius: 12px; }
+.social-team-avatar-full { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 12px; }
+.social-teams li.mine { border-color: var(--accent); }
+.social-team-row { min-width: 0; flex: 1 1 140px; }
+.social-team-row code { overflow-wrap: anywhere; }
+dialog.social-confirm { width: min(440px, calc(100vw - 24px)); }
+.social-pool-admin { display: grid; gap: 8px; }
+.social-team-admin .form-grid label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: normal; }
+.social-team-admin label.check > input[type=checkbox] { width: auto; min-width: 0; flex: none; margin: 0; }
+.social-pool-admin > .row strong { min-width: 3em; }
+.social-team-members h3 { margin-top: 14px; }
+.social-event-remove, .social-event-block, .social-event-reject, .social-event-disband { border-color: var(--danger); color: var(--danger); }
+.social-event-join, .social-event-approve, .social-event-create { border-color: var(--ok); color: var(--ok); }
 .social-team-notice { border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; margin: 6px 0; }
 .social-board { padding-left: 1.6em; display: grid; gap: 4px; }
 .social-board li { display: flex; align-items: center; gap: 6px; }

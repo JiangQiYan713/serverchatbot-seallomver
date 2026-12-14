@@ -35,17 +35,7 @@ export function t(text) {
   const trimmed = text.trim();
   if (cache.has(trimmed)) return text.replace(trimmed, cache.get(trimmed));
   let result = strings[trimmed];
-  if (result === undefined) {
-    for (const pattern of patterns) {
-      if (!pattern.literals.every((literal) => trimmed.includes(literal))) continue;
-      const match = pattern.regex.exec(trimmed);
-      if (!match) continue;
-      const values = {};
-      pattern.order.forEach((number, index) => { values[number] = translateValue(match[index + 1]); });
-      result = pattern.template.replace(/\{(\d+)\}/g, (_, n) => values[n] ?? "");
-      break;
-    }
-  }
+  if (result === undefined) result = byPattern(trimmed, (value) => translateValue(value, true));
   if (result === undefined && trimmed.includes("\n")) result = trimmed.split("\n").map((line) => t(line)).join("\n");
   if (result === undefined) result = trimmed;
   if (cache.size > 20000) cache.clear();
@@ -53,9 +43,28 @@ export function t(text) {
   return text.replace(trimmed, result);
 }
 
-// a value inside a pattern (e.g. a widget title in “{0} · 管理”): exact texts only
-function translateValue(value) {
-  return strings[value.trim()] !== undefined ? value.replace(value.trim(), strings[value.trim()]) : value;
+function byPattern(text, value) {
+  for (const pattern of patterns) {
+    if (!pattern.literals.every((literal) => text.includes(literal))) continue;
+    const match = pattern.regex.exec(text);
+    if (!match) continue;
+    const values = {};
+    pattern.order.forEach((number, index) => { values[number] = value(match[index + 1]); });
+    return pattern.template.replace(/\{(\d+)\}/g, (_, n) => values[n] ?? "");
+  }
+  return undefined;
+}
+
+// a value inside a pattern (e.g. a widget title in “{0} · 管理”): an exact text, or one more pattern
+// whose own values are exact texts (“还要 {1}” with {1} = “1 小时 58 分钟”)
+function translateValue(value, nested = false) {
+  const trimmed = value.trim();
+  if (strings[trimmed] !== undefined) return value.replace(trimmed, strings[trimmed]);
+  if (nested && CJK.test(trimmed)) {
+    const result = byPattern(trimmed, (inner) => translateValue(inner));
+    if (result !== undefined) return value.replace(trimmed, result);
+  }
+  return value;
 }
 
 function skipped(element) {

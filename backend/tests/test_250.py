@@ -148,3 +148,75 @@ class Website250Test(previous.Website240Test):
         await self.api(opal, "POST", "/api/admin/password", {"player": "steve", "new": "reset1234"}, expect=403)
         await self.api(boss, "POST", "/api/admin/password", {"player": "steve", "new": "reset1234"})
         self.assertEqual("reset1234", self.minecraft.passwords["steve"])
+
+    async def test_team_requests_blacklist_time_limits_and_history(self) -> None:
+        steve, alex, carol, boss = (await self.as_player("steve"), await self.as_player("alex"),
+                                    await self.as_player("carol"), await self.as_player("boss"))
+        store = self.social.store
+        self.jcoin.store.admin_change("Steve", "test", value=6000)
+        team = (await self.api(steve, "POST", S + "teams", {"name": "红石队"}))["team"]
+        tid = team["id"]
+        await self.api(steve, "PUT", S + "team/settings", {"approval": "yes"}, expect=400)
+        await self.api(steve, "PUT", S + "team/settings", {"approval": True, "notice": "# 欢迎"})
+        # outsiders see the notice and members, not the pool; joining asks for approval
+        detail = (await self.api(carol, "GET", S + f"team/{tid}"))["team"]
+        self.assertEqual(("# 欢迎", ["Steve"], None, None), (detail["notice"], [m["name"] for m in detail["members"]],
+                                                            detail["pool"], detail["channel"]))
+        result = await self.api(alex, "POST", S + f"team/{tid}/join")
+        self.assertTrue(result["requested"])
+        self.assertIsNone(result["team"])
+        self.assertEqual([(tid, True, False)], [(t["id"], t["requested"], t["joined"]) for t in result["teams"]])
+        await self.api(alex, "POST", S + f"team/{tid}/join", expect=409)
+        await self.api(alex, "POST", S + "team/request", {"name": "alex", "action": "approve"}, expect=404)  # not in a team
+        view = await self.api(steve, "POST", S + "team/request", {"name": "alex", "action": "approve"})
+        self.assertEqual(["Steve", "Alex"], [m["name"] for m in view["team"]["members"]])
+        home = await self.api(alex, "GET", "/api/widget/social_team")
+        self.assertEqual((tid, True), (home["team"]["id"], home["teams"][0]["joined"]))
+        self.assertGreater(home["leaveAt"], 0)                                        # can't leave for 2 hours
+        await self.api(alex, "POST", S + "team/leave", expect=409)
+        # refusing with 拉黑: the join button is off and a hand-made request says why
+        await self.api(carol, "POST", S + f"team/{tid}/join")
+        await self.api(steve, "POST", S + "team/request", {"name": "carol", "action": "block"})
+        self.assertTrue((await self.api(carol, "GET", "/api/widget/social_team"))["teams"][0]["banned"])
+        status, error, _ = await self.call("POST", S + f"team/{tid}/join", session=carol)
+        self.assertEqual(403, status)
+        self.assertIn("拉黑", error["error"])
+        # vice leaders manage the blacklist too, but only for ordinary members
+        await self.api(alex, "POST", S + "team/blacklist", {"name": "boss"}, expect=403)
+        await self.api(steve, "POST", S + "team/role", {"name": "alex", "role": "vice"})
+        await self.api(alex, "POST", S + "team/blacklist", {"name": "steve"}, expect=403)
+        view = await self.api(alex, "DELETE", S + "team/blacklist", {"name": "carol"})
+        self.assertEqual([], view["bans"])
+        await self.api(steve, "PUT", S + "team/settings", {"approval": False})
+        await self.api(carol, "POST", S + f"team/{tid}/join")
+        # time limits: 2 hours before leaving, then 24 hours before any team, 7 days before this one
+        await self.api(carol, "POST", S + "team/leave", expect=409)
+        with store.db:
+            store.db.execute("UPDATE team_members SET joined = joined - 7201 WHERE name_key = 'carol'")
+        await self.api(carol, "POST", S + "team/leave")
+        status, error, _ = await self.call("POST", S + f"team/{tid}/join", session=carol)
+        self.assertEqual(409, status)
+        self.assertIn("24 小时", error["error"])
+        await self.api(carol, "POST", S + "teams", {"name": "另一个队"}, expect=409)
+        with store.db:
+            store.db.execute("UPDATE team_leaves SET at = at - 25 * 3600")
+        status, error, _ = await self.call("POST", S + f"team/{tid}/join", session=carol)
+        self.assertEqual(409, status)
+        self.assertIn("7 天", error["error"])
+        with store.db:
+            store.db.execute("UPDATE team_leaves SET at = at - 7 * 86400")
+        await self.api(carol, "POST", S + f"team/{tid}/join")
+        # blacklisting a member moves them out; being moved out has no waiting time
+        view = await self.api(steve, "POST", S + "team/blacklist", {"name": "alex", "note": "刷屏"})
+        self.assertEqual((["Steve", "Carol"], ["Alex"]), ([m["name"] for m in view["team"]["members"]],
+                                                          [b["name"] for b in view["bans"]]))
+        await self.api(steve, "POST", S + "team/remove", {"name": "carol"})
+        self.assertIsNone(store.team_of("carol"))
+        # the history: leaders / vice leaders of the team and owners (read only); not members, not others
+        kinds = [e["kind"] for e in reversed(view["events"])]
+        self.assertEqual(["create", "request", "approve", "request", "block", "vice", "unblock", "join", "leave", "join",
+                          "remove", "block"], kinds)
+        await self.api(alex, "GET", S + f"team/{tid}/members", expect=403)
+        owner = await self.api(boss, "GET", S + f"team/{tid}/members")
+        self.assertEqual((True, "remove"), (owner["readOnly"], owner["events"][0]["kind"]))
+        self.assertIn("social_team_members", [w["id"] for w in (await self.api(steve, "GET", "/api/me"))["widgets"]])

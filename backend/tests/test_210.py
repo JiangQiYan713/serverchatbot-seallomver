@@ -391,6 +391,9 @@ class Website210Test(unittest.IsolatedAsyncioTestCase):
         await self.api(steve, "POST", S + "team/role", {"name": "alex", "role": "vice"})
         await self.api(alex, "POST", S + "team/remove", {"name": "steve"}, expect=403)
         await self.api(steve, "POST", S + "team/leave", expect=409)
+        await self.api(alex, "POST", S + "team/leave", expect=409)                   # 2.5.0: not within 2 hours of joining
+        with self.social.store.db:
+            self.social.store.db.execute("UPDATE team_members SET joined = joined - 7200 WHERE name_key = 'alex'")
         await self.api(alex, "POST", S + "team/leave")
         self.assertEqual(0, self.social.contributed("Alex", 0))                       # no team now
         self.assertEqual(100, self.social.store.contributed("Alex", 0, team["id"]))    # the record is kept

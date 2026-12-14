@@ -1,6 +1,8 @@
-"""团队: create (costs coins), join (open / closed / a condition), leader /
-vice leaders / members, the contribution pool (contributions, upgrades,
-subsidies; each transfer pays the jcoin tax), the pool log, inactive leaders.
+"""团队: create (costs coins), join (open / closed / a condition; optionally a
+leader's or vice leader's approval), leader / vice leaders / members, a team
+blacklist, the member history (成员变更记录), time limits on leaving and
+joining again, the contribution pool (contributions, upgrades, subsidies; each
+transfer pays the jcoin tax), the pool log, inactive leaders.
 
 Size at level i: at most floor(2 + 0.2 i) vice leaders and floor(10 + 5 i)
 members in total (leader and vice leaders included).
@@ -27,6 +29,25 @@ NOTICE_EXAMPLE = """## 欢迎加入！
 
 > 队长：{{name}}
 """
+
+
+# 成员变更记录
+EVENT_NAMES = {"create": "创建团队", "join": "加入", "request": "申请加入", "cancel": "取消申请", "approve": "同意申请",
+               "reject": "拒绝申请", "leave": "退出", "disband": "解散团队", "remove": "移出", "vice": "设为副队长",
+               "member": "设回队员", "transfer": "转让队长", "inactive": "队长长期无活动", "block": "拉黑",
+               "unblock": "移出黑名单"}
+
+
+def wait_text(seconds: float) -> str:
+    """“3 小时 20 分钟” for a remaining wait."""
+    minutes = max(1, math.ceil(seconds / 60))
+    days, rest = divmod(minutes, 1440)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return f"{days} 天 {hours} 小时" if hours else f"{days} 天"
+    if hours:
+        return f"{hours} 小时 {minutes} 分钟" if minutes else f"{hours} 小时"
+    return f"{minutes} 分钟"
 
 
 def vice_cap(level: int) -> int:
@@ -69,9 +90,11 @@ class TeamRoutes:
         members = store.team_members(team["id"])
         mine = store.team_of(viewer.name)
         role = mine["role"] if mine and mine["team_id"] == team["id"] else ""
+        inside = bool(role) or self.social_admin(viewer)
         return {
-            "id": team["id"], "name": team["name"], "level": team["level"], "pool": team["pool"],
+            "id": team["id"], "name": team["name"], "level": team["level"], "pool": team["pool"] if inside else None,
             "notice": team["notice"], "joinMode": team["join_mode"], "joinModeName": JOIN_MODES[team["join_mode"]],
+            "approval": bool(team["approval"]),
             "joinCondition": team["join_condition"], "created": int(team["created"] * 1000),
             "avatar": f"/api/ext/social/team/{team['id']}/avatar?size=thumb&v={int(team['created'])}" if team["has_avatar"] else "",
             "avatarFull": f"/api/ext/social/team/{team['id']}/avatar?size=full" if team["has_avatar"] else "",
@@ -80,26 +103,53 @@ class TeamRoutes:
                          "joined": int(m["joined"] * 1000)} for m in members],
             "count": len(members), "cap": member_cap(team["level"]), "viceCap": vice_cap(team["level"]),
             "vices": sum(1 for m in members if m["role"] == "vice"),
-            "myRole": role, "channel": team["channel_id"],
+            "myRole": role, "channel": team["channel_id"] if inside else None,
             "upgradeCost": self.options.team_upgrade_cost * team["level"] if team["level"] < self.options.team_max_level else None,
             "maxLevel": self.options.team_max_level,
         }
 
     def team_home(self, viewer: Any) -> dict[str, Any]:
+        """团队-主页: my team (if any) and every team, with what I can do about each."""
         store = self.store
         jcoin = self.module.jcoin()
         mine = store.team_of(viewer.name)
+        now = time.time()
+        join_at = store.last_leave(viewer.name) + self.options.team_join_hours * 3600
         base = {"me": viewer.name, "createCost": self.options.team_create_cost if jcoin is not None else 0,
                 "coin": jcoin.coin_name if jcoin is not None else "", "noticeExample": NOTICE_EXAMPLE,
-                "isAdmin": self.social_admin(viewer)}
-        if mine is not None:
-            return {**base, "team": self.team_info(store.team(mine["team_id"]), viewer)}
-        return {**base, "team": None, "teams": [
-            {"id": t["id"], "name": t["name"], "level": t["level"], "members": t["members"],
-             "cap": member_cap(t["level"]), "joinMode": t["join_mode"], "joinModeName": JOIN_MODES[t["join_mode"]],
-             "joinCondition": t["join_condition"],
-             "avatar": f"/api/ext/social/team/{t['id']}/avatar?size=thumb" if t["has_avatar"] else ""}
-            for t in store.teams()]}
+                "isAdmin": self.social_admin(viewer), "teams": self.team_list(viewer),
+                "joinAgainAt": int(join_at * 1000) if join_at > now else 0,
+                "limits": {"leaveHours": self.options.team_leave_hours, "joinHours": self.options.team_join_hours,
+                           "returnDays": self.options.team_return_days}}
+        if mine is None:
+            return {**base, "team": None}
+        team = store.team(mine["team_id"])
+        leave_at = mine["joined"] + self.options.team_leave_hours * 3600
+        return {**base, "team": self.team_info(team, viewer), "leaveAt": int(leave_at * 1000) if leave_at > now else 0}
+
+    def team_list(self, viewer: Any) -> list[dict[str, Any]]:
+        store = self.store
+        mine = store.team_of(viewer.name)
+        banned, requested = store.banned_teams(viewer.name), store.requested_teams(viewer.name)
+        now = time.time()
+        rows = []
+        for t in store.teams():
+            back_at = store.last_leave(viewer.name, t["id"]) + self.options.team_return_days * 86400
+            rows.append({
+                "id": t["id"], "name": t["name"], "level": t["level"], "members": t["members"],
+                "cap": member_cap(t["level"]), "joinMode": t["join_mode"], "joinModeName": JOIN_MODES[t["join_mode"]],
+                "joinCondition": t["join_condition"], "approval": bool(t["approval"]),
+                "avatar": f"/api/ext/social/team/{t['id']}/avatar?size=thumb&v={int(t['created'])}" if t["has_avatar"] else "",
+                "avatarFull": f"/api/ext/social/team/{t['id']}/avatar?size=full" if t["has_avatar"] else "",
+                "joined": bool(mine and mine["team_id"] == t["id"]), "banned": t["id"] in banned,
+                "requested": t["id"] in requested, "returnAt": int(back_at * 1000) if back_at > now else 0})
+        return rows
+
+    def team_detail(self, team: dict[str, Any], viewer: Any) -> dict[str, Any]:
+        """Anyone (logged in) sees a team's avatar, notice and members."""
+        info = self.team_info(team, viewer)
+        row = next((t for t in self.team_list(viewer) if t["id"] == team["id"]), {})
+        return {"team": {**info, **{k: row.get(k) for k in ("joined", "banned", "requested", "returnAt")}}}
 
     def team_channel_widget(self, viewer: Any) -> dict[str, Any]:
         store = self.store
@@ -144,6 +194,37 @@ class TeamRoutes:
                 "taxPercent": jcoin.tax_percent if jcoin else 0, "noticeExample": NOTICE_EXAMPLE,
                 "joinModes": JOIN_MODES, "hasCoins": jcoin is not None}
 
+    def team_members_widget(self, viewer: Any) -> dict[str, Any]:
+        """团队-成员管理: members, join requests, the blacklist and the member history of my team;
+        owners may open any team's (read only unless it is their own team)."""
+        store = self.store
+        mine = store.team_of(viewer.name)
+        admin = self.social_admin(viewer)
+        result: dict[str, Any] = {"isAdmin": admin, "team": None,
+                                  "teams": [{"id": t["id"], "name": t["name"]} for t in store.teams()] if admin else []}
+        if mine is not None:
+            result.update(self.team_members_view(store.team(mine["team_id"]), viewer))
+        return result
+
+    def team_members_view(self, team: dict[str, Any], viewer: Any) -> dict[str, Any]:
+        store = self.store
+        mine = store.team_of(viewer.name)
+        role = mine["role"] if mine and mine["team_id"] == team["id"] else ""
+        managing = role in ("leader", "vice")
+        if not role and not self.social_admin(viewer):
+            raise self.error(403, "只能查看自己团队的成员管理")
+        seeing = managing or self.social_admin(viewer)
+        return {"team": self.team_info(team, viewer), "canManage": managing, "isLeader": role == "leader",
+                "readOnly": not managing,
+                "requests": [{"name": r["name"], "avatar": self.avatar(r["name"]), "at": int(r["at"] * 1000)}
+                             for r in store.team_requests(team["id"])] if seeing else [],
+                "bans": [{"name": b["name"], "by": b["by_name"], "at": int(b["at"] * 1000), "note": b["note"]}
+                         for b in store.team_bans(team["id"])] if seeing else [],
+                "events": [{"id": e["id"], "at": int(e["at"] * 1000), "actor": e["actor"], "kind": e["kind"],
+                            "kindName": EVENT_NAMES.get(e["kind"], e["kind"]), "target": e["target"], "note": e["note"]}
+                           for e in store.team_events(team["id"])] if seeing else [],
+                "eventDays": self.options.team_member_log_days, "eventNames": EVENT_NAMES}
+
     def _log_rows(self, team_id: int) -> list[dict[str, Any]]:
         return [{"id": r["id"], "at": int(r["at"] * 1000), "actor": r["actor"], "kind": r["kind"], "amount": r["amount"],
                  "pool": r["pool"], "other": r["other"], "note": r["note"]} for r in self.store.pool_log(team_id)]
@@ -161,6 +242,10 @@ class TeamRoutes:
         store = self.store
         if store.team_of(viewer.name) is not None:
             raise self.error(409, "每人只能加入一个团队，请先退出现在的团队")
+        left = store.last_leave(viewer.name)
+        if left and time.time() < left + self.options.team_join_hours * 3600:
+            raise self.error(409, f"退出团队后 {self.options.team_join_hours} 小时内不能创建或加入其他团队"
+                                  f"（还要 {wait_text(left + self.options.team_join_hours * 3600 - time.time())}）")
         name = " ".join(str(data.get("name", "")).split())
         if not TEAM_NAME.fullmatch(name):
             raise self.error(400, "团队名称需要 2–16 个字（不能有 < > & §）")
@@ -180,6 +265,8 @@ class TeamRoutes:
                 jcoin.grant(viewer.name, cost, "team_create", note=f"{name} 创建失败，退回")
             raise self.error(409, "创建失败（可能刚好有同名的团队），代币已退回") from None
         store.log(team_id, viewer.name, "create", 0, note=f"创建花费 {cost}" if cost else "")
+        store.team_event(team_id, viewer.name, "create")
+        store.drop_requests(viewer.name)
         return {"ok": True, **self.team_home(viewer)}
 
     def _my_team(self, viewer: Any, roles: tuple[str, ...] = ("leader", "vice", "member")) -> tuple[dict, dict]:
@@ -193,10 +280,19 @@ class TeamRoutes:
 
     async def handle_team(self, method, parts, viewer, data, query):
         store = self.store
+        if len(parts) == 2 and parts[1].isdigit() and method == "GET":
+            team = store.team(int(parts[1]))
+            if team is None:
+                raise self.error(404, "没有这个团队")
+            return self.team_detail(team, viewer)
         if len(parts) >= 3 and parts[1].isdigit():
             team = store.team(int(parts[1]))
             if team is None:
                 raise self.error(404, "没有这个团队")
+            if parts[2] == "members" and method == "GET":
+                return self.team_members_view(team, viewer)
+            if parts[2] == "request" and method == "DELETE":
+                return self.cancel_request(viewer, team)
             if parts[2] == "avatar" and method == "GET":
                 body = store.team_avatar(team["id"], query.get("size") != "full")
                 if body is None:
@@ -220,6 +316,10 @@ class TeamRoutes:
             return self.set_role(viewer, data)
         if action == "remove" and method == "POST":
             return self.remove_member(viewer, data)
+        if action == "request" and method == "POST":
+            return self.decide_request(viewer, data)
+        if action == "blacklist" and method in ("POST", "DELETE"):
+            return self.team_blacklist(viewer, method, data)
         if action == "transfer" and method == "POST":
             return self.transfer(viewer, data)
         if action == "contribute" and method == "POST":
@@ -235,20 +335,103 @@ class TeamRoutes:
 
     # ------------------------------------------------------------ membership
 
-    async def join_team(self, viewer: Any, team: dict[str, Any]) -> dict[str, Any]:
+    def _join_checks(self, name: str, team: dict[str, Any]) -> None:
+        """Everything but the condition: membership, blacklist, mode, time limits, size."""
         store = self.store
-        if store.team_of(viewer.name) is not None:
+        current = store.team_of(name)
+        if current is not None:
+            if current["team_id"] == team["id"]:
+                raise self.error(409, "已经在这个团队里了")
             raise self.error(409, "每人只能加入一个团队，请先退出现在的团队")
+        if team["id"] in store.banned_teams(name):
+            raise self.error(403, "你已被这个团队拉黑，不能加入")
         if team["join_mode"] == "closed":
             raise self.error(403, "这个团队现在不允许加入")
+        now = time.time()
+        left = store.last_leave(name)
+        if left and now < left + self.options.team_join_hours * 3600:
+            raise self.error(409, f"退出团队后 {self.options.team_join_hours} 小时内不能加入其他团队"
+                                  f"（还要 {wait_text(left + self.options.team_join_hours * 3600 - now)}）")
+        back = store.last_leave(name, team["id"])
+        if back and now < back + self.options.team_return_days * 86400:
+            raise self.error(409, f"退出团队后 {self.options.team_return_days} 天内不能回到这个团队"
+                                  f"（还要 {wait_text(back + self.options.team_return_days * 86400 - now)}）")
         if len(store.team_members(team["id"])) >= member_cap(team["level"]):
             raise self.error(409, f"团队已满（{team['level']} 级最多 {member_cap(team['level'])} 人）")
+
+    async def join_team(self, viewer: Any, team: dict[str, Any]) -> dict[str, Any]:
+        store = self.store
+        self._join_checks(viewer.name, team)
         if team["join_mode"] == "condition":
             ok, why = await self.check_condition(team["join_condition"], viewer.name)
             if not ok:
                 raise self.error(403, f"不满足加入条件：{why}")
+        if team["approval"]:
+            if team["id"] in store.requested_teams(viewer.name):
+                raise self.error(409, "已经申请过了，请等待队长或副队长审批")
+            store.request_join(team["id"], viewer.name)
+            store.team_event(team["id"], viewer.name, "request")
+            return {"ok": True, "requested": True, **self.team_home(viewer)}
         store.add_team_member(team["id"], viewer.name, team["channel_id"])
+        store.team_event(team["id"], viewer.name, "join")
         return {"ok": True, **self.team_home(viewer)}
+
+    def cancel_request(self, viewer: Any, team: dict[str, Any]) -> dict[str, Any]:
+        if not self.store.drop_requests(viewer.name, team["id"]):
+            raise self.error(404, "没有这个申请")
+        self.store.team_event(team["id"], viewer.name, "cancel")
+        return {"ok": True, **self.team_home(viewer)}
+
+    def decide_request(self, viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
+        """POST team/request {name, action: approve | reject | block}: leaders and vice leaders."""
+        store = self.store
+        team, _mine = self._my_team(viewer, ("leader", "vice"))
+        name = self.player_name(data.get("name"))
+        action = data.get("action")
+        if action not in ("approve", "reject", "block"):
+            raise self.error(400, "只能同意、拒绝或拉黑")
+        if not any(r["name_key"] == name.casefold() for r in store.team_requests(team["id"])):
+            raise self.error(404, f"{name} 没有申请加入")
+        if action == "approve":
+            try:
+                self._join_checks(name, team)
+            except Exception:
+                store.drop_requests(name, team["id"])        # e.g. joined another team meanwhile
+                raise
+            store.add_team_member(team["id"], name, team["channel_id"])
+            store.team_event(team["id"], viewer.name, "approve", name)
+        elif action == "reject":
+            store.drop_requests(name, team["id"])
+            store.team_event(team["id"], viewer.name, "reject", name)
+        else:
+            store.ban_from_team(team["id"], name, viewer.name, "拒绝申请时拉黑")
+            store.team_event(team["id"], viewer.name, "block", name, "拒绝申请时拉黑")
+        return {"ok": True, **self.team_members_view(store.team(team["id"]), viewer)}
+
+    def team_blacklist(self, viewer: Any, method: str, data: dict[str, Any]) -> dict[str, Any]:
+        """POST / DELETE team/blacklist {name[, note]}: leaders and vice leaders. Blacklisting a
+        member also moves them out (vice leaders: ordinary members only)."""
+        store = self.store
+        team, mine = self._my_team(viewer, ("leader", "vice"))
+        name = self.player_name(data.get("name"))
+        if method == "DELETE":
+            if not store.unban_from_team(team["id"], name):
+                raise self.error(404, f"{name} 不在黑名单里")
+            store.team_event(team["id"], viewer.name, "unblock", name)
+            return {"ok": True, **self.team_members_view(team, viewer)}
+        if name.casefold() == viewer.name.casefold():
+            raise self.error(400, "不能拉黑自己")
+        note = " ".join(str(data.get("note", "")).split())[:100]
+        member = next((m for m in store.team_members(team["id"]) if m["name_key"] == name.casefold()), None)
+        if member is not None:
+            if member["role"] == "leader" or (mine["role"] == "vice" and member["role"] != "member"):
+                raise self.error(403, "副队长只能拉黑队员；队长不能被拉黑")
+            store.remove_team_member(team["id"], member["name"], team["channel_id"])
+            store.team_event(team["id"], viewer.name, "remove", member["name"], "拉黑")
+            name = member["name"]
+        store.ban_from_team(team["id"], name, viewer.name, note)
+        store.team_event(team["id"], viewer.name, "block", name, note)
+        return {"ok": True, **self.team_members_view(team, viewer)}
 
     async def check_condition(self, text: str, name: str) -> tuple[bool, str]:
         try:
@@ -281,13 +464,19 @@ class TeamRoutes:
         store = self.store
         team, mine = self._my_team(viewer)
         members = store.team_members(team["id"])
+        wait = mine["joined"] + self.options.team_leave_hours * 3600 - time.time()
+        if wait > 0:
+            raise self.error(409, f"加入团队 {self.options.team_leave_hours} 小时后才能退出（还要 {wait_text(wait)}）")
         if mine["role"] == "leader":
             if len(members) > 1:
                 raise self.error(409, "队长要先把团队转让给别人才能退出")
             store.delete_team(team["id"])        # the last one leaves: the team is gone (its pool too)
+            store.team_event(team["id"], viewer.name, "disband")
             self.audit(viewer, "social.team", detail={"team": team["name"], "disbanded": True, "pool": team["pool"]})
         else:
             store.remove_team_member(team["id"], viewer.name, team["channel_id"])
+            store.team_event(team["id"], viewer.name, "leave")
+        store.record_leave(viewer.name, team["id"])
         return {"ok": True, **self.team_home(viewer)}
 
     def _member(self, team: dict[str, Any], raw: Any) -> dict[str, Any]:
@@ -307,8 +496,10 @@ class TeamRoutes:
             vices = sum(1 for m in self.store.team_members(team["id"]) if m["role"] == "vice")
             if vices >= vice_cap(team["level"]):
                 raise self.error(409, f"{team['level']} 级团队最多 {vice_cap(team['level'])} 个副队长")
-        self.store.set_team_role(team["id"], member["name"], role)
-        return {"ok": True, **self.team_admin(viewer)}
+        if member["role"] != role:
+            self.store.set_team_role(team["id"], member["name"], role)
+            self.store.team_event(team["id"], viewer.name, role, member["name"])
+        return {"ok": True, **self.team_members_view(team, viewer)}
 
     def remove_member(self, viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
         team, mine = self._my_team(viewer, ("leader", "vice"))
@@ -317,7 +508,8 @@ class TeamRoutes:
                 or member["name_key"] == viewer.name.casefold():
             raise self.error(403, "副队长只能移出队员；队长不能被移出")
         self.store.remove_team_member(team["id"], member["name"], team["channel_id"])
-        return {"ok": True, **self.team_admin(viewer)}
+        self.store.team_event(team["id"], viewer.name, "remove", member["name"])
+        return {"ok": True, **self.team_members_view(team, viewer)}
 
     def transfer(self, viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
         team, _mine = self._my_team(viewer, ("leader",))
@@ -325,7 +517,7 @@ class TeamRoutes:
         if member["name_key"] == viewer.name.casefold():
             raise self.error(400, "你已经是队长")
         self._hand_over(team, viewer.name, member["name"])
-        return {"ok": True, **self.team_admin(viewer)}
+        return {"ok": True, **self.team_members_view(team, viewer)}
 
     def _hand_over(self, team: dict[str, Any], old: str, new: str) -> None:
         store = self.store
@@ -333,6 +525,7 @@ class TeamRoutes:
         vices = sum(1 for m in store.team_members(team["id"]) if m["role"] == "vice")
         store.set_team_role(team["id"], old, "vice" if vices < vice_cap(team["level"]) else "member")
         store.log(team["id"], old, "transfer", 0, other=new)
+        store.team_event(team["id"], old, "transfer", new)
 
     # ------------------------------------------------------------ settings
 
@@ -356,6 +549,10 @@ class TeamRoutes:
             if data["joinMode"] not in JOIN_MODES:
                 raise self.error(400, "加入方式无效")
             values["join_mode"] = data["joinMode"]
+        if "approval" in data:
+            if not isinstance(data["approval"], bool):
+                raise self.error(400, "加入审批只能是开或关")
+            values["approval"] = int(data["approval"])
         if "joinCondition" in data:
             text = str(data["joinCondition"])[:2000]
             try:
@@ -513,5 +710,7 @@ class TeamRoutes:
                 store.remove_team_member(team["id"], leader["name"], team["channel_id"])
                 store.log(team["id"], "系统", "inactive", 0, other=successor["name"],
                           note=f"{leader['name']} {self.options.team_inactive_days} 天没有活动，已移出")
+                store.team_event(team["id"], "系统", "inactive", successor["name"],
+                                 f"{leader['name']} {self.options.team_inactive_days} 天没有活动，已移出，由 {successor['name']} 接任")
                 self.module.context.logger.info("团队「%s」：队长 %s 长期没有活动，已转让给 %s", team["name"],
                                                 leader["name"], successor["name"])

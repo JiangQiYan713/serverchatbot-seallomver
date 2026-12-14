@@ -172,8 +172,37 @@ export function composer({ placeholder = "输入消息，Enter 发送，Shift+En
   const emojiButton = el("button", { type: "button", class: "ghost small", title: "表情（游戏里也能显示的 44 个）",
     onmousedown: (e) => { e.preventDefault(); remember(); } }, "☺ 表情");
   emojiButton.addEventListener("click", () => emojiPanel(emojiButton, (emoji) => {
-    restore(); document.execCommand("insertText", false, emoji); remember();
+    restore(); insertUncoloured(emoji); remember();
   }));
+  // An emoji keeps its own (default) colour: inside coloured text the colour is split around it.
+  // (execCommand would put it into the coloured element before the cursor.)
+  const insertUncoloured = (text) => {
+    const selection = getSelection();
+    if (!selection.rangeCount || !input.contains(selection.anchorNode)) { input.focus(); document.execCommand("insertText", false, text); return; }
+    const range = selection.getRangeAt(0);
+    range.deleteContents();
+    let coloured = null;
+    for (let node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      node && node !== input; node = node.parentElement) {
+      if (node.matches("font[color], span[data-mx-color]")) coloured = node;
+    }
+    if (coloured) {
+      const tail = document.createRange();
+      tail.setStart(range.startContainer, range.startOffset);
+      tail.setEnd(coloured, coloured.childNodes.length);
+      const rest = tail.extractContents();
+      if (rest.textContent) { const copy = coloured.cloneNode(false); copy.append(rest); coloured.after(copy); }
+      range.setStartAfter(coloured);
+      range.collapse(true);
+    }
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
 
   const counter = el("span", { class: "muted small" });
   const send = el("button", { type: "button", text: "发送" });
