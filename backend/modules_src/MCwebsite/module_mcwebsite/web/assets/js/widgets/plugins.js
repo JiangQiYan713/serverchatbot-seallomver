@@ -1,7 +1,7 @@
 // 插件检测（OP / owner）：每台服务器的全部插件、版本、是否启用、与网页的关系（必选 / 可选 / 无关）、
 // 最新版本（后台按 plugin.yml 的网址或名称查询 SpigotMC / Modrinth / Hangar / GitHub）。
 "use strict";
-import { api, el } from "../core.js";
+import { api, el, errorDialog } from "../core.js";
 
 const STATUS = {
   latest: ["最新", "yes"], outdated: ["有更新", "warn"], newer: ["比发布版新", "muted"], different: ["版本不同", "muted"],
@@ -32,7 +32,7 @@ export function renderPlugins(data, { reload }) {
   if (data.checkLatest) {
     tools.append(el("button", { type: "button", class: "ghost small", text: "重新检查最新版本", onclick: async (event) => {
       event.target.disabled = true;
-      await api("POST", "/api/plugins/check").catch((e) => alert(e.message));
+      await api("POST", "/api/plugins/check").catch(errorDialog);
       setTimeout(reload, 3000);
     } }));
   }

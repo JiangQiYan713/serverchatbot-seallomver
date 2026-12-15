@@ -1,6 +1,6 @@
 // 登录页：游戏名 + AuthMe 密码，或游客进入。
 "use strict";
-import { api, el, me } from "./core.js";
+import { alertDialog, api, el, me } from "./core.js";
 
 export function showMessage(text) {
   const app = document.getElementById("app");
@@ -121,7 +121,7 @@ export async function renderRegister() {
       submit.disabled = true;
       try {
         const result = await api("POST", "/api/register", { name: name.value.trim(), password: password.value, confirm: confirm.value, answers });
-        alert(`注册成功！你的游戏名是 ${result.name}。\n\n请务必牢记密码：进服务器后用 /login <密码> 登录，网页也用这个密码登录。密码忘了只能找管理员重置。`);
+        await alertDialog(`注册成功！你的游戏名是 ${result.name}。\n\n请务必牢记密码：进服务器后用 /login <密码> 登录，网页也用这个密码登录。密码忘了只能找管理员重置。`);
         renderLogin(result.name);
       } catch (problem) {
         error.textContent = problem.message;

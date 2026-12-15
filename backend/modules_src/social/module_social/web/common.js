@@ -27,6 +27,11 @@ export const tryRun = (out, fn, after) => async () => {
 // confirmed() throws "已取消" when declined (for tryRun handlers)
 export const confirmDialog = (title, text, { ok = "确认", danger = true } = {}) => core.confirmDialog
   ? core.confirmDialog(title, text, { ok, danger }) : Promise.resolve(window.confirm(text));
+// MCwebsite older than 2.5.2 has no alertDialog / promptDialog: the browser's own boxes then.
+export const alertDialog = (text) => core.alertDialog ? core.alertDialog(text) : Promise.resolve(window.alert(text));
+export const errorDialog = (error) => core.errorDialog ? core.errorDialog(error) : Promise.resolve(window.alert(error.message));
+export const promptDialog = (title, label, options = {}) => core.promptDialog
+  ? core.promptDialog(title, label, options) : Promise.resolve(window.prompt(label, options.value || ""));
 export const confirmed = async (...args) => { if (!(await confirmDialog(...args))) throw new Error("已取消"); };
 
 
@@ -68,7 +73,7 @@ export function openDirectMessage(name) {
   if (deliver()) return;
   const tab = (me.settings && me.settings.layout ? me.settings.layout.tabs : []).find((t) => t.widgets.some((w) => w.id === "social_dm"));
   if (!tab) {
-    alert("还没有把“私信”组件放进页面：点右上角“组件箱”，把“私信”放进一个标签页后再试。");
+    alertDialog("还没有把“私信”组件放进页面：点右上角“组件箱”，把“私信”放进一个标签页后再试。");
     return;
   }
   window.socialPendingDm = name;     // the 私信 widget opens it when it is drawn
@@ -79,7 +84,7 @@ export function openDirectMessage(name) {
 export function blockButton(name, after) {
   return el("button", { type: "button", class: "social-block", title: `拉黑 ${name}`, "aria-label": `拉黑 ${name}`, onclick: async () => {
     if (!(await confirmDialog("拉黑", `拉黑 ${name}？\n你们互相的关注都会被取消，TA 不能再关注你、给你发私信，你也看不到 TA 的消息。可以在“黑名单”里原谅。`, { ok: "确认拉黑" }))) return;
-    try { await call("POST", "block", { name }); if (after) after(); } catch (error) { alert(error.message); }
+    try { await call("POST", "block", { name }); if (after) after(); } catch (error) { errorDialog(error); }
   } }, el("span", { class: "social-block-mark", text: "!" }), el("span", { class: "social-block-text", text: "拉黑" }));
 }
 

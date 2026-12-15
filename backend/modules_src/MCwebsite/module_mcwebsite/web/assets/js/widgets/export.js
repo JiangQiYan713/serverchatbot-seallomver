@@ -1,6 +1,6 @@
 // 数据导出：选择内容和格式，后台排队生成加密 zip；关掉网页任务也会继续。
 "use strict";
-import { api, el, openDialog, size, time } from "../core.js";
+import { api, el, errorDialog, openDialog, size, time } from "../core.js";
 
 const STATUS = { queued: "排队中", running: "进行中", done: "已完成", failed: "失败", expired: "已过期" };
 
@@ -19,7 +19,7 @@ function jobRow(job, refresh) {
   }
   if (job.status !== "queued" && job.status !== "running" && job.status !== "expired") {
     actions.append(el("button", { type: "button", class: "ghost", text: "删除", onclick: async () => {
-      await api("DELETE", `/api/exports/${job.id}`).catch((e) => alert(e.message));
+      await api("DELETE", `/api/exports/${job.id}`).catch(errorDialog);
       refresh();
     } }));
   }

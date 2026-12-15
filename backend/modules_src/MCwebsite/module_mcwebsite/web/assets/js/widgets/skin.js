@@ -2,7 +2,7 @@
 // “副本库”弹窗（我的皮肤副本：上传 / 启用 / 改名 / 上传到服务器皮肤库）与
 // “服务器皮肤库”弹窗（各服务器 SkinsRestorer 里保存的皮肤：查询 / 筛选 / 排序 / 存到副本库 / 删除或申请删除）。
 "use strict";
-import { api, confirmDialog, el, openDialog } from "../core.js";
+import { api, confirmDialog, el, openDialog, promptDialog } from "../core.js";
 import { createSkinStage, guessSlim } from "../skinviewer.js";
 
 // The face (with the hat layer) of a skin PNG, drawn 8×8.
@@ -155,8 +155,8 @@ function openCopies(ctx) {
         el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => { ctx.preview(copyUrl(copy.id), copy.variant, `copy:${copy.id}`); draw(); } }),
         ctx.data.skinServers.length ? el("button", { type: "button", class: "small", text: ctx.data.skinServers.length > 1 ? "应用到服务器…" : "应用", onclick: () => apply(copy) }) : null,
         el("a", { class: "button ghost small", href: copyUrl(copy.id), download: `${copy.label}.png`, text: "下载" }),
-        el("button", { type: "button", class: "ghost small", text: "改名", onclick: () => {
-          const label = prompt("新的名称", copy.label);
+        el("button", { type: "button", class: "ghost small", text: "改名", onclick: async () => {
+          const label = await promptDialog("改名", "新的名称", { value: copy.label, ok: "改名" });
           if (label !== null) action(() => api("PATCH", `/api/skins/${copy.id}`, { label }));
         } }),
         el("button", { type: "button", class: "ghost small", text: copy.variant === "slim" ? "改为经典" : "改为纤细",
@@ -277,8 +277,8 @@ function openLibrary(ctx) {
         } }) : null,
         entry.canDelete && entry.deleteRequested ? el("button", { type: "button", class: "ghost small", text: "驳回申请", onclick: () => act(
           () => api("POST", `/api/skin-library/${entry.id}/reject`, {}), "已驳回删除申请。") }) : null,
-        entry.canRequest && !entry.deleteRequested ? el("button", { type: "button", class: "ghost small danger", text: "申请删除", onclick: () => {
-          const reason = prompt(`申请删除“${entry.name}”，由 OP / owner 处理。原因（可选）：`, "");
+        entry.canRequest && !entry.deleteRequested ? el("button", { type: "button", class: "ghost small danger", text: "申请删除", onclick: async () => {
+          const reason = await promptDialog("申请删除", `申请删除“${entry.name}”，由 OP / owner 处理。原因（可选）：`, { ok: "提交申请" });
           if (reason !== null) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, { reason }), "已提交删除申请。");
         } }) : null,
       ];

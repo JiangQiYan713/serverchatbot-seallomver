@@ -1,7 +1,7 @@
 // 排行榜组件：只显示自己关注的排行榜（“设置排行榜查看”里从各服务器 ajLeaderboards 的排行榜中关注、排序；
 // 随账号同步，游客保存在浏览器里），每个显示前几名和我的名次、数值。
 "use strict";
-import { LOCAL_KEY, api, el, openDialog, serverPicker } from "../core.js";
+import { LOCAL_KEY, api, el, openDialog, promptDialog, serverPicker } from "../core.js";
 
 const MEDALS = ["", "gold", "silver", "bronze"];
 
@@ -115,7 +115,7 @@ export function renderLeaderboard(data) {
 
   // 排行榜的名称：OP 在这里改的 > 配置文件 leaderboards.names > 常见变量的中文名 > ajLeaderboards 里的原名
   async function rename(board) {
-    const label = prompt(`“${board.board}”在网页上显示的名称（留空恢复自动名称）：`, board.label === board.board ? "" : board.label);
+    const label = await promptDialog("排行榜名称", `“${board.board}”在网页上显示的名称（留空恢复自动名称）：`, { value: board.label === board.board ? "" : board.label, ok: "保存" });
     if (label === null) return;
     try {
       const answer = await api("PUT", "/api/leaderboards/names", { board: board.board, label, server: board.server });

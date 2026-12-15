@@ -2,7 +2,7 @@
 // 生日礼物：玩家生日当天上线时，在选定的服务器上由控制台执行的一组命令（写法见示例），可以先“试发”。
 "use strict";
 import { codeEditor } from "../codeedit.js";
-import { api, confirmDialog, el, openDialog, time } from "../core.js";
+import { api, confirmDialog, el, errorDialog, openDialog, time } from "../core.js";
 import { whenText } from "./birthday.js";
 
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -109,7 +109,7 @@ export function renderBirthdayAdmin(data, { reload } = {}) {
           el("button", { type: "button", class: "ghost small", text: "修改", onclick: () => birthdayDialog(b, refresh) }),
           el("button", { type: "button", class: "ghost small danger", text: "清除", onclick: async () => {
             if (!(await confirmDialog("清除生日", `清除 ${b.name} 的生日？清除后玩家可以重新设置一次。`, { ok: "清除", danger: true }))) return;
-            await api("DELETE", `/api/admin/birthdays?name=${encodeURIComponent(b.name)}`).catch((e) => alert(e.message));
+            await api("DELETE", `/api/admin/birthdays?name=${encodeURIComponent(b.name)}`).catch(errorDialog);
             refresh();
           } }))))));
     if (!rows.length) table.append(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "还没有人设置生日。" })));
@@ -131,7 +131,7 @@ export function renderBirthdayAdmin(data, { reload } = {}) {
         el("button", { type: "button", class: "ghost small", text: "试发", onclick: () => testDialog(data, gift) }),
         el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
           if (!(await confirmDialog("删除生日礼物", `删除生日礼物“${gift.name}”？`, { ok: "删除", danger: true }))) return;
-          await api("DELETE", `/api/admin/birthday-gifts/${gift.id}`).catch((e) => alert(e.message));
+          await api("DELETE", `/api/admin/birthday-gifts/${gift.id}`).catch(errorDialog);
           refresh();
         } })) : null));
   }

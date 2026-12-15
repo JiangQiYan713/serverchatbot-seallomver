@@ -3,7 +3,7 @@
 "use strict";
 import { api, el, openDialog, size, time } from "/assets/js/core.js";
 import { chatView, exportChannel } from "./chat.js";
-import { avatar, blockButton, call, confirmDialog, confirmed, download, markdown, message, nameLink, openDirectMessage, openProfile, tryRun, upload } from "./common.js";
+import { avatar, blockButton, call, confirmDialog, confirmed, download, errorDialog, markdown, message, nameLink, openDirectMessage, openProfile, promptDialog, tryRun, upload } from "./common.js";
 import { markdownToolbar } from "./composer.js";
 import { TEAM_RENDERERS } from "./teams.js";
 
@@ -55,7 +55,7 @@ function editProfile(data, reload) {
         text.value = data.template; showPreview();
       } }),
       el("button", { type: "button", class: "ghost small", text: "调用他人的 Markdown", onclick: async () => {
-        const who = prompt("调用谁的个人主页 Markdown？（对方需要在隐私设置里允许）");
+        const who = await promptDialog("调用他人的 Markdown", "调用谁的个人主页 Markdown？（对方需要在隐私设置里允许）", { placeholder: "游戏名", ok: "调用" });
         if (!who) return;
         try {
           const result = await call("GET", `profile/${encodeURIComponent(who.trim())}/markdown`);
@@ -191,7 +191,7 @@ function renderDm(data, { reload }) {
         "aria-pressed": String(Boolean(c.pinned)), text: "📌", onclick: async (event) => {
           event.stopPropagation();
           try { data = await call("PUT", `dm/${encodeURIComponent(c.name)}/pin`, { pinned: !c.pinned }); drawList(); }
-          catch (error) { alert(error.message); }
+          catch (error) { errorDialog(error); }
         } }))));
   };
   const refreshList = () => call("GET", "dms").then((result) => { data = result; drawList(); }).catch(() => {});

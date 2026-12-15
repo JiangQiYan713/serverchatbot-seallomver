@@ -8,7 +8,7 @@
 import { codeEditor } from "../codeedit.js";
 import { checkCssDialog, checkReport } from "../csscheck.js";
 import { scopedSheet, siteSheet } from "../cssscope.js";
-import { api, confirmDialog, el, me, openDialog, reloadUserCss, size, time } from "../core.js";
+import { alertDialog, api, confirmDialog, el, errorDialog, me, openDialog, reloadUserCss, size, time } from "../core.js";
 import { t } from "../i18n.js";
 
 let libraryFilter = "";
@@ -155,7 +155,7 @@ function requestUpload(state, slot, done) {
       try {
         const result = await api("POST", `/api/css/slots/${slot.slot}/publish`, payload);
         close();
-        if (!result.approved) alert("已提交，等待 OP / owner 审核。");
+        if (!result.approved) alertDialog("已提交，等待 OP / owner 审核。");
         done();
       } catch (error) { message.textContent = error.message; }
     } }));
@@ -189,7 +189,7 @@ function slotList(state, redraw) {
           title: active ? "正在使用这个槽位" : slot.empty ? "启用空槽位：回到网页默认外观" : null,
           onclick: async () => {
             try { Object.assign(state, await api("POST", `/api/css/slots/${slot.slot}/enable`)); stopPreview(); redraw(); }
-            catch (error) { alert(error.message); }
+            catch (error) { errorDialog(error); }
           } }),
         el("button", { type: "button", class: "ghost small", text: "编辑", onclick: () => editSlot(state, slot, (result) => {
           Object.assign(state, result); if (state.active === slot.slot) stopPreview(); redraw();
@@ -201,7 +201,7 @@ function slotList(state, redraw) {
         el("button", { type: "button", class: "ghost small danger", text: "清空", disabled: slot.empty ? "" : null, onclick: async () => {
           if (!(await confirmDialog("清空槽位", `清空槽位 ${slot.slot}？${active ? "它正在启用，清空后网页回到默认外观。" : ""}`, { ok: "清空", danger: true }))) return;
           try { Object.assign(state, await api("DELETE", `/api/css/slots/${slot.slot}`)); if (active) stopPreview(); redraw(); }
-          catch (error) { alert(error.message); }
+          catch (error) { errorDialog(error); }
         } }))));
   }
   return list;
@@ -213,7 +213,7 @@ async function tracking(state, slot, action, redraw, question) {
     Object.assign(state, await api("POST", `/api/css/slots/${slot.slot}/source`, { action }));
     if (action === "update" && state.active === slot.slot) stopPreview();
     redraw();
-  } catch (error) { alert(error.message); }
+  } catch (error) { errorDialog(error); }
 }
 
 // ------------------------------------------------------------------ library
@@ -279,7 +279,7 @@ async function entryInfo(state, entry, done) {
           await api("PATCH", `/api/css/library/${info.id}`, { name: name.value, category: category.value, description: description.value });
           message.textContent = "";
           done();
-          alert("已保存。");
+          alertDialog("已保存。");
         } catch (error) { message.textContent = error.message; }
       } }))));
     parts.push(uploadVersion(state, info, () => { view.close(); done(); }, message));
@@ -333,7 +333,7 @@ function uploadVersion(state, info, done, message) {
         if (!(await confirmDialog("上传新版本", `用新内容替换公共库里的“${info.name}”？`, { ok: "替换" }))) return;
         try {
           const result = await api("PUT", `/api/css/library/${info.id}/content`, payload);
-          if (!result.approved) alert("已提交，等待 OP / owner 审核。");
+          if (!result.approved) alertDialog("已提交，等待 OP / owner 审核。");
           done();
         } catch (error) { message.textContent = error.message; }
       } })));
@@ -377,13 +377,13 @@ function library(state, redraw) {
             } }) : null,
           el("button", { type: "button", class: "small", text: "加载", title: "复制到自己的一个槽位（覆盖原内容）", onclick: () => loadInto(state, entry, redraw) }),
           entry.canReview && (waiting || entry.pendingChange) ? el("button", { type: "button", class: "small", text: "通过", onclick: async () => {
-            await api("POST", `/api/css/library/${entry.id}/review`, { approve: true }).catch((e) => alert(e.message));
+            await api("POST", `/api/css/library/${entry.id}/review`, { approve: true }).catch(errorDialog);
             redraw.library();
           } }) : null,
           entry.canReview && (waiting || entry.pendingChange) ? el("button", { type: "button", class: "ghost small danger", text: "驳回",
             title: waiting ? "删除这份待审核的 CSS" : "丢弃等待审核的更新", onclick: async () => {
               if (!(await confirmDialog("驳回", waiting ? `驳回并删除“${entry.name}”？` : `丢弃“${entry.name}”等待审核的更新？`, { ok: "驳回", danger: true }))) return;
-              await api("POST", `/api/css/library/${entry.id}/review`, { approve: false }).catch((e) => alert(e.message));
+              await api("POST", `/api/css/library/${entry.id}/review`, { approve: false }).catch(errorDialog);
               redraw.library();
             } }) : null,
           entry.builtin ? null : el("button", { type: "button", class: "ghost small", text: "信息",
@@ -391,7 +391,7 @@ function library(state, redraw) {
             onclick: () => entryInfo(state, entry, redraw.library) }),
           entry.canEdit ? el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
             if (!(await confirmDialog("从公共库删除", `从公共库删除“${entry.name}”？已经加载到槽位里的副本不受影响。`, { ok: "删除", danger: true }))) return;
-            await api("DELETE", `/api/css/library/${entry.id}`).catch((e) => alert(e.message));
+            await api("DELETE", `/api/css/library/${entry.id}`).catch(errorDialog);
             redraw.library();
           } }) : null)));
     }
@@ -422,7 +422,7 @@ export function renderCss(data) {
         const item = me.settings.layout.tabs.flatMap((t) => t.widgets).find((w) => w.id === card.dataset.widget);
         if (item) card.classList.toggle("no-gap", !(item.gap === null || item.gap === undefined ? gap.checked : item.gap));
       }
-    } catch (error) { gap.checked = !gap.checked; alert(error.message); }
+    } catch (error) { gap.checked = !gap.checked; errorDialog(error); }
   });
   function drawSlots() {
     const active = state.slots.find((s) => s.slot === state.active);
@@ -453,7 +453,7 @@ export function renderCss(data) {
             const response = await fetch("/api/css/example.css", { credentials: "same-origin" });
             if (!response.ok) throw new Error(`读取失败（${response.status}）`);
             download("示例CSS.css", await response.text());
-          } catch (error) { alert(error.message); }
+          } catch (error) { errorDialog(error); }
         } })),
     el("h3", { text: "我的 CSS（3 个槽位）" }), slotsBox,
     state.library !== false ? el("button", { type: "button", class: "ghost", text: "公共 CSS 库…", title: "打开公共 CSS 库（预览、加载、审核）",

@@ -2,7 +2,7 @@
 "use strict";
 import { el, openDialog, time } from "/assets/js/core.js";
 import { chatView } from "./chat.js";
-import { avatar, call, confirmed, markdown, message, nameLink, tryRun, upload } from "./common.js";
+import { alertDialog, avatar, call, confirmed, markdown, message, nameLink, tryRun, upload } from "./common.js";
 import { markdownToolbar } from "./composer.js";
 
 // laid out like 公共频道: the chat fills the card, title on top, input at the bottom
@@ -118,7 +118,7 @@ function joinControls(t, data, note, reload) {
       await confirmed(t.approval ? "申请加入" : "加入团队", t.approval ? `申请加入“${t.name}”？队长或副队长同意后你才会加入。` : `加入“${t.name}”？加入后 ${data.limits.leaveHours} 小时内不能退出。`,
         { ok: label, danger: false });
       const result = await call("POST", `team/${t.id}/join`);
-      if (result.requested) alert("已申请，等待队长或副队长审批。");
+      if (result.requested) alertDialog("已申请，等待队长或副队长审批。");
       return result;
     }, reload) });
 }

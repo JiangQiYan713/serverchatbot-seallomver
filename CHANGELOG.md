@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.5.2 - 2026-12-15
+
+Stable release. Shell and plugin 2.5.2 (plugin: no code changes; shell:
+translations), module_MCwebsite 2.5.2, module_jcoin 1.3.2, module_social
+1.4.2. module_MCserver stays 1.5.0.
+
+- Notices, error messages and text questions are dialogs in the page's look
+  too, instead of the browser's alert() / prompt() boxes. core.js adds
+  `alertDialog(text, { title })`, `errorDialog(error)` (title 操作失败) and
+  `promptDialog(title, label, { value, ok, placeholder, maxLength })`
+  (resolves the text, or null when cancelled; Enter submits). Converted:
+  registration success, 文件分享 (tag rename, errors), 排行榜 (display
+  name), 皮肤 (renaming a copy, asking to delete from the library), 自定义
+  CSS (notices, errors), 会话 / 安全 / 插件 / 导出 / 生日管理 errors, 代币
+  (new / renamed tags, 立即检测 result, errors) and the social widgets
+  (调用他人的 Markdown, the 私信 hint, team request notice, chat errors).
+  jcoin and social fall back to the browser's boxes with MCwebsite older
+  than 2.5.2.
+
 ## 2.5.1 - 2026-12-15
 
 Stable release. Shell and plugin 2.5.1 (plugin: no code changes; shell:

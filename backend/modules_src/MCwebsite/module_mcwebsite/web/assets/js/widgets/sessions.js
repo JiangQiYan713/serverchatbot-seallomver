@@ -1,6 +1,6 @@
 // 会话管理：退出当前账号、其它设备的登录、owner 提权（token 只能在后台用 owner token get 获取）。
 "use strict";
-import { api, el, me, time } from "../core.js";
+import { api, el, errorDialog, me, time } from "../core.js";
 
 async function logout() {
   await api("POST", "/api/logout").catch(() => {});
@@ -15,7 +15,7 @@ function ownerBox(data, reload) {
       el("p", {}, el("strong", { text: "已提权为 owner" }),
         el("span", { class: "muted small", text: "：所有服务器和全站管理。退出登录或放弃提权后恢复为各服务器 OP 列表的权限。" })),
       el("button", { type: "button", class: "ghost small", text: "放弃提权",
-        onclick: async () => { await api("POST", "/api/owner/drop").catch((e) => alert(e.message)); location.reload(); } }));
+        onclick: async () => { await api("POST", "/api/owner/drop").catch(errorDialog); location.reload(); } }));
   }
   const input = el("input", { type: "password", autocomplete: "off", placeholder: "owner-…", maxlength: "100",
     "aria-label": "提权 token" });
@@ -51,9 +51,9 @@ export function renderSessions(data, { reload }) {
     list.replaceChildren(el("p", { class: "muted small", text: `其它设备（${others.length}）` }), ...others.map((s) => el("div", { class: "session-row" },
       el("span", { text: `${s.ip || "未知 IP"} · 登录于 ${time(s.created)} · 最近活动 ${time(s.lastSeen)}${s.elevated ? " · 已提权" : ""}` }),
       el("button", { type: "button", class: "ghost small", text: "退出该设备",
-        onclick: async () => { await api("DELETE", `/api/sessions/${s.id}`).catch((e) => alert(e.message)); reload(); } }))),
+        onclick: async () => { await api("DELETE", `/api/sessions/${s.id}`).catch(errorDialog); reload(); } }))),
     el("button", { type: "button", class: "ghost small", text: "退出其它全部设备",
-      onclick: async () => { await api("DELETE", "/api/sessions/others").catch((e) => alert(e.message)); reload(); } }));
+      onclick: async () => { await api("DELETE", "/api/sessions/others").catch(errorDialog); reload(); } }));
   }).catch((error) => list.replaceChildren(el("p", { class: "error", text: error.message })));
   return box;
 }

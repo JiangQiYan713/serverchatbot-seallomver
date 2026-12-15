@@ -5,8 +5,12 @@ import { codeEditor } from "/assets/js/codeedit.js";
 import * as core from "/assets/js/core.js";
 import { api, el, moreButton, openDialog, pagedDialog, time } from "/assets/js/core.js";
 
-// MCwebsite 2.5.1+ draws confirmations in the page's look; older versions: the browser's box
+// MCwebsite 2.5.1+ draws confirmations (2.5.2+: notices and questions too) in the page's look; older versions: the browser's box
 const confirmDialog = core.confirmDialog || ((title, text) => Promise.resolve(window.confirm(text)));
+// MCwebsite older than 2.5.2 has no alertDialog / promptDialog: the browser's own boxes then.
+const alertDialog = core.alertDialog || ((text) => Promise.resolve(window.alert(text)));
+const errorDialog = core.errorDialog || ((error) => Promise.resolve(window.alert(error.message)));
+const promptDialog = core.promptDialog || ((title, label, { value = "" } = {}) => Promise.resolve(window.prompt(label, value)));
 
 const BASE = "/api/ext/jcoin/";
 const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务", share_download: "下载分享文件",
@@ -159,7 +163,7 @@ function renderTasks(data, { reload } = {}) {
       const who = el("input", { placeholder: "玩家名", maxlength: "32", value: view.self ? "" : view.player, "aria-label": "查看玩家" });
       return el("div", { class: "row gap wrap" }, who,
         el("button", { type: "button", class: "ghost small", text: "查看他的完成历史", onclick: async () => {
-          try { draw(await call("GET", `tasks?player=${encodeURIComponent(who.value.trim())}`)); } catch (error) { alert(error.message); }
+          try { draw(await call("GET", `tasks?player=${encodeURIComponent(who.value.trim())}`)); } catch (error) { errorDialog(error); }
         } }),
         view.self ? null : el("button", { type: "button", class: "ghost small", text: "回到我自己", onclick: () => draw(data) }));
     })() : null;
@@ -332,9 +336,9 @@ function renderAdmin(data, { reload } = {}) {
           event.target.disabled = true;
           try {
             const result = await call("POST", "check");
-            alert(result.completed.length ? `完成了 ${result.completed.length} 个任务：\n` + result.completed.map((c) => `${c.player}：${c.task}`).join("\n") : "检测完成，没有新完成的任务。");
+            alertDialog(result.completed.length ? `完成了 ${result.completed.length} 个任务：\n` + result.completed.map((c) => `${c.player}：${c.task}`).join("\n") : "检测完成，没有新完成的任务。");
             refresh();
-          } catch (error) { alert(error.message); event.target.disabled = false; }
+          } catch (error) { errorDialog(error); event.target.disabled = false; }
         } })),
       data.admins.length ? el("p", { class: "muted small", text: `不参与排名的管理员：${data.admins.join("、")}` }) : null);
   }
@@ -359,16 +363,16 @@ function renderAdmin(data, { reload } = {}) {
       el("span", {}, el("strong", { text: t.name }), el("span", { class: "muted small", text: ` · ${data.tasks.filter((x) => x.tag === t.id).length} 个任务` })),
       el("span", { class: "skin-actions" },
         el("button", { type: "button", class: "ghost small", text: "＋下级", onclick: async () => {
-          const name = prompt(`在“${t.name}”下新建标签：`);
-          if (name) { await call("POST", "tags", { name, parent: t.id }).catch((e) => alert(e.message)); refresh(); }
+          const name = await promptDialog("新建标签", `在“${t.name}”下新建标签：`, { ok: "新建" });
+          if (name) { await call("POST", "tags", { name, parent: t.id }).catch(errorDialog); refresh(); }
         } }),
         el("button", { type: "button", class: "ghost small", text: "重命名", onclick: async () => {
-          const name = prompt("新的标签名：", t.name);
-          if (name && name !== t.name) { await call("PATCH", `tags/${t.id}`, { name }).catch((e) => alert(e.message)); refresh(); }
+          const name = await promptDialog("重命名标签", "新的标签名：", { value: t.name, ok: "改名" });
+          if (name && name !== t.name) { await call("PATCH", `tags/${t.id}`, { name }).catch(errorDialog); refresh(); }
         } }),
         el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
           if (!(await confirmDialog("删除标签", `删除标签“${t.name}”？（只能删除空标签）`, { ok: "删除", danger: true }))) return;
-          await call("DELETE", `tags/${t.id}`).catch((e) => alert(e.message)); refresh();
+          await call("DELETE", `tags/${t.id}`).catch(errorDialog); refresh();
         } })))));
     const paths = new Map(tree.map((t) => [t.id, t.name]));
     const taskList = el("ul", { class: "css-list" }, ...data.tasks.map((task) => el("li", { class: task.enabled ? "" : "pending" },
@@ -386,18 +390,18 @@ function renderAdmin(data, { reload } = {}) {
         el("button", { type: "button", class: "ghost small", text: "编辑", onclick: () => taskDialog(data, task, refresh) }),
         el("button", { type: "button", class: "ghost small", text: task.enabled ? "停用" : "启用", disabled: task.error && !task.enabled ? "" : null,
           onclick: async () => {
-            await call("PUT", `tasks/${task.id}`, { ...task, enabled: !task.enabled }).catch((e) => alert(e.message));
+            await call("PUT", `tasks/${task.id}`, { ...task, enabled: !task.enabled }).catch(errorDialog);
             refresh();
           } }),
         el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
           if (!(await confirmDialog("删除任务", `删除任务“${task.name}”？完成历史会保留。`, { ok: "删除", danger: true }))) return;
-          await call("DELETE", `tasks/${task.id}`).catch((e) => alert(e.message)); refresh();
+          await call("DELETE", `tasks/${task.id}`).catch(errorDialog); refresh();
         } })))));
     return el("div", {},
       el("h3", { text: "标签" }), tagList,
       el("button", { type: "button", class: "ghost small", text: "＋ 新建顶级标签", onclick: async () => {
-        const name = prompt("标签名：");
-        if (name) { await call("POST", "tags", { name, parent: null }).catch((e) => alert(e.message)); refresh(); }
+        const name = await promptDialog("新建标签", "标签名：", { ok: "新建" });
+        if (name) { await call("POST", "tags", { name, parent: null }).catch(errorDialog); refresh(); }
       } }),
       el("h3", { text: "任务", style: "margin-top:12px" }),
       el("p", { class: "muted small", text: "自带的示例任务默认不启用，按服务器实际情况修改条件后再启用。" }),
@@ -424,7 +428,7 @@ function renderAdmin(data, { reload } = {}) {
       try {
         const result = await call("GET", `ledger?name=${encodeURIComponent(who.value.trim())}`);
         box.replaceChildren(ledgerTable(result.ledger, true), more(result.total, result.ledger.length));
-      } catch (error) { alert(error.message); }
+      } catch (error) { errorDialog(error); }
     });
     return el("div", {}, who, box);
   }

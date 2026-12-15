@@ -2,7 +2,7 @@
 // OP 和 owner 可以上传、修改、删除文件和标签；owner 设置下载价格（代币 / MB）和大文件限速。
 // 每个文件都显示 SHA-256，并提供校验方法（鼓励玩家下载后互相分发）。
 "use strict";
-import { api, confirmDialog, el, openDialog, size, time } from "./core.js";
+import { api, confirmDialog, el, errorDialog, openDialog, promptDialog, size, time } from "./core.js";
 
 const VIEW_KEY = "mcweb-share-view";
 const ICONS = { zip: "🗜", rar: "🗜", "7z": "🗜", jar: "☕", exe: "⚙", msi: "⚙", png: "🖼", jpg: "🖼", jpeg: "🖼",
@@ -38,7 +38,7 @@ async function download(file, data, reload) {
     if (!(await confirmDialog("付费下载", `下载“${file.title}”（${size(file.size)}）需要 ${file.price} ${data.coin}。${balance}\n付款后 ${data.pricing.passHours} 小时内再次下载、断点续传都不再扣费。`, { ok: "付款并下载" }))) return;
     try {
       await api("POST", `/api/share/files/${file.id}/buy`);
-    } catch (error) { alert(error.message); return; }
+    } catch (error) { errorDialog(error); return; }
     file.paid = true;
     setTimeout(reload, 1500);
   }
@@ -69,13 +69,13 @@ function fileActions(file, data, reload) {
       el("button", { type: "button", class: "ghost", text: file.pinned ? "取消置顶" : "置顶",
         title: file.pinned ? "不再排在最前面" : "在全部文件和它所在的每一级标签里都排在最前面",
         onclick: async () => {
-          await api("POST", `/api/share/files/${file.id}/pin`, { pinned: !file.pinned }).catch((e) => alert(e.message));
+          await api("POST", `/api/share/files/${file.id}/pin`, { pinned: !file.pinned }).catch(errorDialog);
           reload();
         } }),
       el("button", { type: "button", class: "ghost", text: "编辑", onclick: () => openEditor(data, reload, file) }),
       el("button", { type: "button", class: "ghost danger", text: "删除", onclick: async () => {
         if (!(await confirmDialog("删除文件", `删除“${file.title}”？`, { ok: "删除", danger: true }))) return;
-        await api("DELETE", `/api/share/files/${file.id}`).catch((e) => alert(e.message));
+        await api("DELETE", `/api/share/files/${file.id}`).catch(errorDialog);
         reload();
       } }));
   }
@@ -276,12 +276,12 @@ export async function openShare() {
     state.tag ? el("button", { type: "button", class: "ghost", text: "重命名此标签", title: "文件、下级标签都保留，share/ 里的文件夹一起改名",
       onclick: async () => {
         const tag = data.tags.find((t) => String(t.id) === state.tag);
-        const name = prompt(`把标签“${tag ? tag.path : ""}”改名为：`, tag ? tag.name : "");
+        const name = await promptDialog("重命名标签", `把标签“${tag ? tag.path : ""}”改名为：`, { value: tag ? tag.name : "", ok: "改名" });
         if (name === null || !name.trim()) return;
-        await api("PATCH", `/api/share/tags/${state.tag}`, { name: name.trim() }).then(reload).catch((e) => alert(e.message));
+        await api("PATCH", `/api/share/tags/${state.tag}`, { name: name.trim() }).then(reload).catch(errorDialog);
       } }) : null,
     state.tag ? el("button", { type: "button", class: "ghost danger", text: "删除此标签（需为空）", onclick: async () => {
-      await api("DELETE", `/api/share/tags/${state.tag}`).then(() => { state.tag = ""; reload(); }).catch((e) => alert(e.message));
+      await api("DELETE", `/api/share/tags/${state.tag}`).then(() => { state.tag = ""; reload(); }).catch(errorDialog);
     } }) : null) : null;
   app.replaceChildren(el("div", { class: "share" },
     el("aside", { class: "card" }, el("h2", { text: "标签" }), tagTree(data.tags, (id) => { state.tag = id; reload(); })),

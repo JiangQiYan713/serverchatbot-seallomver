@@ -320,6 +320,8 @@ dialog { max-height: 90vh; overflow: auto; }
 /* 弹窗：顶栏（标题、筛选）固定在上面，底部按钮栏固定在下面，只有中间内容滚动 */
 dialog.panel-dialog { padding: 0; }
 dialog.confirm-dialog { width: min(440px, calc(100vw - 24px)); }
+dialog.confirm-dialog .prompt-field { display: block; }
+dialog.confirm-dialog .prompt-field input { width: 100%; box-sizing: border-box; }
 dialog.panel-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
 .panel-dialog > .dialog-head { flex: none; margin: 0; padding: 14px 20px 10px; border-bottom: 1px solid var(--border); }
 .dialog-tools { flex: none; padding: 8px 20px 0; display: grid; gap: 6px; }

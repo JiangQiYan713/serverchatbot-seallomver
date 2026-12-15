@@ -2,7 +2,7 @@
 // 管理员（OP / owner）：修改任意玩家的密码。
 // 敏感操作记录（OP / owner，2.0 起从“管理员”组件分出来）：全部记录，只有 owner 能删除。
 "use strict";
-import { api, confirmDialog, el, moreButton, pagedDialog } from "../core.js";
+import { api, confirmDialog, el, errorDialog, moreButton, pagedDialog } from "../core.js";
 
 function auditTable(entries, selectable) {
   const table = el("table", { class: "audit" }, el("tr", {},
@@ -108,13 +108,13 @@ export function renderAudit(data) {
       el("button", { type: "button", class: "ghost danger", text: "删除选中", onclick: async () => {
         const ids = [...holder.querySelectorAll("input[type=checkbox]:checked")].map((i) => Number(i.value));
         if (!ids.length || !(await confirmDialog("删除记录", `删除 ${ids.length} 条敏感操作记录？此操作也会被记录。`, { ok: "删除", danger: true }))) return;
-        await api("DELETE", "/api/audit", { ids }).catch((e) => alert(e.message));
+        await api("DELETE", "/api/audit", { ids }).catch(errorDialog);
         load();
       } }),
       el("span", { class: "muted", text: "或删除此日期之前的全部：" }), before,
       el("button", { type: "button", class: "ghost danger", text: "删除", onclick: async () => {
         if (!before.value || !(await confirmDialog("删除记录", `删除 ${before.value} 之前的全部记录？`, { ok: "全部删除", danger: true }))) return;
-        await api("DELETE", "/api/audit", { before: before.value }).catch((e) => alert(e.message));
+        await api("DELETE", "/api/audit", { before: before.value }).catch(errorDialog);
         load();
       } })));
   }

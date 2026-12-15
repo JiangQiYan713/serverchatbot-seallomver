@@ -167,6 +167,46 @@ export function confirmDialog(title, text, { ok = "确定", danger = false } = {
   });
 }
 
+// A notice in the page's look (instead of alert()): one 知道了 button. Resolves when closed, so
+// `await alertDialog(...)` waits like alert() did (e.g. before a reload).
+export function alertDialog(text, { title = "提示" } = {}) {
+  return new Promise((resolve) => {
+    const view = openDialog(title, { onClose: resolve });
+    view.dialog.classList.add("confirm-dialog");
+    view.body.append(...String(text ?? "").split("\n").map((line) => el("p", { text: line })));
+    const ok = el("button", { type: "button", text: "知道了", onclick: view.close });
+    view.foot.append(ok);
+    ok.focus();
+  });
+}
+
+// A failed action: shows the server's message.
+export function errorDialog(error) {
+  return alertDialog(error && error.message ? error.message : String(error), { title: "操作失败" });
+}
+
+// A question with a text field (instead of prompt()). Resolves the text (maybe "") on 确定 / Enter,
+// null on 取消 / Esc / ×.
+export function promptDialog(title, label, { value = "", ok = "确定", placeholder = "", maxLength } = {}) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const view = openDialog(title, { onClose: () => resolve(answer) });
+    view.dialog.classList.add("confirm-dialog");
+    const input = el("input", { type: "text", value, placeholder });
+    if (maxLength) input.maxLength = maxLength;
+    const submit = () => { answer = input.value; view.close(); };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); submit(); }
+    });
+    view.body.append(...String(label ?? "").split("\n").filter(Boolean).map((line) => el("p", { text: line })),
+      el("label", { class: "prompt-field" }, input));
+    view.foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: view.close }),
+      el("button", { type: "button", text: ok, onclick: submit }));
+    input.focus();
+    input.select();
+  });
+}
+
 export function roman(level) {
   return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][level] || String(level);
 }
