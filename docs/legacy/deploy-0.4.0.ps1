@@ -3,8 +3,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ProjectDir = $PSScriptRoot
-$ConfigLoader = Join-Path $ProjectDir "deploy\load-deploy-config.ps1"
+$ScriptDir = $PSScriptRoot   # docs\legacy (moved here in 2.5.0)
+$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$ConfigLoader = Join-Path $ScriptDir "deploy\load-deploy-config.ps1"
 . $ConfigLoader
 $DeployTarget = Get-BridgeDeployTarget -ProjectDir $ProjectDir
 $RemoteTarget = "$($DeployTarget.SshUser)@$($DeployTarget.SshHostName)"
@@ -19,7 +20,7 @@ if (-not $MinecraftServerDir.StartsWith("/")) {
 
 $BackendPackage = Join-Path $ProjectDir "dist\matrix-serverchat-backend-0.4.0.tar.gz"
 $PluginJar = Join-Path $ProjectDir "build\libs\matrix-chat-bridge-0.4.0.jar"
-$RemoteInstaller = Join-Path $ProjectDir "deploy\remote-install-0.4.0.sh"
+$RemoteInstaller = Join-Path $ScriptDir "deploy\remote-install-0.4.0.sh"
 
 foreach ($File in @($BackendPackage, $PluginJar, $RemoteInstaller)) {
     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {

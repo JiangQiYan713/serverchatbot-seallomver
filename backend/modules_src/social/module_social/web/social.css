@@ -227,7 +227,6 @@ dialog.social-profile-dialog { background: transparent; border: 0; box-shadow: n
 .social-teams li.mine { border-color: var(--accent); }
 .social-team-row { min-width: 0; flex: 1 1 140px; }
 .social-team-row code { overflow-wrap: anywhere; }
-dialog.social-confirm { width: min(440px, calc(100vw - 24px)); }
 .social-pool-admin { display: grid; gap: 8px; }
 .social-team-admin .form-grid label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: normal; }
 .social-team-admin label.check > input[type=checkbox] { width: auto; min-width: 0; flex: none; margin: 0; }

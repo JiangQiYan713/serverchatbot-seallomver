@@ -3,7 +3,7 @@
 // 外观（主题、全局间隙）在“自定义 CSS”组件里，退出登录和其它设备在“会话管理”组件里。
 // 点顶栏右上角按钮进入，再点一次保存并使用。
 "use strict";
-import { LOCAL_KEY, api, applyTheme, el, me } from "./core.js";
+import { LOCAL_KEY, api, applyTheme, confirmDialog, el, me } from "./core.js";
 import { SHARE_TAB, board, cardFrame, keepLoaded, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
 import { COLUMNS, freeSpot, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
 
@@ -106,8 +106,8 @@ function tabRows() {
       el("button", { type: "button", class: "ghost small", text: "→", "aria-label": "右移", onclick: move(1) }),
       el("button", {
         type: "button", class: "ghost small danger", text: "删除", disabled: layout.tabs.length <= 1 ? "" : null,
-        onclick: () => {
-          if (tab.widgets.length && !confirm(`删除标签页“${tab.name}”？其中的 ${tab.widgets.length} 个组件会回到“未分配”。`)) return;
+        onclick: async () => {
+          if (tab.widgets.length && !(await confirmDialog("删除标签页", `删除标签页“${tab.name}”？其中的 ${tab.widgets.length} 个组件会回到“未分配”。`, { ok: "删除", danger: true }))) return;
           layout.tabs.splice(index, 1);
           draw();
         },

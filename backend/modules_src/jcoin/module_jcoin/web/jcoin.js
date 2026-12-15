@@ -2,7 +2,11 @@
 // 代币管理（OP / owner：名称、税率、修改余额、标签、任务）。由 module_MCwebsite 在第一次用到时加载。
 "use strict";
 import { codeEditor } from "/assets/js/codeedit.js";
+import * as core from "/assets/js/core.js";
 import { api, el, moreButton, openDialog, pagedDialog, time } from "/assets/js/core.js";
+
+// MCwebsite 2.5.1+ draws confirmations in the page's look; older versions: the browser's box
+const confirmDialog = core.confirmDialog || ((title, text) => Promise.resolve(window.confirm(text)));
 
 const BASE = "/api/ext/jcoin/";
 const KINDS = { transfer_out: "转出", transfer_in: "转入", admin: "管理员调整", task: "任务", share_download: "下载分享文件",
@@ -50,7 +54,7 @@ function renderCoins(data, { reload } = {}) {
     el("div", { class: "row gap wrap" }, to, amount, el("button", { type: "button", text: "转账", onclick: async () => {
       const n = Math.floor(Number(amount.value));
       if (!to.value.trim() || !n) { message.textContent = "请填写对方的游戏名和数量"; return; }
-      if (!confirm(`转给 ${to.value.trim()} ${n} ${data.coin}？`)) return;
+      if (!(await confirmDialog("转账", `转给 ${to.value.trim()} ${n} ${data.coin}？`, { ok: "转账" }))) return;
       try {
         const result = await call("POST", "transfer", { to: to.value.trim(), amount: n });
         message.textContent = `已转给 ${result.to}：对方收到 ${result.received}${result.tax ? `，税 ${result.tax}` : ""}。`;
@@ -262,11 +266,11 @@ function taskDialog(data, task, done) {
         el("label", { class: "check" }, commandOnline, "等玩家在那台服务器上线时才执行"))),
     check, message));
   foot.append(
-    el("button", { type: "button", class: "ghost", text: "放入示例", onclick: () => {
-      if (!editor.value.trim() || confirm("用示例替换编辑区里的条件？")) editor.setValue(data.example);
+    el("button", { type: "button", class: "ghost", text: "放入示例", onclick: async () => {
+      if (!editor.value.trim() || await confirmDialog("放入示例", "用示例替换编辑区里的条件？", { ok: "替换" })) editor.setValue(data.example);
     } }),
-    el("button", { type: "button", class: "ghost", text: "放入命令示例", onclick: () => {
-      if (!commands.value.trim() || confirm("用示例替换奖励命令？")) commands.setValue(data.exampleCommands);
+    el("button", { type: "button", class: "ghost", text: "放入命令示例", onclick: async () => {
+      if (!commands.value.trim() || await confirmDialog("放入命令示例", "用示例替换奖励命令？", { ok: "替换" })) commands.setValue(data.exampleCommands);
     } }),
     el("button", { type: "button", class: "ghost", text: "检查写法", onclick: async () => {
       const result = await call("POST", "validate", { conditions: editor.value, commands: commands.value, dates: dates.value })
@@ -363,7 +367,7 @@ function renderAdmin(data, { reload } = {}) {
           if (name && name !== t.name) { await call("PATCH", `tags/${t.id}`, { name }).catch((e) => alert(e.message)); refresh(); }
         } }),
         el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
-          if (!confirm(`删除标签“${t.name}”？（只能删除空标签）`)) return;
+          if (!(await confirmDialog("删除标签", `删除标签“${t.name}”？（只能删除空标签）`, { ok: "删除", danger: true }))) return;
           await call("DELETE", `tags/${t.id}`).catch((e) => alert(e.message)); refresh();
         } })))));
     const paths = new Map(tree.map((t) => [t.id, t.name]));
@@ -386,7 +390,7 @@ function renderAdmin(data, { reload } = {}) {
             refresh();
           } }),
         el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
-          if (!confirm(`删除任务“${task.name}”？完成历史会保留。`)) return;
+          if (!(await confirmDialog("删除任务", `删除任务“${task.name}”？完成历史会保留。`, { ok: "删除", danger: true }))) return;
           await call("DELETE", `tasks/${task.id}`).catch((e) => alert(e.message)); refresh();
         } })))));
     return el("div", {},

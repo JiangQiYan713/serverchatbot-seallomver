@@ -292,7 +292,7 @@ sudo bash install.sh
 重启后等待 Docker 和网络就绪，再启动 `/opt/matrix-serverchat` 项目。仓库提供：
 
 ```powershell
-sudo bash install-0.4.9.sh matrix-serverchat-backend-0.4.9.tar.gz
+sudo bash docs/legacy/install-0.4.9.sh matrix-serverchat-backend-0.4.9.tar.gz
 ```
 
 安装后常用命令：

@@ -1,13 +1,14 @@
 $ErrorActionPreference = "Stop"
 
-$ProjectDir = $PSScriptRoot
-$ConfigLoader = Join-Path $ProjectDir "deploy\load-deploy-config.ps1"
+$ScriptDir = $PSScriptRoot   # docs\legacy (moved here in 2.5.0)
+$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$ConfigLoader = Join-Path $ScriptDir "deploy\load-deploy-config.ps1"
 . $ConfigLoader
 $DeployTarget = Get-BridgeDeployTarget -ProjectDir $ProjectDir
 $RemoteTarget = "$($DeployTarget.SshUser)@$($DeployTarget.SshHostName)"
 $SshPort = $DeployTarget.SshPort
 $Package = Join-Path $ProjectDir "dist\matrix-serverchat-backend-0.4.0-admin-help-hotfix.tar.gz"
-$Installer = Join-Path $ProjectDir "deploy\remote-install-admin-help-hotfix.sh"
+$Installer = Join-Path $ScriptDir "deploy\remote-install-admin-help-hotfix.sh"
 
 foreach ($File in @($Package, $Installer)) {
     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {

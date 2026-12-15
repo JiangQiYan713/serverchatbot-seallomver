@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version: shell and plugin **2.5.0** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+> Current version: shell and plugin **2.5.1** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
 >
 > Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`. Since 1.2 the shell zip **contains no modules**: install and update them with the console commands `module install` / `module update`.
 

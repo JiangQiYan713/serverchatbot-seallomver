@@ -2,7 +2,7 @@
 // 今天和最近过生日的玩家。OP / owner 在这里也可以修改自己的，在“生日管理”里修改别人的。
 // 生日当天打开网页会有庆祝特效（effects.js），进服时收到游戏内祝福（后台发送）。
 "use strict";
-import { api, el } from "../core.js";
+import { api, confirmDialog, el } from "../core.js";
 import { celebrate } from "../effects.js";
 
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -37,7 +37,7 @@ export function birthdayEditor(data, { reload } = {}) {
 
   const save = el("button", { type: "button", text: data.mine ? "修改" : "保存", onclick: async () => {
     if (!month.value || !day.value) { message.textContent = "请选择月份和日期"; return; }
-    if (!data.mine && !confirm(`把生日设为 ${month.value} 月 ${day.value} 日？\n生日只能设置一次，之后要修改需要联系管理员。`)) return;
+    if (!data.mine && !(await confirmDialog("设置生日", `把生日设为 ${month.value} 月 ${day.value} 日？\n生日只能设置一次，之后要修改需要联系管理员。`, { ok: "保存" }))) return;
     save.disabled = true;
     try {
       const result = await api("PUT", "/api/birthday", { month: Number(month.value), day: Number(day.value), public: visible.checked });
@@ -47,7 +47,7 @@ export function birthdayEditor(data, { reload } = {}) {
     } catch (error) { message.textContent = error.message; save.disabled = false; }
   } });
   const clear = data.mine ? el("button", { type: "button", class: "ghost danger", text: "清除", onclick: async () => {
-    if (!confirm("清除你的生日记录？")) return;
+    if (!(await confirmDialog("清除生日", "清除你的生日记录？", { ok: "清除", danger: true }))) return;
     try { await api("DELETE", "/api/birthday"); if (reload) reload(); } catch (error) { message.textContent = error.message; }
   } }) : null;
 

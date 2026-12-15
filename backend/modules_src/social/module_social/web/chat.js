@@ -2,7 +2,7 @@
 // 默认只加载最近 100 条，滚动到顶部时自动加载更早的 100 条，直到网页保留的最早消息。
 "use strict";
 import { el, openDialog, time } from "/assets/js/core.js";
-import { avatar, call, download, nameLink, richNode } from "./common.js";
+import { avatar, call, confirmDialog, confirmed, download, nameLink, richNode } from "./common.js";
 import { MOJANGLES_EMOJI, composer } from "./composer.js";
 
 // ------------------------------------------------------------------ 聊天视图
@@ -101,7 +101,7 @@ function moderationDialog(state) {
     el("p", { class: "muted small", text: "只能管理权限比你低的人（玩家 20、协管 50、owner 100）。禁言 0 分钟 = 永久；被拉黑的人看不到之后的消息，也不能发言。" }),
     el("div", { class: "row gap wrap" }, target, minutes, el("span", { class: "muted small", text: "分钟" }),
       el("button", { type: "button", class: "ghost", text: "禁言", onclick: run(() => call("POST", `channel/${state.id}/mute`, { name: target.value.trim(), seconds: Math.max(0, Number(minutes.value)) * 60 })) }),
-      state.kind === "public" ? el("button", { type: "button", class: "ghost danger", text: "拉黑", onclick: run(() => { if (!confirm(`在${state.title}拉黑 ${target.value.trim()}？`)) throw new Error("已取消"); return call("POST", `channel/${state.id}/ban`, { name: target.value.trim(), banned: true }); }) }) : null,
+      state.kind === "public" ? el("button", { type: "button", class: "ghost danger", text: "拉黑", onclick: run(async () => { await confirmed("拉黑", `在${state.title}拉黑 ${target.value.trim()}？`, { ok: "确认拉黑" }); return call("POST", `channel/${state.id}/ban`, { name: target.value.trim(), banned: true }); }) }) : null,
       state.isAdmin && state.kind === "public" ? el("button", { type: "button", class: "ghost", text: "设为协管", onclick: run(() => call("PUT", "moderator", { name: target.value.trim(), moderator: true })) }) : null),
     message, list);
   if (state.kind === "public") {
@@ -204,7 +204,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     const menu = el("span", { class: "social-actions" },
       m.canEdit ? el("button", { type: "button", class: "link small", text: "编辑", onclick: () => edit(m) }) : null,
       m.canDelete ? el("button", { type: "button", class: "link small", text: "删除", onclick: async () => {
-        if (!confirm("删除这条消息？（会留下删除记录）")) return;
+        if (!(await confirmDialog("删除消息", "删除这条消息？（会留下删除记录）", { ok: "删除" }))) return;
         try { await call("DELETE", `message/${m.id}`); refresh(); } catch (error) { alert(error.message); }
       } }) : null,
       m.canHide ? el("button", { type: "button", class: "link small", text: m.hidden ? "取消隐藏" : "隐藏", title: "设为仅协管和发送者可见", onclick: async () => {
@@ -276,7 +276,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
       state.canRead ? el("button", { type: "button", class: "ghost small", text: "🔍 筛选", title: "按人、关键字 / 表情、红包或日期查找消息",
         onclick: () => filterDialog(state, jump) }) : null,
       state.kind === "public" && !state.isAdmin && state.joined
-        ? el("button", { type: "button", class: "ghost small", text: "退出频道", onclick: async () => { if (!confirm("退出公共频道？之后看不到频道消息，可以随时重新加入。")) return; state = (await call("POST", `channel/${state.id}/leave`)).channel; start(); } })
+        ? el("button", { type: "button", class: "ghost small", text: "退出频道", onclick: async () => { if (!(await confirmDialog("退出频道", "退出公共频道？之后看不到频道消息，可以随时重新加入。", { ok: "退出" }))) return; state = (await call("POST", `channel/${state.id}/leave`)).channel; start(); } })
         : null,
       state.canModerate ? el("button", { type: "button", class: "ghost small", text: "管理", onclick: () => moderationDialog(state) }) : null,
       state.canRead ? el("button", { type: "button", class: "ghost small", text: "导出", title: "导出聊天记录（HTML）", onclick: () => exportChannel(state.id, "html").catch((e) => alert(e.message)) }) : null);

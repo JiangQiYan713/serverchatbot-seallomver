@@ -2,7 +2,7 @@
 // “副本库”弹窗（我的皮肤副本：上传 / 启用 / 改名 / 上传到服务器皮肤库）与
 // “服务器皮肤库”弹窗（各服务器 SkinsRestorer 里保存的皮肤：查询 / 筛选 / 排序 / 存到副本库 / 删除或申请删除）。
 "use strict";
-import { api, el, openDialog } from "../core.js";
+import { api, confirmDialog, el, openDialog } from "../core.js";
 import { createSkinStage, guessSlim } from "../skinviewer.js";
 
 // The face (with the hat layer) of a skin PNG, drawn 8×8.
@@ -164,7 +164,7 @@ function openCopies(ctx) {
           onclick: () => action(() => api("PATCH", `/api/skins/${copy.id}`, { variant: copy.variant === "slim" ? "classic" : "slim" })) }),
         ctx.data.serverLibrary ? el("button", { type: "button", class: "ghost small", text: "上传到皮肤库", onclick: () => toLibrary(copy) }) : null,
         copy.active ? null : el("button", { type: "button", class: "ghost small danger", text: "删除",
-          onclick: () => { if (confirm(`删除皮肤副本“${copy.label}”？`)) action(() => api("DELETE", `/api/skins/${copy.id}`)); } }),
+          onclick: async () => { if (await confirmDialog("删除皮肤副本", `删除皮肤副本“${copy.label}”？`, { ok: "删除", danger: true })) action(() => api("DELETE", `/api/skins/${copy.id}`)); } }),
       ], ctx.previewing === `copy:${copy.id}`)));
     if (!copies.length) list.append(el("li", { class: "muted", text: "还没有皮肤副本。" }));
     upload.hidden = copies.length >= ctx.data.max;
@@ -272,8 +272,8 @@ function openLibrary(ctx) {
           ? el("button", { type: "button", class: "small", disabled: "", text: "已在副本库", title: `你的副本“${entry.savedAs}”就是这个皮肤` })
           : el("button", { type: "button", class: "small", text: "存到副本库", onclick: () => act(
             () => api("POST", `/api/skin-library/${entry.id}/save`), `已把“${entry.name}”存到你的副本库，可以在副本库里应用到服务器。`) }),
-        entry.canDelete ? el("button", { type: "button", class: "ghost small danger", text: entry.deleteRequested ? "批准删除" : "删除", onclick: () => {
-          if (confirm(`从皮肤库删除“${entry.name}”？已经存到副本库的不受影响。`)) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, {}), `已删除“${entry.name}”。`);
+        entry.canDelete ? el("button", { type: "button", class: "ghost small danger", text: entry.deleteRequested ? "批准删除" : "删除", onclick: async () => {
+          if (await confirmDialog("从皮肤库删除", `从皮肤库删除“${entry.name}”？已经存到副本库的不受影响。`, { ok: "删除", danger: true })) act(() => api("POST", `/api/skin-library/${entry.id}/delete`, {}), `已删除“${entry.name}”。`);
         } }) : null,
         entry.canDelete && entry.deleteRequested ? el("button", { type: "button", class: "ghost small", text: "驳回申请", onclick: () => act(
           () => api("POST", `/api/skin-library/${entry.id}/reject`, {}), "已驳回删除申请。") }) : null,

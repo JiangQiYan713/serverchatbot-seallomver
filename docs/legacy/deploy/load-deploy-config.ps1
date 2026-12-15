@@ -3,7 +3,7 @@ function Get-BridgeDeployTarget {
 
     $ConfigPath = Join-Path $ProjectDir "deploy.local.psd1"
     if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
-        throw "Missing deploy.local.psd1. Copy deploy.local.example.psd1 and fill in your SSH target."
+        throw "Missing deploy.local.psd1. Copy docs\legacy\deploy.local.example.psd1 to the repository root and fill in your SSH target."
     }
     $Config = Import-PowerShellDataFile -LiteralPath $ConfigPath
     if ([string]::IsNullOrWhiteSpace([string]$Config.SshHostName)) {

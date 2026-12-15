@@ -1,6 +1,7 @@
 // module_social 网页的公共部分：请求、安全的富文本 / Markdown 渲染、个人主页弹窗、聊天视图（气泡、编辑、协管、红包、轮询）。
 // 所有文字都用 textContent / DOM 写入，不使用 innerHTML。
 "use strict";
+import * as core from "/assets/js/core.js";
 import { api, el, me, openDialog } from "/assets/js/core.js";
 import { scopedSheet, siteSheet } from "/assets/js/cssscope.js";
 import { translateTree } from "/assets/js/i18n.js";
@@ -22,18 +23,10 @@ export const tryRun = (out, fn, after) => async () => {
   try { const result = await fn(); if (after) after(result); } catch (error) { out.textContent = error.message; }
 };
 
-// A confirmation dialog with 取消 / a red (or normal) confirm button; resolves true when confirmed.
-export function confirmDialog(title, text, { ok = "确认", danger = true } = {}) {
-  return new Promise((resolve) => {
-    let answer = false;
-    const view = openDialog(title, { onClose: () => resolve(answer) });
-    view.dialog.classList.add("social-confirm");
-    view.body.append(...String(text).split("\n").map((line) => el("p", { text: line })));
-    const yes = el("button", { type: "button", class: danger ? "danger" : "", text: ok, onclick: () => { answer = true; view.close(); } });
-    view.foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: view.close }), yes);
-    yes.focus();
-  });
-}
+// a confirmation in the page's look (MCwebsite 2.5.1+; older versions: the browser's box);
+// confirmed() throws "已取消" when declined (for tryRun handlers)
+export const confirmDialog = (title, text, { ok = "确认", danger = true } = {}) => core.confirmDialog
+  ? core.confirmDialog(title, text, { ok, danger }) : Promise.resolve(window.confirm(text));
 export const confirmed = async (...args) => { if (!(await confirmDialog(...args))) throw new Error("已取消"); };
 
 

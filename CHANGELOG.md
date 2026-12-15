@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.5.1 - 2026-12-15
+
+Stable release. Shell and plugin 2.5.1 (plugin: no code changes; shell:
+translations), module_MCwebsite 2.5.1, module_jcoin 1.3.1, module_social
+1.4.1. module_MCserver stays 1.5.0.
+
+- Confirmations everywhere are a dialog in the page's look (the player's own
+  CSS applies) instead of the browser's confirm() box: `confirmDialog(title,
+  text, { ok, danger })` in core.js, used by 组件箱 (deleting a tab), 文件分享
+  (paid download, deleting), 安全 (deleting log entries), 生日 / 生日管理,
+  皮肤 (copies, the library), 自定义 CSS (discarding edits, clearing,
+  overwriting, the public library), 代币 (transfers, examples, tags, tasks)
+  and the social widgets (chat: deleting a message, leaving, channel bans).
+  jcoin and social use it when MCwebsite 2.5.1+ is installed and fall back to
+  the browser's box on older versions.
+- The 0.4.x deployment scripts (deploy-0.4.*.ps1, install-0.4.9.sh,
+  deploy.local.example.psd1, deploy/) moved to docs/legacy/ with a README;
+  they now take the repository root as the project folder.
+
 ## 2.5.0 - 2026-12-14
 
 Stable release. Shell and plugin 2.5.0, module_MCwebsite 2.5.0, module_social

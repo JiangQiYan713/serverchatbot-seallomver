@@ -153,6 +153,20 @@ export function openDialog(title, { wide = false, onClose } = {}) {
   return { dialog, tools, body, foot, close: () => dialog.close() };
 }
 
+// A confirmation in the page's look (instead of the browser's confirm()): 取消 and a confirm button
+// (red with danger). Resolves true when confirmed; Esc, × and 取消 resolve false.
+export function confirmDialog(title, text, { ok = "确定", danger = false } = {}) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const view = openDialog(title, { onClose: () => resolve(answer) });
+    view.dialog.classList.add("confirm-dialog");
+    view.body.append(...String(text).split("\n").map((line) => el("p", { text: line })));
+    const yes = el("button", { type: "button", class: danger ? "danger" : "", text: ok, onclick: () => { answer = true; view.close(); } });
+    view.foot.append(el("button", { type: "button", class: "ghost", text: "取消", onclick: view.close }), yes);
+    yes.focus();
+  });
+}
+
 export function roman(level) {
   return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][level] || String(level);
 }

@@ -222,7 +222,7 @@ Use `BINDING_MODE: "online_uuid"` only when every server enforces online authent
 ```powershell
 cd "C:\path\to\serverchatbot"
 powershell -NoProfile -ExecutionPolicy Bypass `
-  -File .\deploy-0.4.9.ps1
+  -File .\docs\legacy\deploy-0.4.9.ps1
 ```
 
 The script uploads backend files, backs up SQLite, rebuilds the bot container, preserves `.env`, the Matrix password, and data, and installs/enables the systemd unit where supported. Copy the plugin JAR separately to every server's `plugins` directory, preserve `plugins/MatrixChatBridge/config.yml`, and restart that game server. OpenSSH reads the password interactively; it is not embedded in the script.
@@ -234,7 +234,7 @@ The script uploads backend files, backs up SQLite, rebuilds the bot container, p
 Docker `restart: unless-stopped` recovers a failed container. Systemd waits for Docker/network after host reboot and starts the Compose service from `/opt/matrix-serverchat`.
 
 ```bash
-sudo bash install-0.4.9.sh matrix-serverchat-backend-0.4.9.tar.gz
+sudo bash docs/legacy/install-0.4.9.sh matrix-serverchat-backend-0.4.9.tar.gz
 systemctl is-enabled matrix-serverchat
 systemctl is-active matrix-serverchat
 systemctl status matrix-serverchat --no-pager

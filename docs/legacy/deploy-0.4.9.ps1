@@ -1,11 +1,12 @@
 $ErrorActionPreference = "Stop"
 
-$ProjectDir = $PSScriptRoot
-. (Join-Path $ProjectDir "deploy\load-deploy-config.ps1")
+$ScriptDir = $PSScriptRoot   # docs\legacy (moved here in 2.5.0)
+$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+. (Join-Path $ScriptDir "deploy\load-deploy-config.ps1")
 $Target = Get-BridgeDeployTarget -ProjectDir $ProjectDir
 $Remote = "$($Target.SshUser)@$($Target.SshHostName)"
 $BackendPackage = Join-Path $ProjectDir "dist\matrix-serverchat-backend-0.4.9.tar.gz"
-$Installer = Join-Path $ProjectDir "install-0.4.9.sh"
+$Installer = Join-Path $ScriptDir "install-0.4.9.sh"
 
 foreach ($File in @($BackendPackage, $Installer)) {
     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {
