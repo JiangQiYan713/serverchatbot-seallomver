@@ -206,6 +206,13 @@ dialog.social-profile-dialog { background: transparent; border: 0; box-shadow: n
 .social-row-tools { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .social-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .social-table td, .social-table th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.social-bridge-group { margin: 10px 0 14px; }
+.social-manage-form { align-items: center; margin-bottom: 6px; }
+.social-manage-form input.social-manage-name { width: 180px; flex: 0 0 auto; }
+.social-manage-form input.social-manage-minutes { width: 80px; flex: 0 0 auto; }
+dialog .social-bridge, dialog .social-members { margin-bottom: 8px; }
+dialog h3 + p.muted.small { margin-top: 2px; }
+.social-bridge-group > .row { margin-bottom: 4px; }
 
 .social-dm { display: grid; grid-template-columns: minmax(140px, 32%) 1fr; gap: 8px; height: 100%; min-height: 0; }
 .social-conversations { list-style: none; padding: 0; margin: 0; overflow-y: auto; display: grid; gap: 4px; align-content: start; }

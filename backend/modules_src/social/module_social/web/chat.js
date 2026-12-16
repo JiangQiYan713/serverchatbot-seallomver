@@ -81,13 +81,15 @@ function redPacketDialog(state, refresh) {
 function moderationDialog(state) {
   const view = openDialog(`${state.title} · 管理`, { wide: true });
   const message = el("p", { class: "muted small", role: "status" });
-  const target = el("input", { placeholder: "玩家名", maxlength: "32" });
-  const minutes = el("input", { type: "number", min: "0", value: "10", "aria-label": "禁言分钟" });
+  const target = el("input", { class: "social-manage-name", placeholder: "玩家名", maxlength: "32", "aria-label": "玩家名" });
+  const minutes = el("input", { class: "social-manage-minutes", type: "number", min: "0", value: "10", "aria-label": "禁言分钟" });
   const run = (fn) => async () => { try { await fn(); message.textContent = "已完成。"; load(); } catch (error) { message.textContent = error.message; } };
   const list = el("div", { class: "social-members" });
   const load = () => call("GET", `channel/${state.id}/members`).then((data) => {
+    const listed = data.members.filter((m) => m.moderator || m.muted || m.banned);
+    if (!listed.length) { list.replaceChildren(el("p", { class: "muted small", text: "目前没有协管，也没有被禁言或拉黑的人。" })); return; }
     list.replaceChildren(el("table", { class: "social-table" }, el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "状态" }), el("th", { text: "" })),
-      ...data.members.filter((m) => m.moderator || m.muted || m.banned).map((m) => el("tr", {},
+      ...listed.map((m) => el("tr", {},
         el("td", { text: m.name }),
         el("td", { text: [m.moderator ? "协管" : "", m.muted ? (m.mutedForever ? "永久禁言" : `禁言到 ${time(m.mutedUntil)}`) : "", m.banned ? "已拉黑" : ""].filter(Boolean).join("、") }),
         el("td", {},
@@ -99,19 +101,34 @@ function moderationDialog(state) {
   view.body.append(
     el("h3", { text: "禁言 / 拉黑" }),
     el("p", { class: "muted small", text: "只能管理权限比你低的人（玩家 20、协管 50、owner 100）。禁言 0 分钟 = 永久；被拉黑的人看不到之后的消息，也不能发言。" }),
-    el("div", { class: "row gap wrap" }, target, minutes, el("span", { class: "muted small", text: "分钟" }),
+    el("div", { class: "row gap wrap social-manage-form" }, target,
+      el("label", { class: "row gap muted small" }, "禁言", minutes, "分钟"),
       el("button", { type: "button", class: "ghost", text: "禁言", onclick: run(() => call("POST", `channel/${state.id}/mute`, { name: target.value.trim(), seconds: Math.max(0, Number(minutes.value)) * 60 })) }),
       state.kind === "public" ? el("button", { type: "button", class: "ghost danger", text: "拉黑", onclick: run(async () => { await confirmed("拉黑", `在${state.title}拉黑 ${target.value.trim()}？`, { ok: "确认拉黑" }); return call("POST", `channel/${state.id}/ban`, { name: target.value.trim(), banned: true }); }) }) : null,
       state.isAdmin && state.kind === "public" ? el("button", { type: "button", class: "ghost", text: "设为协管", onclick: run(() => call("PUT", "moderator", { name: target.value.trim(), moderator: true })) }) : null),
-    message, list);
+    message, el("h3", { text: "协管与处罚名单" }), list);
   if (state.kind === "public") {
     const bridge = el("div", { class: "social-bridge" }, el("p", { class: "muted small", text: "读取服务器…" }));
-    view.body.append(el("h3", { text: "与游戏聊天互通" }),
-      el("p", { class: "muted small", text: "“网页 → 游戏”：频道里的消息显示在这台服务器的聊天栏；“游戏 → 网页”：这台服务器的聊天显示在频道里（标注服务器）。" }), bridge);
-    call("GET", "bridge").then((data) => {
-      if (!data.servers.length) { bridge.replaceChildren(el("p", { class: "muted small", text: "没有装了 2.1.0+ 插件的服务器连接到后台。" })); return; }
-      bridge.replaceChildren(el("table", { class: "social-table" }, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "网页 → 游戏" }), el("th", { text: "游戏 → 网页" })),
-        ...data.servers.map((s) => {
+    view.body.append(el("h3", { text: "互通组与游戏聊天互通" }),
+      el("p", { class: "muted small", text: "频道按互通组分开：每个组只收到本组服务器的聊天，网页上在这个组发的消息也只发到本组的服务器。“网页 → 游戏”：本组频道的消息显示在这台服务器的聊天栏；“游戏 → 网页”：这台服务器的聊天显示在本组频道里（标注服务器）。" }), bridge);
+    const loadBridge = () => call("GET", "bridge").then((data) => {
+      const groups = data.groups && data.groups.length ? data.groups : [{ id: "", name: "", matrix: true }];
+      const known = new Set(groups.map((g) => g.id));
+      const sections = groups.map((g) => {
+        const servers = data.servers.filter((s) => s.group === g.id || (g.matrix && !known.has(s.group)));
+        const title = el("div", { class: "row gap" }, el("strong", { text: g.name || g.id || "公共频道" }),
+          g.id && g.name !== g.id ? el("span", { class: "muted small", text: `（互通组 ${g.id}）` }) : null,
+          g.matrix ? el("span", { class: "badge", title: "后台自己的互通组，与 Matrix 房间相同；1.7.0 之前的消息都在这里", text: "Matrix" }) : null,
+          data.canRenameGroups && g.id ? el("button", { type: "button", class: "ghost small", text: "改名", onclick: async () => {
+            const name = await promptDialog("互通组名称", `互通组 ${g.id} 的显示名称（留空恢复为 ${g.id}；互通组本身不变）`,
+              { value: g.name !== g.id ? g.name : "", maxLength: 32, ok: "保存" });
+            if (name === null) return;
+            try { await call("PUT", "groups", { id: g.id, name: name.trim() }); loadBridge(); } catch (error) { errorDialog(error); }
+          } }) : null);
+        if (!servers.length) return el("div", { class: "social-bridge-group" }, title, el("p", { class: "muted small", text: "这个组没有支持游戏互通的服务器。" }));
+        return el("div", { class: "social-bridge-group" }, title, el("table", { class: "social-table" },
+          el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "网页 → 游戏" }), el("th", { text: "游戏 → 网页" })),
+          ...servers.map((s) => {
           const box = (key) => {
             const input = el("input", { type: "checkbox" });
             input.checked = s[key];
@@ -121,7 +138,10 @@ function moderationDialog(state) {
           };
           return el("tr", {}, el("td", { text: s.name + (s.connected ? "" : "（未连接）") }), box("toGame"), box("fromGame"));
         })));
+      });
+      bridge.replaceChildren(...sections);
     }).catch((error) => bridge.replaceChildren(el("p", { class: "error", text: error.message })));
+    loadBridge();
   }
 }
 
@@ -264,7 +284,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
   const atBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
   const markRead = () => {
     if (last && document.visibilityState === "visible" && !newer) {
-      call("POST", `channel/${state.id}/read`, { id: last }).then(() => onRead && onRead()).catch(() => {});
+      call("POST", `channel/${state.id}/read`, { id: last, group: publicGroup }).then(() => onRead && onRead()).catch(() => {});
     }
   };
   const apply = (data, { poll: polled = false } = {}) => {

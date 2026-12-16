@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS red_packets (
     total INTEGER NOT NULL, count INTEGER NOT NULL, mode TEXT NOT NULL, sigma REAL NOT NULL DEFAULT 0,
     amounts TEXT NOT NULL, claims TEXT NOT NULL DEFAULT '[]', created REAL NOT NULL,
     refunded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS group_reads (
+    channel_id INTEGER NOT NULL, name_key TEXT NOT NULL, route TEXT NOT NULL, last_read INTEGER NOT NULL,
+    PRIMARY KEY (channel_id, name_key, route));
 CREATE TABLE IF NOT EXISTS bridge (
     server_id TEXT PRIMARY KEY, to_game INTEGER NOT NULL DEFAULT 1, from_game INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS teams (
@@ -571,6 +574,19 @@ class SocialStore(TeamStore):
     def bridge(self) -> dict[str, dict[str, bool]]:
         return {r["server_id"]: {"toGame": bool(r["to_game"]), "fromGame": bool(r["from_game"])}
                 for r in self._all("SELECT * FROM bridge")}
+
+    # ------------------------------------------------------------ read position per relay group (1.7.1)
+
+    def group_read(self, channel_id: int, name: str, route: str) -> int | None:
+        row = self.db.execute("SELECT last_read FROM group_reads WHERE channel_id = ? AND name_key = ? AND route = ?",
+                              (channel_id, name.casefold(), route)).fetchone()
+        return int(row[0]) if row else None
+
+    def set_group_read(self, channel_id: int, name: str, route: str, last_read: int) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO group_reads VALUES (?, ?, ?, ?) ON CONFLICT (channel_id, name_key, route) "
+                            "DO UPDATE SET last_read = MAX(last_read, excluded.last_read)",
+                            (channel_id, name.casefold(), route, int(last_read)))
 
     def set_bridge(self, server_id: str, to_game: bool, from_game: bool) -> None:
         with self.db:

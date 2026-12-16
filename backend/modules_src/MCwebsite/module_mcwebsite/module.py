@@ -89,6 +89,7 @@ class WebsiteModule(BridgeModule):
         self.context.spawn(self._purge_loop())
         self.context.spawn(self.app.library_import_loop())
         self.context.spawn(self.app.birthday_loop())
+        self.context.spawn(self._auth_watch_loop())
         if self._minecraft() is None:
             self.context.logger.warning("没有加载 module_MCserver：网页只能以游客身份进入。")
         self.context.logger.info(
@@ -231,6 +232,26 @@ class WebsiteModule(BridgeModule):
                 if removed:
                     self.context.logger.info("已删除 %d 个过期的数据导出包", removed)
 
+    async def _auth_watch_loop(self) -> None:
+        """Logs which server website logins use whenever that changes (servers connect one by one)."""
+        last: tuple[str, str] | None = None
+        while True:
+            await asyncio.sleep(5)
+            if self.app is None:
+                continue
+            try:
+                server = self.app.auth_server()
+                possible, reason = self.app.login_state()
+            except Exception:   # noqa: BLE001 - only a log line
+                continue
+            current = (server["serverId"] if server else "", "" if possible else reason)
+            if current != last:
+                if server and possible:
+                    self.context.logger.info("网页登录使用认证服务器 %s（%s）", server["displayName"], server["serverId"])
+                else:
+                    self.context.logger.info("网页登录暂时不可用：%s", reason)
+                last = current
+
     def status_lines(self) -> list[str]:
         info = self.certs.info()
         lines = [
@@ -240,7 +261,9 @@ class WebsiteModule(BridgeModule):
         ]
         if self.app is not None:
             possible, reason = self.app.login_state()
-            lines.append("网页登录：" + ("游戏账号 + AuthMe 密码" if possible else reason))
+            server = self.app.auth_server()
+            lines.append("网页登录：" + (f"游戏账号 + AuthMe 密码（认证服务器 {server['displayName']}）"
+                                        if possible and server else reason))
         if info["lastError"]:
             lines.append(f"证书续期错误：{info['lastError']}")
         return lines

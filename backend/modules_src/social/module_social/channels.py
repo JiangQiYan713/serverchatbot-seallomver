@@ -196,6 +196,15 @@ class ChannelRoutes:
         group = wanted if wanted in ids else self.module.default_group()
         return group, self.module.group_routes(group)
 
+    def last_read(self, channel: dict[str, Any], viewer: Any, group: str) -> int:
+        """The viewer's read position in one relay group's view (1.7.1); before that one position was
+        shared by every group, used until the group is read once."""
+        position = self.store.group_read(channel["id"], viewer.name, group)
+        if position is not None:
+            return position
+        member = self.store.member(channel["id"], viewer.name)
+        return member["last_read"] if member else 0
+
     def channel_state(self, channel: dict[str, Any], viewer: Any) -> dict[str, Any]:
         store = self.store
         member = store.member(channel["id"], viewer.name)
@@ -219,8 +228,8 @@ class ChannelRoutes:
         if channel["kind"] == "public":
             state["members"] = sum(1 for m in store.members(channel["id"]) if not m["left_at"] and not m["banned_at"])
             groups = self.module.channel_groups()
-            last_read = member["last_read"] if member else 0
-            state["groups"] = [{**g, "unread": store.unread(channel["id"], viewer.name, last_read, self.module.group_routes(g["id"]))
+            state["groups"] = [{**g, "unread": store.unread(channel["id"], viewer.name, self.last_read(channel, viewer, g["id"]),
+                                                            self.module.group_routes(g["id"]))
                                 if allowed and len(groups) > 1 else 0} for g in groups]
             minecraft = self.module.minecraft()
             state["canRenameGroups"] = self.is_owner(viewer) and minecraft is not None and hasattr(minecraft, "rename_group")
@@ -270,7 +279,12 @@ class ChannelRoutes:
             return {"ok": True, "channel": self.channel_state(channel, viewer)}
         if method == "POST" and action == "read":
             if self.read_window(channel, viewer)[0]:
-                store.set_member(channel["id"], viewer.name, last_read=int(data.get("id") or 0))
+                position = int(data.get("id") or 0)
+                if channel["kind"] == "public":
+                    group, _routes = self.public_group(channel, data)
+                    store.set_group_read(channel["id"], viewer.name, group, position)
+                else:
+                    store.set_member(channel["id"], viewer.name, last_read=position)
             return {"ok": True}
         if method == "POST" and action == "messages":
             return await self.send_message(channel, viewer, data)
@@ -393,7 +407,10 @@ class ChannelRoutes:
             store.join(channel["id"], viewer.name)
         group, _routes = self.public_group(channel, data)
         message_id = store.add_message(channel["id"], viewer.name, "text", html, plain, route=group)
-        store.set_member(channel["id"], viewer.name, last_read=message_id)
+        if channel["kind"] == "public":
+            store.set_group_read(channel["id"], viewer.name, group, message_id)
+        else:
+            store.set_member(channel["id"], viewer.name, last_read=message_id)
         if channel["kind"] == "public":
             self.module.context.spawn(self.module.say_in_game(viewer.name, html, group))
         elif channel["kind"] == "dm" and channel["a"] != channel["b"]:
@@ -518,5 +535,8 @@ class ChannelRoutes:
             self.audit(viewer, "social.bridge", detail={"servers": settings})
         bridge = self.module.bridge_settings()
         connected = {s["serverId"] for s in self.module.social_servers()}
-        return {"servers": [{"id": sid, "name": self.module.server_name(sid), "connected": sid in connected, **values}
-                            for sid, values in sorted(bridge.items())]}
+        return {"servers": [{"id": sid, "name": self.module.server_name(sid), "connected": sid in connected,
+                             "group": self.module.server_group(sid), **values}
+                            for sid, values in sorted(bridge.items())],
+                "groups": self.module.channel_groups(),
+                "canRenameGroups": self.is_owner(viewer) and hasattr(self.module.minecraft() or object(), "rename_group")}

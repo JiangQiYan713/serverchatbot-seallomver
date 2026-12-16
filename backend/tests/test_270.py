@@ -60,6 +60,18 @@ class AuthServerTest(unittest.TestCase):
                                server("login2", AuthMe="5.6"), server("login1", AuthMe="5.6")], networks)
         self.assertEqual("login1", directory.auth_server()["serverId"])
 
+    def test_network_waits_for_a_server_with_authme(self) -> None:
+        networks = [{"proxyId": "proxy", "servers": [
+            {"name": "lobby", "displayName": "大厅", "serverId": "lobby", "authServer": True, "priority": 0},
+            {"name": "survival", "serverId": "survival", "authServer": False, "priority": 1}]}]
+        directory = Directory([server("proxy", "proxy"), server("survival", PlaceholderAPI="2.11")], networks)
+        self.assertIsNone(directory.auth_server())                 # lobby has not reconnected yet
+        self.assertEqual(["大厅"], directory.expected_auth_servers())
+        self.assertIn("认证子服 大厅", directory.login_state()[1])
+        directory = Directory([server("proxy", "proxy"), server("survival", PlaceholderAPI="2.11"),
+                               server("lobby", AuthMe="5.6", PlaceholderAPI="2.11")], networks)
+        self.assertEqual("lobby", directory.auth_server()["serverId"])   # picked as soon as it connects
+
     def test_without_authmebungee_the_first_server_with_authme(self) -> None:
         directory = Directory([server("a"), server("b", AuthMe="5.6")])
         self.assertEqual("b", directory.auth_server()["serverId"])
@@ -140,6 +152,14 @@ class PublicChannelGroupsTest(unittest.IsolatedAsyncioTestCase):
         social.message_server = lambda server_id, payload: server_id
         await social.on_game_event("pvp", "social_chat", {"player": "Steve", "text": "gg"})
         self.assertEqual("arena", self.store.messages(PUBLIC_CHANNEL)[-1]["route"])
+
+    def test_read_position_per_group(self) -> None:
+        self.assertIsNone(self.store.group_read(PUBLIC_CHANNEL, "Steve", "arena"))
+        self.store.set_group_read(PUBLIC_CHANNEL, "Steve", "arena", 5)
+        self.store.set_group_read(PUBLIC_CHANNEL, "steve", "arena", 3)      # never goes back
+        self.store.set_group_read(PUBLIC_CHANNEL, "Steve", "main", 2)
+        self.assertEqual((5, 2), (self.store.group_read(PUBLIC_CHANNEL, "STEVE", "arena"),
+                                  self.store.group_read(PUBLIC_CHANNEL, "Steve", "main")))
 
     def test_without_groups_api_one_group(self) -> None:
         self.minecraft = SimpleNamespace(servers=lambda: [])

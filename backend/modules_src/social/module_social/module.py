@@ -234,6 +234,11 @@ class SocialModule(BridgeModule):
             for server in minecraft.servers():
                 if server.get("serverId") == server_id and server.get("relayGroup"):
                     return str(server["relayGroup"])
+            # not connected now: the backend's registration (module_MCserver 1.9.0)
+            known = getattr(minecraft, "known_servers", None)
+            for server in known() if callable(known) else []:
+                if server.get("serverId") == server_id and server.get("relayGroup"):
+                    return str(server["relayGroup"])
         return self.default_group()
 
     def bridge_settings(self) -> dict[str, dict[str, bool]]:

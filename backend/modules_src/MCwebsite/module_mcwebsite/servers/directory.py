@@ -33,7 +33,22 @@ class ServerDirectory:
         """What the widgets show about one sub-server."""
         return {"state": sub.get("state", "unknown"), "pingMs": sub.get("pingMs"), "pingError": sub.get("pingError") or ""}
 
+    def expected_auth_servers(self) -> list[str]:
+        """Names of the sub-servers AuthMeBungee lists in authServers (any proxy), in join order."""
+        found = []
+        for network in self.networks():
+            for sub in network.get("servers") or []:
+                if sub.get("authServer"):
+                    priority = sub.get("priority", -1)
+                    found.append((priority if isinstance(priority, int) and priority >= 0 else 999,
+                                  str(sub.get("displayName") or sub.get("name"))))
+        return [name for _priority, name in sorted(found)]
+
     def auth_server(self) -> dict[str, Any] | None:
+        """The server whose AuthMe checks website passwords, chosen again on every call (servers connect
+        in any order after a restart): ``minecraft.server_id``, else the connected server with AuthMe that
+        ranks first. A server without AuthMe is only used when there is no BungeeCord network at all
+        (then the login page says AuthMe is missing); in a network the website waits for one with AuthMe."""
         servers = self._servers()
         if self.options.server_id:
             return next((s for s in servers if s["serverId"] == self.options.server_id), None)
@@ -48,9 +63,18 @@ class ServerDirectory:
                     priority = sub.get("priority", -1)
                     rank[sub["serverId"]] = (0 if auth else 1 if auth is None else 2,
                                              priority if isinstance(priority, int) and priority >= 0 else 999)
+        def usable(server: dict[str, Any]) -> tuple[int, int]:
+            # a server that can actually answer (new enough plugin, every required plugin) first
+            return ("module_request" not in server["features"],
+                    sum(1 for name in REQUIRED_PLUGINS if not server["integrations"].get(name)))
+
         with_authme = sorted((s for s in servers if s["integrations"].get("AuthMe")),
-                             key=lambda s: rank.get(s["serverId"], (1, 999)))
-        return with_authme[0] if with_authme else (servers[0] if servers else None)
+                             key=lambda s: (rank.get(s["serverId"], (1, 999)), usable(s)))
+        if with_authme:
+            return with_authme[0]
+        if self.networks():
+            return None
+        return servers[0] if servers else None
 
     def login_state(self) -> tuple[bool, str]:
         """(password login possible, reason shown when it is not)."""
@@ -59,7 +83,14 @@ class ServerDirectory:
             return False, "后台没有加载 module_MCserver，暂时只能以游客身份进入。"
         server = self.auth_server()
         if server is None:
-            wanted = f"服务器 {self.options.server_id}" if self.options.server_id else "MC 服务器"
+            if self.options.server_id:
+                wanted = f"服务器 {self.options.server_id}"
+            elif self.expected_auth_servers():
+                wanted = f"认证子服 {'、'.join(self.expected_auth_servers())}"
+            elif self.networks():
+                wanted = "装有 AuthMe 的子服"
+            else:
+                wanted = "MC 服务器"
             return False, f"{wanted}当前没有连接到后台，暂时只能以游客身份进入。"
         if "module_request" not in server["features"]:
             return False, f"{server['displayName']} 的插件版本过旧（需要 1.1.0+），暂时只能以游客身份进入。"

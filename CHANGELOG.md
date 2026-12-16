@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.7.1 - 2026-12-16
+
+Stable release. Shell and plugin 2.7.1 (no plugin code changes),
+module_MCwebsite 2.7.1, module_social 1.7.1.
+
+- module_MCwebsite 2.7.1: in a BungeeCord network the website no longer falls
+  back to a server without AuthMe while the auth server has not (re)connected;
+  the login page names the auth server it waits for. Among servers with AuthMe
+  one with every required plugin is preferred. The backend logs whenever the
+  server used for website logins changes, and `MCwebsite` status shows it.
+- module_social 1.7.1: the read position is kept per relay group. The public
+  channel's management dialog lists the game-chat switches by relay group
+  (with rename for owners) and has a tidier mute / ban form.
+- Shell 2.7.1: translations.
+
 ## 2.7.0 - 2026-12-16
 
 Stable release. Shell and plugin 2.7.0, module_MCserver 1.9.0,
