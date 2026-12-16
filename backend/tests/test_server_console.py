@@ -43,31 +43,32 @@ class ServerConsoleTest(unittest.IsolatedAsyncioTestCase):
         return "\n".join(record.getMessage() for record in logs.records)
 
     async def test_create_with_and_without_token(self) -> None:
-        out = await self.run_command("server create survival 生存服")
+        out = await self.run_command("server create survival 生存服 main")
         token = re.search(r"token：([0-9a-f]{64})", out).group(1)
         server = self.mc.database.get_server("survival")
         self.assertEqual(("生存服", "main", True), (server.display_name, server.relay_group, server.enabled))
         self.assertEqual(hashlib.sha256(token.encode()).hexdigest(), server.token_hash)
-        out = await self.run_command('server create lobby "Lobby Server" my-own-token-123456')
+        out = await self.run_command('server create lobby "Lobby Server" main my-own-token-123456')
         self.assertNotIn("token：", out)
         self.assertEqual(hashlib.sha256(b"my-own-token-123456").hexdigest(), self.mc.database.get_server("lobby").token_hash)
         self.assertEqual("Lobby Server", self.mc.database.get_server("lobby").display_name)
-        self.assertIn("已经登记过了", await self.run_command("server create lobby 另一个"))
-        self.assertIn("至少 16 个字符", await self.run_command("server create x 名称 short"))
-        self.assertIn("id 只能包含", await self.run_command("server create 坏/id 名称"))
+        self.assertIn("已经登记过了", await self.run_command("server create lobby 另一个 main"))
+        self.assertIn("至少 16 个字符", await self.run_command("server create x 名称 main short"))
+        self.assertIn("id 只能包含", await self.run_command("server create 坏/id 名称 main"))
         self.assertIsNone(self.mc.database.get_server("x"))
 
     async def test_group_on_create_and_modify(self) -> None:
-        out = await self.run_command("server create creative 创造服 group=build")
+        out = await self.run_command("server create creative 创造服 build")
         self.assertEqual("build", self.mc.database.get_server("creative").relay_group)
         self.assertIn("bridge.relay-group 写成 build", out)
         self.assertIn("不会转发到 Matrix 房间", out)
-        # group= may come anywhere, also with a token
+        # the group comes before the token; "group=main" works too
         await self.run_command("server create lobby 大厅 group=main lobby-token-1234567")
         lobby = self.mc.database.get_server("lobby")
         self.assertEqual(("main", hashlib.sha256(b"lobby-token-1234567").hexdigest()), (lobby.relay_group, lobby.token_hash))
         self.assertIn("互通组不能为空", await self.run_command("server create x 名称 group="))
-        self.assertIn("用法", await self.run_command("server create x 名称 group=a group=b"))
+        self.assertIn("需要写明互通组", await self.run_command("server create x 名称"))
+        self.assertIn("需要写明互通组", await self.run_command("server create x 名称 main tok-1234567890123 extra"))
         self.assertIsNone(self.mc.database.get_server("x"))
         out = await self.run_command("server modify creative group main")
         self.assertEqual("main", self.mc.database.get_server("creative").relay_group)
@@ -77,8 +78,8 @@ class ServerConsoleTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_list(self) -> None:
         self.assertIn("还没有登记服务器", await self.run_command("server list"))
-        await self.run_command("server create survival 生存服")
-        await self.run_command("server create lobby 大厅")
+        await self.run_command("server create survival 生存服 main")
+        await self.run_command("server create lobby 大厅 main")
         self.mc.servers["lobby"] = ClosingSocket()
         out = await self.run_command("server list")
         self.assertIn("已登记 2 台", out)
@@ -87,7 +88,7 @@ class ServerConsoleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("用法", await self.run_command("server what"))
 
     async def test_modify_name_and_token(self) -> None:
-        await self.run_command("server create survival 生存服")
+        await self.run_command("server create survival 生存服 main")
         await self.run_command('server modify survival name "新 生存服"')
         self.assertEqual("新 生存服", self.mc.database.get_server("survival").display_name)
         # the plugin's hello no longer renames it
@@ -108,7 +109,7 @@ class ServerConsoleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("没有登记服务器", await self.run_command("server modify nope name x"))
 
     async def test_remove_needs_confirm(self) -> None:
-        await self.run_command("server create survival 生存服")
+        await self.run_command("server create survival 生存服 main")
         socket = ClosingSocket()
         self.mc.servers["survival"] = socket
         out = await self.run_command("server remove survival")

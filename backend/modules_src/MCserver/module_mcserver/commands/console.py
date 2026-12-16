@@ -11,8 +11,9 @@ from ..core.shared import LOGGER, SERVER_ID_PATTERN
 USAGE = (
     "用法：",
     "  server list",
-    "  server create <id> <名称> [token] [group=<互通组>]",
-    "                                         不填 token 则随机生成（只显示这一次）；不填 group 用后台的互通组",
+    "  server create <id> <名称> <互通组> [token]",
+    "                                         互通组必填（与插件的 bridge.relay-group 相同，通常是 main）；",
+    "                                         不填 token 则随机生成（只显示这一次）",
     "  server modify <id> name <新名称>       名称含空格时加引号；写 - 恢复为插件自己报的名称",
     "  server modify <id> token [新token]     不填则随机生成；旧 token 立即失效",
     "  server modify <id> group <互通组>",
@@ -44,14 +45,13 @@ class ServerConsole:
         rest = words[1:]
         if action == "list" and not rest:
             self._server_list()
+        elif action == "create" and len(rest) in (3, 4):
+            # <id> <name> <group> [token]; "group=main" is accepted for the group too
+            group = rest[2][len(GROUP_PREFIX):] if rest[2].lower().startswith(GROUP_PREFIX) else rest[2]
+            self._server_create(rest[0], rest[1], group, rest[3] if len(rest) == 4 else None)
         elif action == "create":
-            groups = [w for w in rest if w.lower().startswith(GROUP_PREFIX)]
-            plain = [w for w in rest if not w.lower().startswith(GROUP_PREFIX)]
-            if len(plain) not in (2, 3) or len(groups) > 1:
-                self._say(*USAGE)
-                return
-            group = groups[0][len(GROUP_PREFIX):] if groups else None
-            self._server_create(plain[0], plain[1], plain[2] if len(plain) == 3 else None, group)
+            self._say("server create 需要写明互通组：server create <id> <名称> <互通组> [token]"
+                      f"（后台的互通组是 {self.context.relay_group}）")
         elif action == "modify" and len(rest) >= 2 and rest[1].lower() in {"name", "token", "group"}:
             if rest[1].lower() == "name" and len(rest) == 3:
                 self._server_rename(rest[0], rest[2])
@@ -102,7 +102,7 @@ class ServerConsole:
             self._say(f"注意：互通组 {group} 与后台的互通组 {self.context.relay_group} 不同，"
                       "这台服务器的聊天只与同组服务器互通，不会转发到 Matrix 房间。")
 
-    def _server_create(self, server_id: str, name: str, token: str | None = None, group: str | None = None) -> None:
+    def _server_create(self, server_id: str, name: str, group: str, token: str | None = None) -> None:
         if not SERVER_ID_PATTERN.fullmatch(server_id):
             self._say("id 只能包含字母、数字、点、下划线或连字符，最长 64 字符。")
             return
@@ -113,7 +113,7 @@ class ServerConsole:
         if self.database.get_server(server_id) is not None:
             self._say(f"服务器 {server_id} 已经登记过了；改名或换 token 用 server modify。")
             return
-        group = self.context.relay_group if group is None else group.strip()
+        group = group.strip()
         if not self._check_group(group):
             return
         generated = token is None

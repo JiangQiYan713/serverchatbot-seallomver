@@ -12,7 +12,7 @@ bridge:
   # 后台的 WebSocket 地址（与子服插件相同）
   url: "ws://127.0.0.1:8765/minecraft"
   # 在后台为代理单独登记一个服务器（会显示 token，填到下面的 token）：
-  #   后台控制台：server create proxy 群组服
+  #   后台控制台：server create proxy 群组服 main
   #   或者：.venv/bin/python -m app.admin add-server --id proxy --name 群组服 --group main
   server-id: "proxy"
   server-name: "群组服"

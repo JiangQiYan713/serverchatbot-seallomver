@@ -1,5 +1,12 @@
 # Changelog
 
+## module_MCserver 1.8.2 - 2026-12-16
+
+- `server create <id> <name> <group> [token]`: the relay group is now
+  required and comes before the token (`group=main` is accepted too). Without
+  it the console explains the syntax and names the backend's relay group.
+  This replaces 1.8.1's optional `[group=<group>]`.
+
 ## module_MCserver 1.8.1 - 2026-12-16
 
 - `server create <id> <name> [token] [group=<group>]`: the relay group can be
