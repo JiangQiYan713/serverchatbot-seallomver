@@ -14,6 +14,24 @@ function versionCell(s) {
       : el("span", { class: "muted small", title: cross.error || names, text: `跨版本：${Object.keys(cross.plugins).join("、")}` }));
 }
 
+// 子服状态（2.6.2）：代理能否连上这台子服 × 它的插件是否连着后台。
+const SUB_STATES = {
+  ok: ["", ""],
+  no_plugin: ["未装插件", "代理能连上这台子服，但后台没有与它对应的服务器：没有安装 MatrixChatBridge（Paper 版），或者它的 server-id 与代理 config.yml 里的子服名不同"],
+  plugin_offline: ["插件未连接后台", "代理能连上这台子服，它也在后台登记过，但它的插件现在没有连接后台：检查插件的 bridge.url 和 token"],
+  down: ["未运行", "代理连不上这台子服，它的插件也没有连接后台：多半是没有开服"],
+  unreachable: ["代理连不上", "代理连不上这台子服，但它的插件连着后台：多半是代理 config.yml 里这台子服的地址写错了，或者防火墙挡住了代理"],
+  unknown: ["状态未知", "代理离线，或代理版插件版本过旧（需要 2.6.2），无法判断这台子服的状态"],
+};
+
+export function subServerState(sub) {
+  const [text, reason] = SUB_STATES[sub.state] || SUB_STATES.unknown;
+  const details = [sub.pingError ? `代理的错误：${sub.pingError}` : "", sub.pingMs != null ? `代理延迟 ${sub.pingMs} ms` : ""]
+    .filter(Boolean).join("\n");
+  return { text, reason, details, help: [reason, details].filter(Boolean).join("\n"),
+    warn: sub.state === "unreachable" || sub.state === "plugin_offline", down: sub.state === "down" };
+}
+
 // 群组服（BungeeCord 代理版，2.6.0）：代理下的每个子服都列出；装了插件的子服显示自己的版本和人数上限。
 export function server(data) {
   const box = el("div");
@@ -34,14 +52,18 @@ export function server(data) {
       el("td", { class: "muted small", text: "账号、皮肤、聊天互通" })));
     for (const sub of net.servers) {
       const own = sub.id && byId.get(sub.id);
+      const state = subServerState(sub);
       if (own) {
-        table.append(row(own, sub.name, true));
+        const line = row(own, sub.name, true);
+        // its plugin is connected, but the proxy cannot reach it
+        if (state.text) line.firstChild.append(" ", el("span", { class: "status warn", title: state.help, text: state.text }));
+        table.append(line);
         byId.delete(sub.id);
       } else {
         table.append(el("tr", {}, el("td", { class: "sub-server", text: sub.name }),
-          el("td", { class: "nowrap", text: net.online ? String(sub.onlineCount) : "—" }),
-          el("td", { class: "muted small", title: "背包、PAPI 变量、任务、排行榜等子服数据需要在该子服安装 MatrixChatBridge（Paper 版）",
-            text: "未装插件" })));
+          el("td", { class: "nowrap", text: net.online && !state.down ? String(sub.onlineCount) : "—" }),
+          el("td", {}, el("span", { class: "status " + (state.warn ? "warn" : state.down ? "no" : "muted"), title: state.help,
+            text: state.text || "—" }))));
       }
     }
   }

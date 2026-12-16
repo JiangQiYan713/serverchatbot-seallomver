@@ -40,7 +40,13 @@ def _clean_sub_servers(raw: Any) -> list[dict[str, Any]]:
             continue
         seen.add(name.casefold())
         players = item.get("players")
+        reachable = item.get("reachable")
+        ping = item.get("pingMs")
         result.append({
+            # 2.6.2 proxies: can the proxy reach it (server list ping); None = not known
+            "reachable": reachable if isinstance(reachable, bool) else None,
+            "pingMs": ping if isinstance(ping, int) and not isinstance(ping, bool) and ping >= 0 else None,
+            "pingError": str(item.get("pingError", ""))[:200],
             "name": name,
             "displayName": str(item.get("displayName", "") or name).strip()[:64] or name,
             "address": str(item.get("address", ""))[:128],
@@ -52,6 +58,26 @@ def _clean_sub_servers(raw: Any) -> list[dict[str, Any]]:
         if len(result) >= MAX_SUB_SERVERS:
             break
     return result
+
+
+def sub_server_state(reachable: bool | None, linked: bool, plugin_online: bool) -> str:
+    """What a sub-server is doing, from the proxy's ping and its own plugin's connection:
+
+    ok                 its plugin is connected (and the proxy reaches it, or does not say)
+    unreachable        its plugin is connected but the proxy cannot reach it: the address in the
+                       proxy's config.yml or a firewall is wrong
+    no_plugin          the proxy reaches it, no registered server matches it
+    plugin_offline     the proxy reaches it, it is registered but its plugin is not connected
+    down               the proxy cannot reach it and its plugin is not connected: not running
+    unknown            the proxy is offline or too old to ping, and no plugin is connected
+    """
+    if plugin_online:
+        return "unreachable" if reachable is False else "ok"
+    if reachable is None:
+        return "unknown"
+    if not reachable:
+        return "down"
+    return "plugin_offline" if linked else "no_plugin"
 
 
 class ProxyNetwork:
@@ -71,7 +97,8 @@ class ProxyNetwork:
             saved = json.loads(raw) if raw else []
         except ValueError:
             saved = []
-        return [{**s, "players": []} for s in _clean_sub_servers(saved)]
+        return [{**s, "players": [], "reachable": None, "pingMs": None, "pingError": ""}
+                for s in _clean_sub_servers(saved)]
 
     def _known_proxy_ids(self) -> list[str]:
         ids = {sid for sid in self.servers if self._is_proxy(sid)}
@@ -151,7 +178,8 @@ class ProxyNetwork:
         before = self._proxied_ids()
         subs = _clean_sub_servers(raw)
         self.proxy_servers[proxy_id] = subs
-        saved = json.dumps([{k: v for k, v in s.items() if k != "players"} for s in subs], ensure_ascii=False)
+        live = {"players", "reachable", "pingMs", "pingError"}
+        saved = json.dumps([{k: v for k, v in s.items() if k not in live} for s in subs], ensure_ascii=False)
         if self.database.get_setting(f"proxy_servers:{proxy_id}") != saved:
             self.database.set_setting(f"proxy_servers:{proxy_id}", saved)
         self.proxy_updated[proxy_id] = time.time()
@@ -189,7 +217,13 @@ class ProxyNetwork:
             for sub in self._sub_servers(proxy_id):
                 linked = self._link_for(proxy_id, sub["name"])
                 linked_server = self.database.get_server(linked) if linked else None
+                plugin_online = bool(linked and linked in self.servers)
+                reachable = sub["reachable"] if online else None
                 subs.append({
+                    "state": sub_server_state(reachable, linked is not None, plugin_online),
+                    "reachable": reachable,
+                    "pingMs": sub["pingMs"] if online else None,
+                    "pingError": sub["pingError"] if online else "",
                     "name": sub["name"],
                     "displayName": linked_server.display_name if linked_server else sub["displayName"],
                     "address": sub["address"],
@@ -197,7 +231,7 @@ class ProxyNetwork:
                     "players": list(sub["players"]) if online else [],
                     "onlineCount": len(sub["players"]) if online else 0,
                     "serverId": linked,
-                    "pluginOnline": bool(linked and linked in self.servers),
+                    "pluginOnline": plugin_online,
                 })
             result.append({
                 "proxyId": proxy_id,

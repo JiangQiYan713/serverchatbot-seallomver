@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.6.2 - 2026-12-16
+
+Stable release. Shell and plugin 2.6.2, module_MCserver 1.8.3,
+module_MCwebsite 2.6.1.
+
+- Plugin 2.6.2 (proxy edition): pings every sub-server every 30 seconds (a
+  server list ping) and reports `reachable`, the latency or the error in its
+  sub-server list. The proxy-config.yml example uses
+  `server create proxy 群组服 main`.
+- module_MCserver 1.8.3: each sub-server in `networks()` has a `state` from
+  the proxy's ping and its own plugin's connection: ok, unreachable (plugin
+  connected, proxy cannot reach it: wrong address or firewall), no_plugin,
+  plugin_offline (registered, plugin not connected), down (not running),
+  unknown (proxy offline or older than 2.6.2).
+- module_MCwebsite 2.6.1: the server overview and the plugin check show that
+  state ("未装插件", "插件未连接后台", "未运行", "代理连不上", "状态未知")
+  with the reason, the proxy's error or latency; a sub-server that is down
+  shows "—" players. A sub-server used to be "未装插件" even when it was
+  simply not running.
+- Shell 2.6.2: translations.
+
 ## module_MCserver 1.8.2 - 2026-12-16
 
 - `server create <id> <name> <group> [token]`: the relay group is now

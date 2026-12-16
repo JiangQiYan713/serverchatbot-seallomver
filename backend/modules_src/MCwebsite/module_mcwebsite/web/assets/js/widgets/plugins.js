@@ -2,6 +2,7 @@
 // 最新版本（后台按 plugin.yml 的网址或名称查询 SpigotMC / Modrinth / Hangar / GitHub）。
 "use strict";
 import { api, el, errorDialog } from "../core.js";
+import { subServerState } from "./basic.js";
 
 const STATUS = {
   latest: ["最新", "yes"], outdated: ["有更新", "warn"], newer: ["比发布版新", "muted"], different: ["版本不同", "muted"],
@@ -47,11 +48,16 @@ export function renderPlugins(data, { reload }) {
     if (proxy) { group.append(serverSection(proxy, data, "代理")); byId.delete(net.id); }
     for (const sub of net.servers) {
       const own = sub.id && byId.get(sub.id);
-      if (own) { group.append(serverSection(own, data, "子服")); byId.delete(sub.id); continue; }
-      group.append(el("h4", { text: `子服 ${sub.displayName}` + (sub.displayName !== sub.name ? `（${sub.name}）` : "") }),
-        el("p", { class: "plugin-sub-missing", text: sub.id && !sub.plugin
-          ? "该子服的 MatrixChatBridge 当前没有连接后台，暂时无法列出插件。"
-          : "需要在该子服安装 MatrixChatBridge（Paper 版，server-id 与代理里的子服名相同）才能列出插件。" }));
+      const state = subServerState(sub);
+      if (own) {
+        const section = serverSection(own, data, "子服");
+        if (state.text) section.firstChild.after(el("p", { class: "status warn", title: state.details, text: `${state.text}：${state.reason}` }));
+        group.append(section); byId.delete(sub.id); continue;
+      }
+      group.append(el("h4", { text: `子服 ${sub.displayName}` + (sub.displayName !== sub.name ? `（${sub.name}）` : "") },
+        state.text ? el("span", { class: "status " + (state.warn ? "warn" : state.down ? "no" : "muted"), text: ` ${state.text}` }) : null),
+        el("p", { class: "plugin-sub-missing", text: state.reason + "（列出插件需要它的 MatrixChatBridge 连着后台）" }),
+        state.details ? el("p", { class: "muted small", text: state.details.replace("\n", " · ") }) : null);
     }
     box.append(group);
   }

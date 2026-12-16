@@ -19,9 +19,19 @@ class ServerDirectory:
         return api.servers() if api is not None else []
 
     def networks(self) -> list[dict[str, Any]]:
-        """BungeeCord proxies with their sub-servers (module_MCserver 1.7.0+; else [])."""
+        """BungeeCord proxies with their sub-servers (module_MCserver 1.7.0+; else []). Each sub-server
+        has a ``state`` (module_MCserver 1.8.3+; derived from the plugin connection before)."""
         api = self.minecraft()
-        return api.networks() if api is not None and hasattr(api, "networks") else []
+        networks = api.networks() if api is not None and hasattr(api, "networks") else []
+        for network in networks:
+            for sub in network.get("servers") or []:
+                sub.setdefault("state", "ok" if sub.get("pluginOnline") else "no_plugin")
+        return networks
+
+    @staticmethod
+    def sub_server_view(sub: dict[str, Any]) -> dict[str, Any]:
+        """What the widgets show about one sub-server."""
+        return {"state": sub.get("state", "unknown"), "pingMs": sub.get("pingMs"), "pingError": sub.get("pingError") or ""}
 
     def auth_server(self) -> dict[str, Any] | None:
         servers = self._servers()

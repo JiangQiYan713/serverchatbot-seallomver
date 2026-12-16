@@ -80,7 +80,8 @@ class WidgetRoutes:
         nets = [{"name": n["displayName"], "online": n["online"], "software": n.get("software", ""),
                  "onlineCount": n["onlineCount"],
                  "servers": [{"name": sub["displayName"], "onlineCount": sub["onlineCount"],
-                              "id": sub.get("serverId"), "plugin": bool(sub.get("pluginOnline"))}
+                              "id": sub.get("serverId"), "plugin": bool(sub.get("pluginOnline")),
+                              **self.sub_server_view(sub)}
                              for sub in n["servers"]]} for n in networks]
         standalone = sum(s["onlineCount"] for s in servers if s["id"] not in linked)
         return {"servers": servers, "networks": nets,

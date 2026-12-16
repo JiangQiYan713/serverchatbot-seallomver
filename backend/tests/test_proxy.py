@@ -17,6 +17,7 @@ from tests.test_alpha110 import settings
 from tests.test_modules import FakeMatrixClient, FakeWebSocket
 
 from module_mcserver.core.api import MinecraftAPI
+from module_mcserver.bridge.proxy import sub_server_state
 from module_mcwebsite.servers.directory import ServerDirectory
 from module_social.module import SocialModule
 
@@ -135,6 +136,34 @@ class ProxyNetworkTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["lobby", "survival"], [s["name"] for s in network["servers"]])
         self.assertEqual(0, network["onlineCount"])
 
+    async def test_sub_server_state_from_the_proxy_ping(self) -> None:
+        await self.hello_all()
+        self.mc.database.save_server("creative", "创造服", "hash", "main")   # registered, plugin not connected
+        await self.send("proxy", "proxy_status", {"subServers": [
+            {**SUBS[0], "reachable": False, "pingError": "ConnectException: refused"},   # lobby: plugin connected
+            {**SUBS[1], "reachable": True, "pingMs": 3},                                  # survival: no plugin
+            {"name": "creative", "reachable": True, "players": []},                       # registered, plugin off
+            {"name": "minigames", "reachable": False, "players": []},                     # not running
+            {"name": "old", "players": []}]})                                             # older proxy: no ping
+        subs = {s["name"]: s for s in MinecraftAPI(self.mc).networks()[0]["servers"]}
+        self.assertEqual({"lobby": "unreachable", "survival": "no_plugin", "creative": "plugin_offline",
+                          "minigames": "down", "old": "unknown"}, {n: s["state"] for n, s in subs.items()})
+        self.assertEqual((3, "ConnectException: refused"), (subs["survival"]["pingMs"], subs["lobby"]["pingError"]))
+        # the ping result is live data: not kept for the offline listing
+        self.mc.servers.pop("proxy")
+        await self.mc._proxy_disconnected("proxy")
+        subs = {s["name"]: s for s in MinecraftAPI(self.mc).networks()[0]["servers"]}
+        self.assertEqual("ok", subs["lobby"]["state"])          # its own plugin is still connected
+        self.assertEqual("unknown", subs["survival"]["state"])
+        self.assertIsNone(subs["survival"]["reachable"])
+
+    def test_state_table(self) -> None:
+        cases = {(True, True, True): "ok", (None, True, True): "ok", (False, True, True): "unreachable",
+                 (True, False, False): "no_plugin", (True, True, False): "plugin_offline",
+                 (False, False, False): "down", (False, True, False): "down", (None, False, False): "unknown"}
+        for (reachable, linked, online), state in cases.items():
+            self.assertEqual(state, sub_server_state(reachable, linked, online), (reachable, linked, online))
+
     async def test_binding_on_the_sub_server_counts_for_proxy_events(self) -> None:
         from dataclasses import replace
         self.mc.settings = replace(self.mc.settings, unbound_send_chat=False)
@@ -160,6 +189,14 @@ def server(server_id, role="server", **integrations):
 
 
 class WebsiteDirectoryTest(unittest.TestCase):
+    def test_networks_from_an_older_module_get_a_state(self) -> None:
+        directory = Directory([], [{"proxyId": "p", "servers": [{"name": "a", "pluginOnline": True},
+                                                                {"name": "b", "pluginOnline": False},
+                                                                {"name": "c", "state": "down", "pingError": "x"}]}])
+        subs = directory.networks()[0]["servers"]
+        self.assertEqual(["ok", "no_plugin", "down"], [s["state"] for s in subs])
+        self.assertEqual({"state": "down", "pingMs": None, "pingError": "x"}, directory.sub_server_view(subs[2]))
+
     def test_proxy_answers_skins_only(self) -> None:
         directory = Directory([server("proxy", "proxy", SkinsRestorer="15.9"),
                                server("lobby", AuthMe="5.6", SkinsRestorer="15.9"), server("survival")])

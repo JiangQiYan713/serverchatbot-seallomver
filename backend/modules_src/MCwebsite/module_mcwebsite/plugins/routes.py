@@ -103,7 +103,8 @@ class PluginRoutes:
         shown = {s["serverId"] for s in servers}
         nets = [{"id": n["proxyId"], "name": n["displayName"], "online": n["online"],
                  "servers": [{"name": sub["name"], "displayName": sub["displayName"], "id": sub.get("serverId"),
-                              "plugin": bool(sub.get("pluginOnline"))} for sub in n["servers"]]}
+                              "plugin": bool(sub.get("pluginOnline")), **self.sub_server_view(sub)}
+                             for sub in n["servers"]]}
                 for n in networks if n["proxyId"] in shown or any(sub.get("serverId") in shown for sub in n["servers"])]
         return {"servers": result, "networks": nets, "categories": CATEGORY_NAMES,
                 "checkLatest": self.options.plugins_check_latest, "checking": checking}

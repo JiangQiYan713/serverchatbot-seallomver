@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.6.1**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.6.2**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -246,7 +246,19 @@ server-names:                 # 消息里显示的子服名
   survival: 生存服
 ```
 
-**网页**：服务器概况按群组服分组列出每个子服的在线人数（没装插件的子服显示“未装插件”）；插件检测先列代理自己的插件，再列每个子服（没装插件的子服会提示需要安装）。账号、皮肤、聊天、在线人数、代币在整个网络互通；背包、PAPI 变量、任务、排行榜、OP 来自各子服自己。皮肤请求在代理装了 SkinsRestorer 时只发给代理（子服上的 SkinsRestorer 处于代理模式，无法直接修改皮肤）。
+**子服状态**：代理每 30 秒像服务器列表那样 ping 一次每个子服，后台再看这台子服的插件有没有连着后台：
+
+| 代理能连上 | 插件连着后台 | 网页显示 |
+| --- | --- | --- |
+| 能 | 是 | 正常（子服自己的人数、版本） |
+| 能 | 否（后台没有对应的服务器） | 未装插件 |
+| 能 | 否（已登记，但插件没连上） | 插件未连接后台：检查插件的 `bridge.url` / token |
+| 不能 | 否 | 未运行 |
+| 不能 | 是 | 代理连不上：多半是代理 `config.yml` 里这台子服的地址写错了，或者防火墙挡住了代理 |
+
+鼠标悬停在状态上会显示原因、代理的错误信息或延迟。
+
+**网页**：服务器概况按群组服分组列出每个子服的在线人数和上面的状态；插件检测先列代理自己的插件，再列每个子服（没装插件的子服会提示需要安装）。账号、皮肤、聊天、在线人数、代币在整个网络互通；背包、PAPI 变量、任务、排行榜、OP 来自各子服自己。皮肤请求在代理装了 SkinsRestorer 时只发给代理（子服上的 SkinsRestorer 处于代理模式，无法直接修改皮肤）。
 
 **AuthMe 改用 MariaDB / MySQL 后**，网页登录不需要任何改动：插件通过 AuthMe 的 API 校验密码，与 AuthMe 的存储方式无关；只要登录服装有 Paper 版插件即可（多个子服共用同一个 AuthMe 数据库时，任意一台都能校验）。
 

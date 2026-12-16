@@ -92,7 +92,9 @@ class MinecraftAPI:
         ``lastSeen`` and ``servers`` (every sub-server in the proxy's config: ``name``,
         ``displayName``, ``address``, ``restricted``, ``players``, ``onlineCount``, ``serverId``
         = the registered server with the Paper plugin that is this sub-server, or None, and
-        ``pluginOnline``). Players are only known while the proxy is connected."""
+        ``pluginOnline``; 1.8.3+: ``reachable`` (the proxy's ping, None when unknown), ``pingMs``,
+        ``pingError`` and ``state``: ok / unreachable / no_plugin / plugin_offline / down / unknown,
+        see bridge.proxy.sub_server_state). Players are only known while the proxy is connected."""
         return self._module.networks()
 
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:

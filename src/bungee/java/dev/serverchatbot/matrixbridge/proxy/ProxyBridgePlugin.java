@@ -67,6 +67,12 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
     private final long startedNanos = System.nanoTime();
     /** Skin texture URL per player (SkinsRestorer), for the avatars of Matrix messages. */
     private final Map<UUID, String> skins = new ConcurrentHashMap<>();
+    /** 2.6.2: can the proxy reach each sub-server (server list ping), and how fast. */
+    private final Map<String, Reachability> reachability = new ConcurrentHashMap<>();
+    private ScheduledTask pingTask;
+
+    private record Reachability(boolean ok, long millis, String error) {
+    }
     private volatile ProxyConfig config;
     private volatile WebSocketBridge bridge;
     private volatile boolean statusDirty;
@@ -82,12 +88,16 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
         getProxy().getPluginManager().registerCommand(this, new AdminCommand());
         reload(getProxy().getConsole());
         statusTask = getProxy().getScheduler().schedule(this, this::statusTick, 2, 2, TimeUnit.SECONDS);
+        pingTask = getProxy().getScheduler().schedule(this, this::pingServers, 1, 30, TimeUnit.SECONDS);
     }
 
     @Override
     public void onDisable() {
         if (statusTask != null) {
             statusTask.cancel();
+        }
+        if (pingTask != null) {
+            pingTask.cancel();
         }
         WebSocketBridge current = bridge;
         bridge = null;
@@ -188,9 +198,48 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
             info.getPlayers().stream().map(ProxiedPlayer::getName).sorted(String.CASE_INSENSITIVE_ORDER)
                     .forEach(players::add);
             entry.add("players", players);
+            Reachability reach = reachability.get(info.getName());
+            if (reach != null) {
+                entry.addProperty("reachable", reach.ok());
+                if (reach.ok()) {
+                    entry.addProperty("pingMs", reach.millis());
+                } else if (reach.error() != null) {
+                    entry.addProperty("pingError", reach.error());
+                }
+            }
             result.add(entry);
         }
         return result;
+    }
+
+    /**
+     * Pings every sub-server like a server list does (2.6.2). The backend
+     * compares the result with whether the sub-server's own plugin is
+     * connected: reachable without plugin = not installed; unreachable
+     * without plugin = not running; unreachable with plugin = the proxy's
+     * address for it or a firewall is wrong.
+     */
+    private void pingServers() {
+        for (ServerInfo info : getProxy().getServers().values()) {
+            long started = System.nanoTime();
+            String name = info.getName();
+            try {
+                info.ping((result, error) -> {
+                    Reachability next = error == null
+                            ? new Reachability(true, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), null)
+                            : new Reachability(false, 0, error.getClass().getSimpleName()
+                                    + (error.getMessage() == null ? "" : ": " + error.getMessage()));
+                    Reachability previous = reachability.put(name, next);
+                    if (previous == null || previous.ok() != next.ok()) {
+                        statusDirty = true;
+                    }
+                });
+            } catch (RuntimeException error) {
+                reachability.put(name, new Reachability(false, 0, error.getClass().getSimpleName()));
+                statusDirty = true;
+            }
+        }
+        reachability.keySet().retainAll(getProxy().getServers().keySet());
     }
 
     private void statusTick() {
