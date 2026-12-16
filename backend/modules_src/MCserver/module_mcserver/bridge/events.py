@@ -34,6 +34,11 @@ class PlayerEvents:
         payload: dict[str, Any],
         message_id: str,
     ) -> None:
+        # A proxy's event for one of its sub-servers (1.7.0): labelled with the sub-server, and a
+        # binding made on that sub-server counts too.
+        linked = self._link_for(server.server_id, str(payload.get("server", ""))) \
+            if payload.get("server") and self._is_proxy(server.server_id) else None
+        server = self._as_sub_server(server, payload)
         player_name = extract_player_name(payload)
         plain_text = extract_plain_text(payload)
         switch = UNBOUND_SWITCHES.get(message_type)
@@ -41,6 +46,7 @@ class PlayerEvents:
             switch is not None
             and not getattr(self.settings, switch[0], False)
             and self.database.get_binding_by_player(player_name, server.server_id) is None
+            and (linked is None or self.database.get_binding_by_player(player_name, linked) is None)
         ):
             LOGGER.debug(
                 "未绑定玩家 %s 的 %s 未转发（unbound_players.%s=false）",

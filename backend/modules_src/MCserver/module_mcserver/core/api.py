@@ -56,8 +56,9 @@ class MinecraftAPI:
         """Connected servers with what their plugin announced in hello:
         ``serverId``, ``displayName``, ``pluginVersion``, ``platform``,
         ``features`` (list), ``integrations`` (plugin name → version or
-        None when not installed) and ``address`` (the IP the plugin connects
-        from; 1.4.0+)."""
+        None when not installed), ``address`` (the IP the plugin connects
+        from; 1.4.0+), ``role`` ("proxy" for a BungeeCord proxy, else "server") and
+        ``proxiedBy`` (the connected proxy this sub-server is behind, or None; 1.7.0+)."""
         return self._module.connected_server_info()
 
     def known_servers(self) -> list[dict[str, Any]]:
@@ -77,7 +78,22 @@ class MinecraftAPI:
             if server_id not in listed:
                 result.append({"serverId": server_id, "displayName": info.get("displayName") or server_id,
                                "online": True, "enabled": True, "lastSeen": None})
+        # 1.7.0: role "proxy" / "server" and the connected proxy a sub-server belongs to
+        module = self._module
+        proxies = {n["proxyId"] for n in module.networks()} if hasattr(module, "networks") else set()
+        for entry in result:
+            entry["role"] = "proxy" if entry["serverId"] in proxies else "server"
+            entry["proxiedBy"] = module._proxied_by(entry["serverId"]) if hasattr(module, "_proxied_by") else None
         return result
+
+    def networks(self) -> list[dict[str, Any]]:
+        """1.7.0+: BungeeCord / Waterfall proxies running the proxy edition, connected or not:
+        ``proxyId``, ``displayName``, ``online``, ``software``, ``pluginVersion``, ``onlineCount``,
+        ``lastSeen`` and ``servers`` (every sub-server in the proxy's config: ``name``,
+        ``displayName``, ``address``, ``restricted``, ``players``, ``onlineCount``, ``serverId``
+        = the registered server with the Paper plugin that is this sub-server, or None, and
+        ``pluginOnline``). Players are only known while the proxy is connected."""
+        return self._module.networks()
 
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:
         """The Matrix ID bound to ``player_name`` on that server, if any."""

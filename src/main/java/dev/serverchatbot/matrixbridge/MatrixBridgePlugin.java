@@ -55,7 +55,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class MatrixBridgePlugin extends JavaPlugin {
+public final class MatrixBridgePlugin extends JavaPlugin implements dev.serverchatbot.matrixbridge.net.BridgeHost {
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private static final int LEADERBOARD_LIMIT = 60;
@@ -364,6 +364,54 @@ public final class MatrixBridgePlugin extends JavaPlugin {
     }
 
     /** True exactly once: for the first hello after this plugin instance was enabled. */
+    /** hello: this server's versions, features and integrations (see WebSocketBridge). */
+    @Override
+    public void fillHello(com.google.gson.JsonObject hello) {
+        hello.addProperty("pluginVersion", getDescription().getVersion());
+        hello.addProperty("minecraftVersion", platform().minecraftVersion());
+        hello.addProperty("serverSoftware", getServer().getName());
+        hello.addProperty("platform", platform().name());
+        hello.addProperty("serverVersion", getServer().getVersion());
+        hello.addProperty("settingsSource",
+                getConfig().getString(dev.serverchatbot.matrixbridge.config.SettingsOverlay.SOURCE_KEY, "plugin"));
+        com.google.gson.JsonObject status = new com.google.gson.JsonObject();
+        status.addProperty("placeholderApi", placeholderApiState());
+        status.addProperty("pluginCount", getServer().getPluginManager().getPlugins().length);
+        hello.add("pluginStatus", status);
+        // True only for the first hello after the server (or plugin) started,
+        // so the bot posts a startup report instead of "connection restored".
+        hello.addProperty("startup", consumeStartupFlag());
+        // 1.1: the backend may send bridge_policy and module_request.
+        com.google.gson.JsonArray features = new com.google.gson.JsonArray();
+        features.add("bridge_policy");
+        features.add("module_request");
+        // 2.0.0-alpha.2: answers module_jcoin's jcoin.sync / jcoin.check / jcoin.notify
+        features.add("jcoin");
+        // 2.1.0: answers module_social's social.enable / social.say / social.tell
+        features.add("social");
+        // 2.3.0: web.register (registration from the website, AuthMe's limits) and jcoin.commands
+        features.add("web_register");
+        features.add("jcoin_commands");
+        // 2.6.0: behind a BungeeCord proxy with our proxy plugin, chat / join / quit come from the proxy
+        // when the backend says so (bridge_policy proxied)
+        features.add("proxied");
+        hello.add("features", features);
+        social().reset();
+        hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
+    }
+
+    @Override
+    public void fillStopping(com.google.gson.JsonObject payload) {
+        payload.addProperty("minecraftVersion", platform().minecraftVersion());
+        payload.addProperty("uptimeSeconds", uptimeSeconds());
+        payload.addProperty("onlineCount", getServer().getOnlinePlayers().size());
+    }
+
+    /** 2.6.0: chat / join / quit are reported by the BungeeCord proxy (see BridgePolicy). */
+    public boolean proxied() {
+        return policy.proxied();
+    }
+
     public boolean consumeStartupFlag() {
         return startupPending.getAndSet(false);
     }
@@ -444,6 +492,11 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         if (!next.equals(policy)) {
             getLogger().info("后台桥接范围：未绑定玩家 聊天转发=" + (next.unboundSendChat() ? "开" : "关")
                     + "，接收 Matrix 消息=" + (next.unboundReceiveMessages() ? "开" : "关"));
+        }
+        if (next.proxied() != policy.proxied()) {
+            getLogger().info(next.proxied()
+                    ? "本服在 BungeeCord 代理 " + next.proxy() + " 之后：聊天 / 上下线由代理转发，本服不再重复发送"
+                    : "代理已断开：本服恢复自己转发聊天 / 上下线");
         }
         policy = next;
         JsonElement settings = payload.get("settings");
@@ -626,7 +679,7 @@ public final class MatrixBridgePlugin extends JavaPlugin {
         warnAboutRemotePlaintext(config);
         WebSocketBridge replacement = new WebSocketBridge(
                 this,
-                config,
+                config.connection(),
                 new ProtocolCodec(),
                 this::acceptMatrixMessage,
                 this::acceptRelayMessage,

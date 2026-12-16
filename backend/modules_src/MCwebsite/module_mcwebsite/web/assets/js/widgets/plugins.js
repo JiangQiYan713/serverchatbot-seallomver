@@ -38,9 +38,36 @@ export function renderPlugins(data, { reload }) {
   }
   box.append(tools);
   if (!data.servers.length) box.append(el("p", { class: "muted", text: "没有已连接的服务器。" }));
-  for (const server of data.servers) {
+  // 群组服（2.6.0）：代理自己的插件，再是每个子服；没装 MatrixChatBridge 的子服无法列出插件
+  const byId = new Map(data.servers.map((s) => [s.id, s]));
+  for (const net of data.networks || []) {
+    const group = el("div", { class: "plugin-network" }, el("h3", {}, net.name, " ", el("span", { class: "badge", text: "代理" }),
+      net.online ? null : el("span", { class: "muted small", text: " · 代理离线" })));
+    const proxy = byId.get(net.id);
+    if (proxy) { group.append(serverSection(proxy, data, "代理")); byId.delete(net.id); }
+    for (const sub of net.servers) {
+      const own = sub.id && byId.get(sub.id);
+      if (own) { group.append(serverSection(own, data, "子服")); byId.delete(sub.id); continue; }
+      group.append(el("h4", { text: `子服 ${sub.displayName}` + (sub.displayName !== sub.name ? `（${sub.name}）` : "") }),
+        el("p", { class: "plugin-sub-missing", text: sub.id && !sub.plugin
+          ? "该子服的 MatrixChatBridge 当前没有连接后台，暂时无法列出插件。"
+          : "需要在该子服安装 MatrixChatBridge（Paper 版，server-id 与代理里的子服名相同）才能列出插件。" }));
+    }
+    box.append(group);
+  }
+  for (const server of byId.values()) box.append(serverSection(server, data));
+  if (data.checking) {
+    box.append(el("p", { class: "muted small", text: `正在查询 ${data.checking} 个插件的最新版本，稍后自动刷新…` }));
+    setTimeout(() => { if (box.isConnected) reload(); }, 5000);
+  }
+  return box;
+}
+
+function serverSection(server, data, kind = "") {
+  const box = el("div");
+  {
     const title = `${server.name} · ${server.minecraft || "?"} · ${server.platform || "?"} · 桥接插件 ${server.plugin || "?"}`;
-    box.append(el("h3", { text: title }));
+    box.append(el(kind ? "h4" : "h3", { text: kind ? `${kind}：${title}` : title }));
     if (server.error) box.append(el("p", { class: "muted small", text: server.error + "（下面只列出与网页相关的插件）" }));
     if (server.missingRequired && server.missingRequired.length) {
       box.append(el("p", { class: "error", text: `缺少或未启用网页必选插件：${server.missingRequired.join("、")}` }));
@@ -58,10 +85,6 @@ export function renderPlugins(data, { reload }) {
         el("td", {}, latestCell(plugin))));
     }
     box.append(table);
-  }
-  if (data.checking) {
-    box.append(el("p", { class: "muted small", text: `正在查询 ${data.checking} 个插件的最新版本，稍后自动刷新…` }));
-    setTimeout(() => { if (box.isConnected) reload(); }, 5000);
   }
   return box;
 }

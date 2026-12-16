@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "2.5.3"
+version = "2.6.0"
 
 repositories {
     mavenCentral()
@@ -32,6 +32,12 @@ val adventureVersion = "4.17.0"
 val paper: SourceSet by sourceSets.creating {
     compileClasspath += sourceSets.main.get().output
 }
+// 2.6.0: the BungeeCord / Waterfall proxy edition, in the same jar (BungeeCord reads
+// bungee.yml, Paper reads plugin.yml). It only uses the Bukkit-free shared classes
+// (net, protocol, format, web.skin.SkinsRestorerSkins).
+val bungee: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().runtimeClasspath
+}
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
@@ -48,11 +54,20 @@ dependencies {
     implementation("net.kyori:adventure-text-serializer-plain:$adventureVersion")
 
     "paperCompileOnly"("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
+    "bungeeCompileOnly"("net.md-5:bungeecord-api:1.21-R0.4")
+    "bungeeCompileOnly"("net.skinsrestorer:skinsrestorer-api:15.9.0")
+    "bungeeCompileOnly"("net.luckperms:api:5.4")
 
     testImplementation("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
+    testImplementation("net.md-5:bungeecord-api:1.21-R0.4")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+sourceSets.test {
+    compileClasspath += bungee.output
+    runtimeClasspath += bungee.output
 }
 
 java {
@@ -73,6 +88,14 @@ tasks {
         }
     }
 
+    named<ProcessResources>("processBungeeResources") {
+        filteringCharset = "UTF-8"
+        inputs.property("version", project.version)
+        filesMatching("bungee.yml") {
+            expand("version" to project.version)
+        }
+    }
+
     test {
         useJUnitPlatform()
     }
@@ -80,11 +103,13 @@ tasks {
     jar {
         archiveClassifier.set("plain")
         from(paper.output)
+        from(bungee.output)
     }
 
     shadowJar {
         archiveClassifier.set("")
         from(paper.output)
+        from(bungee.output)
         relocate("com.google.gson", "dev.serverchatbot.matrixbridge.internal.gson")
         exclude("org/jetbrains/annotations/**", "org/intellij/lang/annotations/**")
         mergeServiceFiles()

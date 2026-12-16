@@ -282,7 +282,8 @@ class JcoinWeb:
                     "supported": "jcoin" in (connected.get(s["serverId"], {}).get("features") or []),
                     "error": self.module.server_errors.get(s["serverId"], "") if s["serverId"] in connected else "",
                     "lastSeen": s.get("lastSeen")}
-                   for s in self.module.known_servers()]
+                   for s in self.module.known_servers()
+                   if s.get("role") != "proxy"]   # a BungeeCord proxy has no per-server data to check
         return {"coin": self.module.coin_name, "taxPercent": self.module.tax_percent, "tags": store.tags(),
                 "tasks": tasks, "balances": store.balances(limit=50),
                 "ledger": [self._ledger_row(r) for r in store.ledger(None, 10)],

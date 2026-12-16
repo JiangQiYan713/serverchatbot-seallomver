@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version: shell and plugin **2.5.3** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer, Java 21. Backend: Python 3.11+.
+> Current version: shell and plugin **2.6.0** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer; the same jar also runs on a BungeeCord / Waterfall proxy (proxy edition). Java 21. Backend: Python 3.11+.
 >
 > Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`. Since 1.2 the shell zip **contains no modules**: install and update them with the console commands `module install` / `module update`.
 
@@ -72,6 +72,19 @@ The plugin never stores Matrix credentials; one backend can serve many Minecraft
    ```
 
    (Windows: `.venv\Scripts\python`.) Check with `/matrixbridge status`, then send `#list` in Matrix.
+
+## BungeeCord / Waterfall networks
+
+The same jar is also the proxy edition: put it in the proxy's `plugins` folder (the proxy reads `bungee.yml`, servers read `plugin.yml`). Install it **on the proxy always, and on sub-servers as needed**:
+
+- **Proxy:** chat and joins / quits of the whole network to Matrix and the website's public channel, cross-server chat between sub-servers, Matrix / website messages to players, `#list`, SkinsRestorer skins and the server skin library (skins live in the proxy's `plugins/SkinsRestorer`), and the list of every sub-server on the website.
+- **Sub-servers (Paper edition):** their own data: AuthMe login, inventories, PlaceholderAPI, jcoin tasks and commands, leaderboards, Residence, TPS, OP lists, plugin lists, death and advancement messages.
+
+Register the proxy as its own server (`python -m app.admin add-server --id proxy --name Network --group main`) and put the id and token in the proxy's `plugins/MatrixChatBridge/config.yml` (`/matrixproxy reload`, `/matrixproxy` for the status). A sub-server whose `bridge.server-id` equals its name under `servers:` in the proxy's config (or whose registered display name does) is linked automatically. While the proxy is connected, linked sub-servers stop sending chat / joins / quits, and Matrix messages and `#list` go through the proxy, so nothing is doubled. If the proxy disconnects, the sub-servers work on their own again.
+
+Cross-server chat (BungeeCord has none) never cancels the chat. The original server shows the line as usual, and the other sub-servers of the same group get one forwarded line: `cross-server-chat.format` (default `&7{servername}-{playername}:{msg}`, optional `{prefix}` from LuckPerms on the proxy), `groups`, `default-group`, `exclude`, plus `server-names` for display names.
+
+AuthMe on MariaDB / MySQL needs no change for the website login: the plugin checks passwords through AuthMe's API, whatever its storage.
 
 ## Upgrading from 0.x
 

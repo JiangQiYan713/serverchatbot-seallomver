@@ -34,6 +34,8 @@ class PluginServices:
         }
         if server_id is not None:
             policy["settings"] = self.plugin_settings_for(server_id)
+            # 1.7.0: behind a connected BungeeCord proxy, chat / join / quit come from the proxy
+            policy.update(self._proxy_policy(server_id))
         return policy
 
     def plugin_settings_for(self, server_id: str) -> dict[str, Any]:
@@ -80,6 +82,9 @@ class PluginServices:
                 "features": sorted(self._features(server_id)),
                 "integrations": dict(integrations) if isinstance(integrations, dict) else {},
                 "address": address,
+                # 1.7.0: "proxy" for a BungeeCord proxy; proxiedBy: the connected proxy of its network
+                "role": "proxy" if self._is_proxy(server_id) else "server",
+                "proxiedBy": self._proxied_by(server_id),
             })
         return result
 

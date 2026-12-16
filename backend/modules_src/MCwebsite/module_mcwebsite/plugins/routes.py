@@ -59,13 +59,25 @@ class PluginRoutes:
     async def _widget_plugins(self, session: Session) -> dict[str, Any]:
         placeholder_plugins = set(self.options.integration_placeholders)
         # plugin lists are server data: only the servers whose op-list has this player
-        servers = [s for s in self._servers() if session.server_op(s["serverId"])]
+        # (a BungeeCord proxy: OP of any of its sub-servers)
+        networks = self.networks()
+        network_of = {n["proxyId"]: n for n in networks}
+
+        def visible(server: dict[str, Any]) -> bool:
+            if server.get("role") == "proxy":
+                subs = network_of.get(server["serverId"], {}).get("servers") or []
+                return session.server_op(server["serverId"]) or any(
+                    sub.get("serverId") and session.server_op(sub["serverId"]) for sub in subs)
+            return session.server_op(server["serverId"])
+
+        servers = [s for s in self._servers() if visible(s)]
         reports = await asyncio.gather(*(self.server_plugins(s) for s in servers))
         result = []
         everything: list[dict[str, Any]] = []
         for server, report in zip(servers, reports):
             entry = {"id": server["serverId"], "name": server["displayName"],
-                     "plugin": server.get("pluginVersion", ""), "platform": server.get("platform", "")}
+                     "plugin": server.get("pluginVersion", ""), "platform": server.get("platform", ""),
+                     "role": server.get("role", "server")}
             if "error" in report:
                 entry["error"] = report["error"]
                 entry["plugins"] = [
@@ -81,14 +93,20 @@ class PluginRoutes:
                 everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
                 missing = [n for n in ("AuthMe", "PlaceholderAPI")
                            if not any(p["name"] == n and p["enabled"] for p in entry["plugins"])]
-                entry["missingRequired"] = missing
+                # AuthMe / PlaceholderAPI are sub-server plugins: not expected on a proxy
+                entry["missingRequired"] = [] if entry["role"] == "proxy" else missing
             result.append(entry)
         checking = 0
         if self.options.plugins_check_latest:
             self.latest_versions.schedule(everything)
             checking = sum(1 for p in everything if self.latest_versions.checking(p))
-        return {"servers": result, "categories": CATEGORY_NAMES, "checkLatest": self.options.plugins_check_latest,
-                "checking": checking}
+        shown = {s["serverId"] for s in servers}
+        nets = [{"id": n["proxyId"], "name": n["displayName"], "online": n["online"],
+                 "servers": [{"name": sub["name"], "displayName": sub["displayName"], "id": sub.get("serverId"),
+                              "plugin": bool(sub.get("pluginOnline"))} for sub in n["servers"]]}
+                for n in networks if n["proxyId"] in shown or any(sub.get("serverId") in shown for sub in n["servers"])]
+        return {"servers": result, "networks": nets, "categories": CATEGORY_NAMES,
+                "checkLatest": self.options.plugins_check_latest, "checking": checking}
 
     async def check_plugins(self, request: web.Request) -> web.StreamResponse:
         """Looks every plugin up again, ignoring the cache."""

@@ -8,7 +8,6 @@ import net.skinsrestorer.api.connections.model.MineSkinResponse;
 import net.skinsrestorer.api.property.SkinIdentifier;
 import net.skinsrestorer.api.property.SkinProperty;
 import net.skinsrestorer.api.property.SkinVariant;
-import org.bukkit.entity.Player;
 
 import com.google.gson.JsonArray;
 import net.skinsrestorer.api.storage.SkinStorage;
@@ -30,7 +29,7 @@ import java.util.regex.Pattern;
  *
  * <p>Only loaded when SkinsRestorer is enabled. The calls may hit the
  * network (Mojang, MineSkin), so run them off the server thread, except
- * {@link #applyOnline}.
+ * {@link #applyOnline}. Free of Bukkit classes: the proxy plugin (2.6.0) uses it too.
  */
 public final class SkinsRestorerSkins {
     private SkinsRestorerSkins() {
@@ -106,9 +105,10 @@ public final class SkinsRestorerSkins {
         return result;
     }
 
-    /** Re-sends the stored skin to an online player and everyone who sees them. */
-    public static void applyOnline(Player player) throws Exception {
-        api().getSkinApplier(Player.class).applySkin(player);
+    /** Re-sends the stored skin to an online player and everyone who sees them
+     * ({@code type}: Bukkit's Player, or BungeeCord's ProxiedPlayer on the proxy). */
+    public static <P> void applyOnline(Class<P> type, P player) throws Exception {
+        api().getSkinApplier(type).applySkin(player);
     }
 
     // ------------------------------------------------------------ server library

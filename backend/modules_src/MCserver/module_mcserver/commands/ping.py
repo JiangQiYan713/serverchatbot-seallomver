@@ -16,7 +16,7 @@ class PingCommand:
 
     async def _send_ping_status(self, requester: str) -> None:
         servers = self.database.all_servers()
-        enabled_servers = [server for server in servers if server.enabled]
+        enabled_servers = [server for server in servers if server.enabled and not self._is_proxy(server.server_id)]
         now = time.monotonic()
         self.expired_ping_queries = {
             request_id: expiry for request_id, expiry in self.expired_ping_queries.items()

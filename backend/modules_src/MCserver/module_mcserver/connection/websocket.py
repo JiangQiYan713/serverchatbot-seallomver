@@ -69,6 +69,8 @@ class PluginConnection:
                 self.servers.pop(server_id, None)
                 self.connection_token_hashes.pop(server_id, None)
                 self._mark_server_disconnected(server_id)
+                if server_id in self.proxy_servers:
+                    await self._proxy_disconnected(server_id)
             LOGGER.info("Minecraft 服务器 %s 已断开", server_id)
 
     async def _process_minecraft_message(
@@ -106,6 +108,10 @@ class PluginConnection:
             self._validate_hello(server_id, payload)
             await self._apply_room_overrides(server_id, payload)
             self.server_hello[server_id] = payload
+            if payload.get("role") == "proxy":
+                await self._accept_proxy_servers(server_id, payload.get("subServers"))
+            elif server_id in self.proxy_servers:
+                await self._proxy_disconnected(server_id)
             if "bridge_policy" in self._features(server_id):
                 await self._send_envelope(websocket, "bridge_policy", self._bridge_policy(server_id), server_id)
             if self.settings.update_check_enabled:
@@ -124,6 +130,14 @@ class PluginConnection:
             return
         if message_type == "module_response":
             self._accept_plugin_response(server_id, payload)
+            return
+        if message_type == "proxy_status":
+            if self._is_proxy(server_id):
+                await self._accept_proxy_servers(server_id, payload.get("subServers"))
+            return
+        if self._drop_proxied_event(server_id, message_type):
+            if message_type in PLAYER_EVENT_TYPES:
+                await self._send_ack(websocket, message_id, server_id)
             return
         for prefix, callback in list(self.event_listeners.items()):
             if message_type.startswith(prefix):

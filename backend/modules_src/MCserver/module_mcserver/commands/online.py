@@ -26,6 +26,7 @@ class OnlineCommands:
     """#list and #online (online players, online-time board)."""
 
     async def _request_online_players(self, requester: str) -> None:
+        # A proxy answers for all of its sub-servers; they are not asked themselves (1.7.0).
         targets = self._connected_servers_in_group(self.context.relay_group)
         if not targets:
             await self._send_user_notice(requester, "目前没有 Minecraft 服务器连接到总线。")
@@ -64,6 +65,8 @@ class OnlineCommands:
             return
         self.board_last_request[requester] = now
         servers = self.database.all_servers()
+        # Proxies are left out: the board needs each sub-server's own data (1.7.0).
+        servers = [server for server in servers if not self._is_proxy(server.server_id)]
         targets = {
             server.server_id: self.servers[server.server_id]
             for server in servers
@@ -128,7 +131,17 @@ class OnlineCommands:
         raw_players = payload.get("playerList", [])
         players = [str(player) for player in raw_players] if isinstance(raw_players, list) else []
         online_count = int(payload.get("onlineCount", len(players)))
-        if online_count == 0:
+        groups = payload.get("servers")
+        if isinstance(groups, dict) and self._is_proxy(server_id):
+            # A proxy: players per sub-server (1.7.0)
+            lines = []
+            for name, members in groups.items():
+                members = [str(p) for p in members] if isinstance(members, list) else []
+                label = self._sub_label(server_id, str(name))
+                lines.append(f"🎮 [{label}] 在线玩家" + (f"（{len(members)} 人）" if members else "")
+                             + "\n" + ("\n".join(f"• {p}" for p in members) if members else "• 当前无人在线"))
+            body = "\n".join(lines) or "🎮 当前无人在线"
+        elif online_count == 0:
             server = self.database.get_server(server_id)
             label = server.display_name if server else server_id
             body = f"🎮 [{label}] 在线玩家\n• 当前无人在线"

@@ -18,10 +18,16 @@ class ServerDirectory:
         api = self.minecraft()
         return api.servers() if api is not None else []
 
+    def networks(self) -> list[dict[str, Any]]:
+        """BungeeCord proxies with their sub-servers (module_MCserver 1.7.0+; else [])."""
+        api = self.minecraft()
+        return api.networks() if api is not None and hasattr(api, "networks") else []
+
     def auth_server(self) -> dict[str, Any] | None:
         servers = self._servers()
         if self.options.server_id:
             return next((s for s in servers if s["serverId"] == self.options.server_id), None)
+        servers = [s for s in servers if s.get("role") != "proxy"]   # AuthMe runs on a sub-server
         with_authme = [s for s in servers if s["integrations"].get("AuthMe")]
         return with_authme[0] if with_authme else (servers[0] if servers else None)
 
@@ -58,8 +64,16 @@ class ServerDirectory:
         only servers where that plugin is installed."""
         allowed = set(self.options.data_servers)
         result = []
-        for server in self._servers():
+        servers = self._servers()
+        # A BungeeCord proxy only answers what it has itself (2.6.0): skins when SkinsRestorer runs
+        # on the proxy, and then the sub-servers' SkinsRestorer (in proxy mode) is not asked.
+        proxies = [s for s in servers if s.get("role") == "proxy"]
+        if integration and any(s["integrations"].get(integration) for s in proxies) and integration == "SkinsRestorer":
+            servers = proxies
+        for server in servers:
             if "module_request" not in server["features"]:
+                continue
+            if server.get("role") == "proxy" and not (integration and server["integrations"].get(integration)):
                 continue
             if allowed and server["serverId"] not in allowed and server["serverId"] != self.options.server_id:
                 continue
@@ -93,7 +107,8 @@ class ServerDirectory:
     def _integrations(self) -> dict[str, Any]:
         """Companion plugins installed on any data server (name → version)."""
         result: dict[str, Any] = {}
-        for server in [self.auth_server(), *self.data_servers()]:
+        proxies = [s for s in self._servers() if s.get("role") == "proxy"]
+        for server in [self.auth_server(), *self.data_servers(), *proxies]:
             for name, version in ((server or {}).get("integrations") or {}).items():
                 if version and not result.get(name):
                     result[name] = version

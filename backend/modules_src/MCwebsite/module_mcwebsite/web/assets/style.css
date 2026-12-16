@@ -502,6 +502,9 @@ table.audit td, table.audit th { font-size: 13px; }
 .badge.cat-optional { color: var(--accent); border-color: var(--accent); }
 .plugin-table tr.disabled td { opacity: .6; }
 .plugin-table td { font-size: 13px; }
+.plugin-network { border-left: 3px solid var(--accent); padding-left: 12px; margin: 12px 0; }
+.plugin-network > h3 { margin-top: 4px; }
+.plugin-sub-missing { color: var(--muted); font-size: 13px; }
 .plugins h3 { margin-top: 12px; }
 .issue-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; font-size: 14px; }
 .issue-list li.new a { font-weight: 600; }
@@ -577,6 +580,9 @@ table.audit td, table.audit th { font-size: 13px; }
 
 /* 1.5.0-beta.3：服务器概况的跨版本、CSS 编辑区、生日 */
 .version-cell { display: flex; flex-direction: column; line-height: 1.3; }
+.network-row td { font-weight: 600; border-top: 1px solid var(--border); }
+td.sub-server { padding-left: 22px; position: relative; }
+td.sub-server::before { content: "└"; position: absolute; left: 8px; color: var(--muted); }
 
 .code-editor { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg);
   color: var(--code-text); font: 13px/1.5 var(--code-font); width: 100%; --code-gutter: calc(var(--code-digits, 2) * 1ch + 18px); }

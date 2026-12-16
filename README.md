@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.5.3**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.6.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -15,6 +15,7 @@
 - [它由哪几部分组成](#它由哪几部分组成)
 - [功能一览](#功能一览)
 - [快速开始](#快速开始)
+- [群组服（BungeeCord / Waterfall）](#群组服bungeecord--waterfall)
 - [从 0.x 升级到 1.0](#从-0x-升级到-10)
 - [后端模块](#后端模块)
 - [配置说明](#配置说明)
@@ -204,6 +205,44 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
    ```
 
 4. 游戏内执行 `/matrixbridge status`，显示“已连接”即完成。在 Matrix 房间发送 `#list` 试试。
+
+---
+
+## 群组服（BungeeCord / Waterfall）
+
+同一个 `MatrixChatBridge-*.jar` 也是代理版：放进 BungeeCord / Waterfall 的 `plugins` 文件夹即可（代理读 `bungee.yml`，子服读 `plugin.yml`）。推荐做法是**代理必装、子服按需装**：
+
+| 装在哪里 | 负责什么 |
+| --- | --- |
+| 代理（必装） | 整个网络的聊天、上下线 → Matrix / 网页公共频道；子服之间的跨服聊天；Matrix 和网页消息发给玩家；`#list`；SkinsRestorer 皮肤和服务器皮肤库（皮肤文件在代理的 `plugins/SkinsRestorer`）；网页上列出全部子服 |
+| 子服（按需） | 子服自己的数据：AuthMe 登录（登录服）、背包 / OpenInv、PlaceholderAPI 变量、代币任务检测和指令、排行榜、领地、TPS、OP 名单、插件列表、死亡和成就消息 |
+
+**安装步骤**
+
+1. 在后端为代理单独登记一个服务器，记下显示的 token：
+   `.venv/bin/python -m app.admin add-server --id proxy --name 群组服 --group main`
+2. 把 jar 放进代理的 `plugins`，启动一次生成 `plugins/MatrixChatBridge/config.yml`，填 `bridge.url`、`bridge.server-id`（与上一步的 `--id` 相同）和 `bridge.token`，执行 `/matrixproxy reload`（`/matrixproxy` 查看状态）。
+3. 需要子服数据的子服照常安装 Paper 版插件，**`bridge.server-id` 写成该子服在代理 `config.yml` 里 `servers:` 下的名字**（或者后台登记的显示名称与它相同），后台就会把它与代理的子服关联起来。
+
+**代理在线时**，关联的子服收到后台的通知（日志：“本服在 BungeeCord 代理 … 之后”），不再自己发送聊天和上下线，Matrix / 网页消息、`#list` 也只走代理，所以不会重复；死亡、成就和网页请求仍由子服处理。代理断开后，子服自动恢复独立工作。
+
+**跨服聊天**：BungeeCord 本身不转发不同子服之间的聊天。代理版不拦截聊天（原服照常按自己的格式显示），只给同组其他子服的玩家发一行转发，格式在代理的 `config.yml`：
+
+```yaml
+cross-server-chat:
+  format: "&7{servername}-{playername}:{msg}"   # 可加 {prefix}：代理上 LuckPerms 的称号前缀
+  groups:                     # 按组互通，一个子服可以在多个组里
+    survival: [survival, creative]
+    minigames: [bedwars, skywars]
+  default-group: true         # 没写进任何组的子服组成一个默认组
+  exclude: [login]            # 不参与跨服聊天（例如登录服）
+server-names:                 # 消息里显示的子服名
+  survival: 生存服
+```
+
+**网页**：服务器概况按群组服分组列出每个子服的在线人数（没装插件的子服显示“未装插件”）；插件检测先列代理自己的插件，再列每个子服（没装插件的子服会提示需要安装）。账号、皮肤、聊天、在线人数、代币在整个网络互通；背包、PAPI 变量、任务、排行榜、OP 来自各子服自己。皮肤请求在代理装了 SkinsRestorer 时只发给代理（子服上的 SkinsRestorer 处于代理模式，无法直接修改皮肤）。
+
+**AuthMe 改用 MariaDB / MySQL 后**，网页登录不需要任何改动：插件通过 AuthMe 的 API 校验密码，与 AuthMe 的存储方式无关；只要登录服装有 Paper 版插件即可（多个子服共用同一个 AuthMe 数据库时，任意一台都能校验）。
 
 ---
 
@@ -793,6 +832,9 @@ backend/modules_src/MCwebsite/module_mcwebsite/
 src/main/java/dev/serverchatbot/matrixbridge/   插件
   command/ event/ bridge/ config/ net/ protocol/ format/ placeholder/ platform/
   bind/ register/ skin/ web/{auth,player,inventory,skin,files,plugins,pack}/
+  （net/ protocol/ format/ web/skin/SkinsRestorerSkins 不依赖 Bukkit，代理版共用）
+src/paper/java/…   只在 Paper 上加载的代码
+src/bungee/java/dev/serverchatbot/matrixbridge/proxy/   BungeeCord / Waterfall 代理版（bungee.yml、proxy-config.yml）
 ```
 
 不常修改的大文件以压缩形式随模块分发、在运行时使用：网页的 3D 引擎是 `skinview3d.bundle.js.gz`，浏览器请求时直接发送压缩版；物品材质缓存按类别存成 `textures.zip`、`models.zip`、`items.zip`、`lang.zip` 几个压缩分段，不再展开成几千个小文件。

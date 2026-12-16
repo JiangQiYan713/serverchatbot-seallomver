@@ -53,7 +53,11 @@ class ChatRelay:
         self, relay_group: str
     ) -> dict[str, ServerConnection]:
         result: dict[str, ServerConnection] = {}
+        # Sub-servers of a connected proxy get group messages through the proxy (1.7.0).
+        proxied = self._proxied_ids()
         for server_id, websocket in list(self.servers.items()):
+            if server_id in proxied:
+                continue
             server = self.database.get_server(server_id)
             if server and server.enabled and server.relay_group == relay_group:
                 result[server_id] = websocket

@@ -159,7 +159,8 @@ class SocialModule(BridgeModule):
         minecraft = self.minecraft()
         if minecraft is None:
             return []
-        return [s for s in minecraft.servers() if FEATURE in (s.get("features") or [])]
+        # Sub-servers behind a connected BungeeCord proxy are reached through the proxy (MCserver 1.7.0).
+        return [s for s in minecraft.servers() if FEATURE in (s.get("features") or []) and not s.get("proxiedBy")]
 
     def server_directory(self) -> dict[str, dict[str, Any]]:
         """Every server known to the backend, connected or not (module_MCserver 1.6.0+; older
@@ -176,8 +177,30 @@ class SocialModule(BridgeModule):
         else:
             servers = [{**s, "online": True} for s in minecraft.servers()]
         directory = {s["serverId"]: s for s in servers}
+        # Sub-servers of a BungeeCord proxy without their own plugin: "<proxy>/<name>" (MCserver 1.7.0)
+        for network in minecraft.networks() if minecraft is not None and hasattr(minecraft, "networks") else []:
+            for sub in network.get("servers") or []:
+                if not sub.get("serverId"):
+                    directory[f"{network['proxyId']}/{sub['name']}"] = {
+                        "serverId": f"{network['proxyId']}/{sub['name']}", "displayName": sub.get("displayName") or sub["name"],
+                        "online": bool(network.get("online"))}
         self._directory = (now, directory)
         return directory
+
+    def message_server(self, server_id: str, payload: dict[str, Any]) -> str:
+        """The server a game line is shown from: a proxy's line carries its sub-server (``server``),
+        which is the registered server with the same name, else "<proxy>/<name>"."""
+        sub = str(payload.get("server", "")).strip()
+        minecraft = self.minecraft()
+        if not sub or minecraft is None or not hasattr(minecraft, "networks"):
+            return server_id
+        for network in minecraft.networks():
+            if network.get("proxyId") != server_id:
+                continue
+            for member in network.get("servers") or []:
+                if member.get("name", "").casefold() == sub.casefold():
+                    return member.get("serverId") or f"{server_id}/{member['name']}"
+        return server_id
 
     def server_name(self, server_id: str) -> str:
         known = self.server_directory().get(server_id)
@@ -232,7 +255,7 @@ class SocialModule(BridgeModule):
             html, plain = rich.plugin_line(payload)
             if not plain.strip():
                 return
-            store.add_message(PUBLIC_CHANNEL, name, "game", html, plain, server=server_id,
+            store.add_message(PUBLIC_CHANNEL, name, "game", html, plain, server=self.message_server(server_id, payload),
                               extra={"text": str(payload.get("text", ""))[:4000]})
         elif message_type == "social_whisper":
             target = str(payload.get("to", ""))

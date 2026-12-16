@@ -17,6 +17,7 @@ from ..binding.binding import Bindings
 from ..bridge.events import PlayerEvents
 from ..bridge.inbound import MatrixInbound
 from ..bridge.policy import PluginServices
+from ..bridge.proxy import ProxyNetwork
 from ..bridge.relay import ChatRelay
 from ..commands.avatar import AvatarCommands
 from ..commands.matrix import MatrixCommands
@@ -41,7 +42,7 @@ from .shared import (
 )
 
 
-class MinecraftModule(PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
+class MinecraftModule(ProxyNetwork, PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
     def __init__(self, context: ModuleContext, settings: Settings, database: Database):
         super().__init__(context)
         self.settings = settings
@@ -73,6 +74,9 @@ class MinecraftModule(PluginConnection, ServerHealth, ServerStartup, PlayerEvent
         # Per-server room overrides announced by each plugin in its hello.
         self.server_rooms: dict[str, dict[str, str]] = {}
         self.server_hello: dict[str, dict[str, Any]] = {}
+        # BungeeCord proxies (1.7.0): proxy id → its sub-servers as last reported, and when
+        self.proxy_servers: dict[str, list[dict[str, Any]]] = {}
+        self.proxy_updated: dict[str, float] = {}
         self.background_tasks: set[asyncio.Task[None]] = set()
         self.config_rooms: dict[str, str] = {}
         self.update_notified: set[tuple[str, str]] = set()

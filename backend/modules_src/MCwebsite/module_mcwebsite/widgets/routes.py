@@ -71,7 +71,20 @@ class WidgetRoutes:
                 "version": (data or {}).get("minecraftVersion", ""),
                 "crossVersion": _cross_version((data or {}).get("crossVersion")),
             })
-        return {"servers": servers, "total": sum(s["onlineCount"] for s in servers)}
+        networks = self.networks()
+        linked = {sub["serverId"]: n["displayName"] for n in networks for sub in n["servers"] if sub.get("serverId")}
+        for entry in servers:
+            if entry["id"] in linked:
+                entry["proxy"] = linked[entry["id"]]
+        # BungeeCord networks (2.6.0): every sub-server, also those without the plugin, counted by the proxy
+        nets = [{"name": n["displayName"], "online": n["online"], "software": n.get("software", ""),
+                 "onlineCount": n["onlineCount"],
+                 "servers": [{"name": sub["displayName"], "onlineCount": sub["onlineCount"],
+                              "id": sub.get("serverId"), "plugin": bool(sub.get("pluginOnline"))}
+                             for sub in n["servers"]]} for n in networks]
+        standalone = sum(s["onlineCount"] for s in servers if s["id"] not in linked)
+        return {"servers": servers, "networks": nets,
+                "total": standalone + sum(n["onlineCount"] for n in nets if n["online"])}
 
     def _placeholders_for(self, server: dict[str, Any]) -> dict[str, str]:
         placeholders = dict(self.options.placeholders)

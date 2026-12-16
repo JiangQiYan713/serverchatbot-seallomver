@@ -200,7 +200,7 @@ public final class SkinRequests {
                 Player online = player.getPlayer();
                 if (online != null) {
                     try {
-                        SkinsRestorerSkins.applyOnline(online);
+                        SkinsRestorerSkins.applyOnline(Player.class, online);
                     } catch (Exception error) {
                         plugin.getLogger().warning("刷新 " + online.getName() + " 的皮肤失败: " + error);
                     }

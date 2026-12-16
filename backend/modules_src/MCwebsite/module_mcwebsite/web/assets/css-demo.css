@@ -111,6 +111,7 @@ dialog { }                                         弹窗（遮罩颜色用 --ba
 /*
 .big { font-size: 32px; }                          在线人数大字
 .version-cell .small { }                           跨版本插件的兼容版本范围
+.network-row td { }  .sub-server { }                群组服（代理）一行、它下面的子服
 .map-widget { }  .map-frame { }  .map-residences { }
 */
 
@@ -172,6 +173,7 @@ dialog { }                                         弹窗（遮罩颜色用 --ba
 .share-verify { }                                  校验 SHA-256 的弹窗
 .job-list li { }                                   数据导出任务
 .plugin-table td { }                               插件列表
+.plugin-network { }  .plugin-sub-missing { }       群组服一组、没装插件的子服提示
 .tree-key, .tree-value { }                         数据包解析里的 NBT / JSON 树
 */
 

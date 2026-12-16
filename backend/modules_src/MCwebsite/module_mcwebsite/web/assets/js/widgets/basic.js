@@ -14,18 +14,38 @@ function versionCell(s) {
       : el("span", { class: "muted small", title: cross.error || names, text: `跨版本：${Object.keys(cross.plugins).join("、")}` }));
 }
 
+// 群组服（BungeeCord 代理版，2.6.0）：代理下的每个子服都列出；装了插件的子服显示自己的版本和人数上限。
 export function server(data) {
   const box = el("div");
-  if (!data.servers.length) {
+  const networks = data.networks || [];
+  if (!data.servers.length && !networks.length) {
     box.append(el("p", { class: "muted", text: "服务器暂时没有连接。" }));
     return box;
   }
   box.append(el("div", { class: "big", text: String(data.total) }), el("p", { class: "muted", text: "全部服务器在线人数" }));
+  const byId = new Map(data.servers.map((s) => [s.id, s]));
+  const row = (s, name, indent) => el("tr", {}, el("td", { class: indent ? "sub-server" : "", text: name || s.name }),
+    el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", {}, versionCell(s)));
   const table = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "在线" }), el("th", { text: "版本" })));
-  for (const s of data.servers) {
-    table.append(el("tr", {}, el("td", { text: s.name }),
-      el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", {}, versionCell(s))));
+  for (const net of networks) {
+    table.append(el("tr", { class: "network-row" },
+      el("td", { title: net.software ? `${net.software} 代理` : "" }, net.name, " ", el("span", { class: "badge", text: "代理" })),
+      el("td", { class: "nowrap", text: net.online ? String(net.onlineCount) : "代理离线" }),
+      el("td", { class: "muted small", text: "账号、皮肤、聊天互通" })));
+    for (const sub of net.servers) {
+      const own = sub.id && byId.get(sub.id);
+      if (own) {
+        table.append(row(own, sub.name, true));
+        byId.delete(sub.id);
+      } else {
+        table.append(el("tr", {}, el("td", { class: "sub-server", text: sub.name }),
+          el("td", { class: "nowrap", text: net.online ? String(sub.onlineCount) : "—" }),
+          el("td", { class: "muted small", title: "背包、PAPI 变量、任务、排行榜等子服数据需要在该子服安装 MatrixChatBridge（Paper 版）",
+            text: "未装插件" })));
+      }
+    }
   }
+  for (const s of byId.values()) table.append(row(s));
   box.append(table);
   return box;
 }

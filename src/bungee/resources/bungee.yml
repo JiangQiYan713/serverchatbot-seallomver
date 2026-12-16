@@ -1,0 +1,6 @@
+name: MatrixChatBridge
+version: '${version}'
+main: dev.serverchatbot.matrixbridge.proxy.ProxyBridgePlugin
+description: MatrixChatBridge proxy edition for BungeeCord / Waterfall (cross-server chat, Matrix / website bridge, SkinsRestorer).
+author: serverchatbot
+softDepends: [SkinsRestorer, LuckPerms]

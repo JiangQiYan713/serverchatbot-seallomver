@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.6.0 - 2026-12-16
+
+Stable release. Shell and plugin 2.6.0, module_MCserver 1.7.0,
+module_MCwebsite 2.6.0, module_social 1.6.0, module_jcoin 1.3.4.
+
+- Plugin 2.6.0: **BungeeCord / Waterfall proxy edition** in the same jar
+  (`bungee.yml`; Paper still reads `plugin.yml`). The proxy connects as its
+  own server (`role: proxy`) and reports its sub-servers. It owns chat, joins
+  and quits for the whole network (labelled with the sub-server), relays chat
+  between sub-servers by group (`cross-server-chat`: format
+  `&7{servername}-{playername}:{msg}`, optional LuckPerms `{prefix}`,
+  `groups`, `default-group`, `exclude`; chat is never cancelled), shows Matrix
+  / website / relay messages to players, answers `#list` per sub-server and
+  serves the website's skins through SkinsRestorer on the proxy (UUIDs:
+  online players, Mojang for online-mode proxies, else offline UUIDs).
+  `/matrixproxy` shows the status, `/matrixproxy reload` reloads.
+- Plugin 2.6.0 (Paper): behind a connected proxy (bridge_policy `proxied`)
+  the plugin stops sending chat / join / quit and the social copies; deaths,
+  advancements and website requests are unchanged. The connection code no
+  longer depends on Bukkit (shared with the proxy edition).
+- module_MCserver 1.7.0: networks. Sub-servers are linked to the proxy when
+  their server id (or display name) equals the sub-server's name in the
+  proxy. While the proxy is connected, linked sub-servers get `proxied` in
+  their bridge policy, their chat / join / quit copies are dropped, and group
+  messages (Matrix, relays, `#list`) go to the proxy instead. A binding made
+  on the sub-server counts for the proxy's events. The online board and
+  `#ping` leave the proxy out. New `minecraft.networks()`; `servers()` and
+  `known_servers()` carry `role` and `proxiedBy`. The last sub-server list is
+  kept while the proxy is offline.
+- module_MCwebsite 2.6.0: the server overview groups each network's
+  sub-servers (also those without the plugin: "未装插件"). The plugin check
+  lists the proxy's plugins, then each sub-server, with a note where the
+  plugin is missing. Website requests never go to a proxy, except skins when
+  SkinsRestorer runs on the proxy (then only there); the authentication server
+  is never the proxy.
+- module_social 1.6.0: public-channel lines through the proxy carry their
+  sub-server (unlinked ones: `<proxy>/<name>` with the proxy's display name);
+  social requests skip sub-servers behind a connected proxy.
+- module_jcoin 1.3.4: the admin server table leaves proxies out.
+
 ## 2.5.3 - 2026-12-16
 
 Stable release. Shell and plugin 2.5.3 (plugin: no code changes; shell:

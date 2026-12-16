@@ -28,6 +28,10 @@ public final class ServerEventListener {
 
     public void join(Player player, Component joinMessage) {
         plugin.notePlayerJoin(player);
+        // 2.6.0: behind the proxy edition, the proxy reports joins, quits and chat for the whole network
+        if (plugin.proxied()) {
+            return;
+        }
         plugin.social().joined(player);
         if (!plugin.bridgeConfig().events().playerJoin()) {
             return;
@@ -54,7 +58,7 @@ public final class ServerEventListener {
 
     public void quit(Player player, Component quitMessage) {
         plugin.notePlayerQuit(player);
-        if (!plugin.bridgeConfig().events().playerQuit()) {
+        if (plugin.proxied() || !plugin.bridgeConfig().events().playerQuit()) {
             return;
         }
         JsonObject payload = playerPayload(player);
@@ -65,6 +69,9 @@ public final class ServerEventListener {
 
     /** {@code async}: called from the async chat thread. */
     public void chat(Player player, Component message, boolean async) {
+        if (plugin.proxied()) {
+            return;
+        }
         socialChat(player, message, async);
         if (!plugin.bridgeConfig().events().playerChat()) {
             return;

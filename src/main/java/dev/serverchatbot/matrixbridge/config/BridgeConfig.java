@@ -157,6 +157,14 @@ public record BridgeConfig(
     }
 
     /** Silent reconnect after idle-timeout; slow retries after repeated failures. */
+    /** The part {@link dev.serverchatbot.matrixbridge.net.WebSocketBridge} needs (shared with the proxy plugin). */
+    public dev.serverchatbot.matrixbridge.net.ConnectionSettings connection() {
+        return new dev.serverchatbot.matrixbridge.net.ConnectionSettings(url, serverId, serverName, relayGroup, gamePort,
+                token, connectTimeout, reconnectInitial, reconnectMax, maxPendingEvents, rooms,
+                new dev.serverchatbot.matrixbridge.net.ConnectionSettings.Watchdog(watchdog.enabled(),
+                        watchdog.idleTimeout(), watchdog.pingInterval(), watchdog.fastRetryAttempts(), watchdog.slowRetry()));
+    }
+
     public record WatchdogSettings(
             boolean enabled,
             Duration idleTimeout,

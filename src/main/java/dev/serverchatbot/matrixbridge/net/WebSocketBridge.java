@@ -2,13 +2,11 @@ package dev.serverchatbot.matrixbridge.net;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import dev.serverchatbot.matrixbridge.config.BridgeConfig;
 import dev.serverchatbot.matrixbridge.protocol.BridgeMessage;
 import dev.serverchatbot.matrixbridge.protocol.MatrixInboundMessage;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolCodec;
 import dev.serverchatbot.matrixbridge.protocol.ProtocolException;
 import dev.serverchatbot.matrixbridge.protocol.RelayInboundMessage;
-import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -29,8 +27,8 @@ public final class WebSocketBridge implements AutoCloseable {
     private static final int MAX_PROTOCOL_MESSAGE_LENGTH = 65_536;
     private static final int MAX_SEEN_INBOUND_IDS = 2_048;
 
-    private final MatrixBridgePlugin plugin;
-    private final BridgeConfig config;
+    private final BridgeHost plugin;
+    private final ConnectionSettings config;
     private final ProtocolCodec codec;
     private final Consumer<MatrixInboundMessage> inboundConsumer;
     private final Consumer<RelayInboundMessage> relayConsumer;
@@ -58,8 +56,8 @@ public final class WebSocketBridge implements AutoCloseable {
     private CompletableFuture<Void> sendChain = CompletableFuture.completedFuture(null);
 
     public WebSocketBridge(
-            MatrixBridgePlugin plugin,
-            BridgeConfig config,
+            BridgeHost plugin,
+            ConnectionSettings config,
             ProtocolCodec codec,
             Consumer<MatrixInboundMessage> inboundConsumer,
             Consumer<RelayInboundMessage> relayConsumer,
@@ -88,7 +86,7 @@ public final class WebSocketBridge implements AutoCloseable {
     public void start() {
         if (!stopping) {
             executor.execute(this::connect);
-            BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+            ConnectionSettings.Watchdog watchdog = config.watchdog();
             if (watchdog.enabled()) {
                 executor.scheduleWithFixedDelay(this::watchdogTick, 5, 5, TimeUnit.SECONDS);
             }
@@ -100,7 +98,7 @@ public final class WebSocketBridge implements AutoCloseable {
         if (stopping || current == null) {
             return;
         }
-        BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+        ConnectionSettings.Watchdog watchdog = config.watchdog();
         long now = System.nanoTime();
         long idleSeconds = TimeUnit.NANOSECONDS.toSeconds(now - lastReceivedNanos);
         if (idleSeconds >= watchdog.idleTimeout().toSeconds()) {
@@ -234,40 +232,14 @@ public final class WebSocketBridge implements AutoCloseable {
         }
 
         JsonObject hello = new JsonObject();
-        hello.addProperty("pluginVersion", plugin.getDescription().getVersion());
-        hello.addProperty("minecraftVersion", plugin.platform().minecraftVersion());
-        hello.addProperty("serverSoftware", plugin.getServer().getName());
-        hello.addProperty("platform", plugin.platform().name());
         hello.addProperty("serverName", config.serverName());
         hello.addProperty("relayGroup", config.relayGroup());
         hello.addProperty("gamePort", config.gamePort());
-        hello.addProperty("serverVersion", plugin.getServer().getVersion());
         JsonObject rooms = new JsonObject();
         config.rooms().forEach(rooms::addProperty);
         hello.add("rooms", rooms);
-        hello.addProperty("settingsSource",
-                plugin.getConfig().getString(dev.serverchatbot.matrixbridge.config.SettingsOverlay.SOURCE_KEY, "plugin"));
-        JsonObject status = new JsonObject();
-        status.addProperty("placeholderApi", plugin.placeholderApiState());
-        status.addProperty("pluginCount", plugin.getServer().getPluginManager().getPlugins().length);
-        hello.add("pluginStatus", status);
-        // True only for the first hello after the server (or plugin) started,
-        // so the bot posts a startup report instead of "connection restored".
-        hello.addProperty("startup", plugin.consumeStartupFlag());
-        // 1.1: the backend may send bridge_policy and module_request.
-        com.google.gson.JsonArray features = new com.google.gson.JsonArray();
-        features.add("bridge_policy");
-        features.add("module_request");
-        // 2.0.0-alpha.2: answers module_jcoin's jcoin.sync / jcoin.check / jcoin.notify
-        features.add("jcoin");
-        // 2.1.0: answers module_social's social.enable / social.say / social.tell
-        features.add("social");
-        // 2.3.0: web.register (registration from the website, AuthMe's limits) and jcoin.commands
-        features.add("web_register");
-        features.add("jcoin_commands");
-        hello.add("features", features);
-        plugin.social().reset();
-        hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
+        // versions, features, integrations… (the Paper plugin or the proxy plugin)
+        plugin.fillHello(hello);
         transmit(webSocket, codec.encode(codec.create("hello", config.serverId(), hello)));
 
         List<String> toRetry;
@@ -433,7 +405,7 @@ public final class WebSocketBridge implements AutoCloseable {
                 Math.max(delay * 2, config.reconnectInitial().toSeconds()),
                 config.reconnectMax().toSeconds()
         );
-        BridgeConfig.WatchdogSettings watchdog = config.watchdog();
+        ConnectionSettings.Watchdog watchdog = config.watchdog();
         if (watchdog.enabled() && consecutiveFailures >= watchdog.fastRetryAttempts()) {
             delay = watchdog.slowRetry().toSeconds();
             if (!slowMode) {
@@ -481,9 +453,7 @@ public final class WebSocketBridge implements AutoCloseable {
                 if (serverStopping) {
                     JsonObject payload = new JsonObject();
                     payload.addProperty("reason", "server_stopping");
-                    payload.addProperty("minecraftVersion", plugin.platform().minecraftVersion());
-                    payload.addProperty("uptimeSeconds", plugin.uptimeSeconds());
-                    payload.addProperty("onlineCount", plugin.getServer().getOnlinePlayers().size());
+                    plugin.fillStopping(payload);
                     String json = codec.encode(codec.create(
                             "server_stopping", config.serverId(), payload));
                     closing = current.sendText(json, true)
