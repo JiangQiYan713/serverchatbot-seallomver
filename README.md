@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.6.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.6.1**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -183,7 +183,13 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
    插件会生成本服专用 token 并自动写入配置，点击聊天中的 token 即可复制。
 
-2. 在后端目录执行登记命令，出现提示后粘贴 token（输入不会显示）：
+2. 在后台控制台输入（后台正在运行时最方便；token 也可以不填，由后台随机生成）：
+
+   ```text
+   server create survival 生存服 <粘贴的token>
+   ```
+
+   或者在后端目录执行登记命令，出现提示后粘贴 token（输入不会显示，后台不运行时也能用）：
 
    ```bat
    rem Windows
@@ -794,10 +800,15 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `owner token get` / `owner token list` | （module_MCwebsite）生成一次性 owner 提权 token（10 分钟有效）/ 列出有效的 token |
 | `owner id list` / `owner id add <游戏名>` / `owner id remove <游戏名>` | （module_MCwebsite）owner 列表 |
 | `social` | （module_social）游戏互通的服务器、团队数、公共频道人数 |
+| `server list` | （module_MCserver）已登记的服务器：名称、互通组、在线 / 离线 / 代理、上次连接 |
+| `server create <id> <名称> [token]` | （module_MCserver）登记服务器；不填 token 则随机生成并只显示一次。名称含空格时加引号 |
+| `server modify <id> name <新名称>` | （module_MCserver）改显示名称（插件的 server-name 不再覆盖它）；写 `-` 恢复为插件报的名称 |
+| `server modify <id> token [新token]` | （module_MCserver）更换 token，不填则随机生成；旧 token 立即失效，当前连接断开 |
+| `server remove <id> confirm` | （module_MCserver）删除登记（不带 confirm 只显示提示）；玩家绑定和历史记录保留 |
 
 > `reload` 与 `stop` 后重新启动的区别：`reload` 在同一进程内重建机器人（Matrix 会话、模块、监听端口），不会重新安装依赖、不会替换启动脚本；更新了后端本体（`app/`）时仍需重启。
 
-后端管理工具：`python -m app.admin <add-server｜set-token｜list-servers｜set-enabled｜add-admin｜remove-admin｜list-admins>`，加 `-h` 查看参数。
+后端管理工具：`python -m app.admin <add-server｜set-token｜list-servers｜set-enabled｜add-admin｜remove-admin｜list-admins>`，加 `-h` 查看参数（后台不运行时也能用；运行时直接用上面的 `server` 控制台命令更方便）。
 
 ---
 

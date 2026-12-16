@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.6.1 - 2026-12-16
+
+Stable release. Shell and plugin 2.6.1 (plugin: no code changes),
+module_MCserver 1.8.0.
+
+- module_MCserver 1.8.0: backend console command `server`:
+  - `server list`: registered servers with name, relay group, online / offline
+    / proxy state and last connection.
+  - `server create <id> <name> [token]`: registers a server in the backend's
+    relay group; without a token one is generated and shown once.
+  - `server modify <id> name <name>`: sets the display name (the plugin's
+    server-name no longer overrides it; `-` goes back to the plugin's name).
+  - `server modify <id> token [token]`: rotates the token (generated when
+    omitted); the old token stops working and the current connection is
+    closed.
+  - `server remove <id> confirm`: deletes the registration (without
+    `confirm` only explains); bindings and history stay.
+- Shell 2.6.1: `Database.delete_server` (needed by `server remove`).
+
 ## 2.6.0 - 2026-12-16
 
 Stable release. Shell and plugin 2.6.0, module_MCserver 1.7.0,

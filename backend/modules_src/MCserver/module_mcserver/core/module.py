@@ -20,6 +20,7 @@ from ..bridge.policy import PluginServices
 from ..bridge.proxy import ProxyNetwork
 from ..bridge.relay import ChatRelay
 from ..commands.avatar import AvatarCommands
+from ..commands.console import ServerConsole
 from ..commands.matrix import MatrixCommands
 from ..commands.online import OnlineCommands
 from ..commands.ping import PingCommand
@@ -42,7 +43,7 @@ from .shared import (
 )
 
 
-class MinecraftModule(ProxyNetwork, PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
+class MinecraftModule(ServerConsole, ProxyNetwork, PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
     def __init__(self, context: ModuleContext, settings: Settings, database: Database):
         super().__init__(context)
         self.settings = settings
@@ -99,6 +100,8 @@ class MinecraftModule(ProxyNetwork, PluginConnection, ServerHealth, ServerStartu
         self.plugin_setting_warnings: set[tuple[str, str]] = set()
         context.provide("minecraft", self.api)
         context.websocket("/minecraft", self._websocket_handler)
+        context.console_command("server", self._server_console,
+                                "server list|create|modify|remove  登记 / 查看 / 改名、换 token / 删除服务器")
         for name in MATRIX_COMMANDS:
             context.command(name, self._on_command, aliases=MATRIX_COMMAND_ALIASES.get(name, ()))
         context.on_message(self._on_room_text)

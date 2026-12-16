@@ -76,6 +76,12 @@ class ServerStore:
         self._connection.commit()
         return cursor.rowcount > 0
 
+    def delete_server(self, server_id: str) -> bool:
+        """Removes the registration (2.6.1); bindings and the audit log stay."""
+        cursor = self._connection.execute("DELETE FROM servers WHERE server_id = ?", (server_id,))
+        self._connection.commit()
+        return cursor.rowcount > 0
+
     def rotate_server_token(self, server_id: str, token_hash: str) -> bool:
         cursor = self._connection.execute(
             """
