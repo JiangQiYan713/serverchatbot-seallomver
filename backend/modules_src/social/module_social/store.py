@@ -119,6 +119,8 @@ ADDED_COLUMNS = [
     ("profiles", "css_slot", "INTEGER NOT NULL DEFAULT 0"),
     # 1.4.0-alpha.3: joining needs a leader's / vice leader's approval
     ("teams", "approval", "INTEGER NOT NULL DEFAULT 0"),
+    # 1.5: the 3D skin in the profile popup's side column
+    ("profiles", "show_skin", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 
@@ -188,16 +190,17 @@ class SocialStore(TeamStore):
     def profile(self, name: str) -> dict[str, Any]:
         row = self._one("SELECT * FROM profiles WHERE name_key = ?", (name.casefold(),))
         return row or {"name_key": name.casefold(), "name": name, "markdown": "", "gender": "secret", "status": "",
-                       "updated": 0, "css_slot": 0}
+                       "updated": 0, "css_slot": 0, "show_skin": 1}
 
-    def save_profile(self, name: str, markdown: str, gender: str, status: str, css_slot: int = 0) -> None:
+    def save_profile(self, name: str, markdown: str, gender: str, status: str, css_slot: int = 0,
+                     show_skin: bool = True) -> None:
         with self.db:
             self.db.execute(
-                "INSERT INTO profiles (name_key, name, markdown, gender, status, updated, css_slot) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO UPDATE SET name = excluded.name, "
+                "INSERT INTO profiles (name_key, name, markdown, gender, status, updated, css_slot, show_skin) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO UPDATE SET name = excluded.name, "
                 "markdown = excluded.markdown, gender = excluded.gender, status = excluded.status, "
-                "updated = excluded.updated, css_slot = excluded.css_slot",
-                (name.casefold(), name, markdown, gender, status, time.time(), css_slot))
+                "updated = excluded.updated, css_slot = excluded.css_slot, show_skin = excluded.show_skin",
+                (name.casefold(), name, markdown, gender, status, time.time(), css_slot, int(show_skin)))
 
     def privacy(self, name: str) -> dict[str, str]:
         """Each setting (birthday may be '': not chosen yet)."""

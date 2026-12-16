@@ -11,6 +11,38 @@ export const MOJANGLES_EMOJI = [..."☀☁☂☃☄☑☔☠☮☯☹☺♀♂�
 
 export const PALETTE = ["#AA0000", "#FF5555", "#FFAA00", "#FFFF55", "#00AA00", "#55FF55", "#55FFFF", "#00AAAA",
   "#0000AA", "#5555FF", "#FF55FF", "#AA00AA", "#FFFFFF", "#AAAAAA", "#555555", "#000000"];   // Minecraft 的 16 色
+// emoji keep their own colour: a gradient skips them (in the chat and in Markdown)
+const EMOJI = new Set(MOJANGLES_EMOJI);
+export const isEmoji = (char) => EMOJI.has(char) || /\p{Extended_Pictographic}/u.test(char);
+// inline formatting the chat input can hold (cleared by 清除格式)
+const FORMAT_TAGS = "b, strong, i, em, u, s, strike, del, font, span, code, mark, sub, sup";
+
+// Moves a collapsed range out of every ancestor (below `root`) that matches `selector`: each one is
+// split in two at the range, which then sits between the halves.
+function splitOut(range, root, selector) {
+  for (let node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    node && node !== root && root.contains(node); ) {
+    const parent = node.parentElement;
+    if (node.matches(selector)) {
+      const tail = document.createRange();
+      tail.setStart(range.startContainer, range.startOffset);
+      tail.setEnd(node, node.childNodes.length);
+      const rest = tail.extractContents();
+      if (rest.textContent || rest.querySelector?.("br")) { const copy = node.cloneNode(false); copy.append(rest); node.after(copy); }
+      range.setStartAfter(node);
+      range.collapse(true);
+      if (!node.textContent && !node.querySelector("br, img")) node.remove();
+    }
+    node = parent;
+  }
+}
+
+// the fragment's text with its line breaks, without any inline formatting
+function unformatted(fragment) {
+  for (const element of [...fragment.querySelectorAll(FORMAT_TAGS)].reverse()) element.replaceWith(...element.childNodes);
+  return fragment;
+}
+
 const FORMATS = [["bold", "粗体", "b", "B"], ["italic", "斜体", "i", "I"], ["underline", "下划线", "u", "U"],
   ["strikeThrough", "删除线", "del", "S"]];
 
@@ -85,8 +117,10 @@ export function composer({ placeholder = "输入消息，Enter 发送，Shift+En
     if (selection.rangeCount && input.contains(selection.anchorNode)) saved = selection.getRangeAt(0).cloneRange();
   };
   const restore = () => {
+    const selection = getSelection();
+    const inside = selection.rangeCount && input.contains(selection.anchorNode);
     input.focus();
-    if (saved) { const selection = getSelection(); selection.removeAllRanges(); selection.addRange(saved); }
+    if (!inside && saved) { selection.removeAllRanges(); selection.addRange(saved); }
   };
   const run = (name, value) => { restore(); document.execCommand("styleWithCSS", false, false); document.execCommand(name, false, value); refreshState(); };
 
@@ -152,10 +186,10 @@ export function composer({ placeholder = "输入消息，Enter 发送，Shift+En
     if (!text.length) return false;
     range.deleteContents();
     const fragment = document.createDocumentFragment();
-    const visible = text.filter((c) => c.trim()).length;
+    const visible = text.filter((c) => c.trim() && !isEmoji(c)).length;
     let index = 0;
     for (const char of text) {
-      if (!char.trim()) { fragment.append(document.createTextNode(char)); continue; }
+      if (!char.trim() || isEmoji(char) || char === "\uFE0F") { fragment.append(document.createTextNode(char)); continue; }
       const color = mix(start, end, visible > 1 ? index / (visible - 1) : 0);
       fragment.append(el("font", { color }, char));
       index++;
@@ -181,26 +215,35 @@ export function composer({ placeholder = "输入消息，Enter 发送，Shift+En
     if (!selection.rangeCount || !input.contains(selection.anchorNode)) { input.focus(); document.execCommand("insertText", false, text); return; }
     const range = selection.getRangeAt(0);
     range.deleteContents();
-    let coloured = null;
-    for (let node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-      node && node !== input; node = node.parentElement) {
-      if (node.matches("font[color], span[data-mx-color]")) coloured = node;
-    }
-    if (coloured) {
-      const tail = document.createRange();
-      tail.setStart(range.startContainer, range.startOffset);
-      tail.setEnd(coloured, coloured.childNodes.length);
-      const rest = tail.extractContents();
-      if (rest.textContent) { const copy = coloured.cloneNode(false); copy.append(rest); coloured.after(copy); }
-      range.setStartAfter(coloured);
-      range.collapse(true);
-    }
+    splitOut(range, input, "font[color], span[data-mx-color]");
     const node = document.createTextNode(text);
     range.insertNode(node);
     range.setStartAfter(node);
     range.collapse(true);
     selection.removeAllRanges();
     selection.addRange(range);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  // 清除格式: the selection (nothing selected: the whole message) loses every inline format —
+  // bold, colours, gradients, spoilers… Formatting around the selection is split, not removed.
+  const clearFormat = () => {
+    restore();
+    const selection = getSelection();
+    if (!selection.rangeCount) return;
+    let range = selection.getRangeAt(0);
+    const whole = range.collapsed;
+    if (whole) { range = document.createRange(); range.selectNodeContents(input); }
+    const cleaned = unformatted(range.extractContents());
+    splitOut(range, input, FORMAT_TAGS);
+    const first = cleaned.firstChild, last = cleaned.lastChild;
+    range.insertNode(cleaned);
+    for (const element of [...input.querySelectorAll(FORMAT_TAGS)]) if (!element.textContent && !element.querySelector("br, img")) element.remove();
+    if (first && last && input.contains(first) && input.contains(last)) {
+      const chosen = document.createRange(); chosen.setStartBefore(first); chosen.setEndAfter(last);
+      if (whole) chosen.collapse(false);     // nothing was selected: the cursor goes to the end
+      selection.removeAllRanges(); selection.addRange(chosen);
+    }
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
@@ -225,8 +268,8 @@ export function composer({ placeholder = "输入消息，Enter 发送，Shift+En
     document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
   });
   const toolbar = el("div", { class: "social-toolbar" }, ...formatButtons, spoilerButton, colorButton, emojiButton,
-    el("button", { type: "button", class: "ghost small", text: "清除格式", onmousedown: (e) => e.preventDefault(),
-      onclick: () => { run("removeFormat"); } }));
+    el("button", { type: "button", class: "ghost small", text: "清除格式", title: "清除选中文字的格式（没有选中时清除整条消息的格式）",
+      onmousedown: (e) => e.preventDefault(), onclick: clearFormat }));
   return { node: el("div", { class: "social-composer" }, toolbar, hint, input, el("div", { class: "row gap social-send" }, counter, send)), input, toolbar };
 }
 
@@ -251,6 +294,59 @@ const BLOCKS = [
   ["分隔线", "—", () => "\n---\n"],
   ["分页符：后面的内容在新的一页，查看时有换页按钮", "⤓ 分页", () => "\n=== 分页：新的一页 ===\n"],
 ];
+
+// 清除格式 in Markdown: [start, end) loses its inline HTML tags and Markdown marks. A tag pair that
+// reaches outside the selection is closed before it and reopened after it, so nothing is left unbalanced.
+// Returns the new text.
+const INLINE_TAG = /<(\/?)(b|strong|i|em|u|s|del|strike|code|sub|sup|mark|span|font)\b[^<>]*>/gi;
+export function clearMarkup(value, start, end) {
+  // a selection edge inside a tag moves to the tag's edge
+  const inTag = (at) => { const open = value.lastIndexOf("<", at - 1), close = value.lastIndexOf(">", at - 1); return open > close && value.indexOf(">", at) >= 0 ? open : -1; };
+  if (inTag(start) >= 0) start = inTag(start);
+  if (inTag(end) >= 0) end = value.indexOf(">", end) + 1;
+  // Markdown marks in the selection (they never contain < or >, so tags stay intact)
+  const chosen = value.slice(start, end).replace(/\*\*|__|~~|\|\||`/g, "").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1$2");
+  value = value.slice(0, start) + chosen + value.slice(end);
+  end = start + chosen.length;
+  const pairs = [], stack = [];
+  for (const match of value.matchAll(INLINE_TAG)) {
+    const tag = { at: match.index, end: match.index + match[0].length, name: match[2].toLowerCase(), text: match[0] };
+    if (!match[1]) { stack.push(tag); continue; }
+    const index = stack.map((t) => t.name).lastIndexOf(tag.name);
+    if (index >= 0) pairs.push({ open: stack.splice(index, 1)[0], close: tag });
+  }
+  const edits = [];   // [position, deleteLength, insertText, order]
+  for (const { open, close } of pairs) {
+    if (open.end > end || close.at < start) continue;          // the formatted text is outside the selection
+    // formatted text left outside the selection keeps its format (a tag right at the edge just goes)
+    const before = open.end < start, after = close.at > end;
+    if (before) edits.push([start, 0, `</${open.name}>`, -open.at]); else edits.push([open.at, open.end - open.at, "", 0]);
+    if (after) edits.push([end, 0, open.text, open.at]); else edits.push([close.at, close.end - close.at, "", 0]);
+  }
+  // unpaired tags inside the selection go too
+  const paired = new Set(pairs.flatMap((p) => [p.open.at, p.close.at]));
+  for (const match of value.slice(start, end).matchAll(INLINE_TAG)) {
+    if (!paired.has(start + match.index)) edits.push([start + match.index, match[0].length, "", 0]);
+  }
+  // inserts at one position: closing tags innermost first, reopened ones outermost first, before a deletion there
+  edits.sort((a, b) => a[0] - b[0] || (a[1] ? 1 : 0) - (b[1] ? 1 : 0) || a[3] - b[3]);
+  let result = "", at = 0;
+  for (const [position, length, insert] of edits) {
+    if (position < at) continue;
+    result += value.slice(at, position) + insert;
+    at = position + length;
+  }
+  return result + value.slice(at);
+}
+
+// what changed between two texts: replace [from, to) of `before` with `text`
+export function changedPart(before, after) {
+  let from = 0;
+  while (from < before.length && from < after.length && before[from] === after[from]) from++;
+  let tail = 0;
+  while (tail < before.length - from && tail < after.length - from && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  return { from, to: before.length - tail, text: after.slice(from, after.length - tail) };
+}
 
 function linePrefix(text, prefix) {
   return (text || "").split("\n").map((l) => prefix + l).join("\n");
@@ -285,10 +381,10 @@ export function markdownToolbar(textarea) {
     onGradient: (from, to) => {
       const text = textarea.value.slice(...kept);
       if (!text.trim()) return false;
-      const chars = [...text], visible = chars.filter((c) => c.trim()).length;
+      const chars = [...text], visible = chars.filter((c) => c.trim() && !isEmoji(c)).length;
       let index = 0;
       insert(chars.map((c) => {
-        if (!c.trim() || "<>&".includes(c)) return c;
+        if (!c.trim() || "<>&".includes(c) || isEmoji(c) || c === "\uFE0F") return c;
         const value = mix(hex(from), hex(to), visible > 1 ? index++ / (visible - 1) : 0);
         return `<font color="${value}">${c}</font>`;
       }).join(""), kept);
@@ -303,8 +399,10 @@ export function markdownToolbar(textarea) {
   const clear = button("清除选中文字的格式（颜色、底纹、粗体等）", "清除格式", "", () => {
     const [start, end] = selection();
     if (start === end) return;
-    insert(textarea.value.slice(start, end).replace(/<\/?(?:b|strong|i|em|u|s|del|strike|code|sub|sup|mark|span|font)\b[^<>]*>/gi, "")
-      .replace(/\*\*|__|~~|\|\||`/g, "").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1$2"), [start, end]);
+    const { from, to, text } = changedPart(textarea.value, clearMarkup(textarea.value, start, end));
+    if (from === to && !text) return;
+    insert(text, [from, to]);
+    textarea.setSelectionRange(from, from + text.length);
   });
   const blocks = BLOCKS.map(([title, label, make]) => button(title, label, "", () => {
     const [start, end] = selection();

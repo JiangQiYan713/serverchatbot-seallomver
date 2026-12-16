@@ -159,7 +159,7 @@ class ChannelRoutes:
             "avatar": self.avatar(message["sender_name"]) if message["kind"] != "system" else "",
             "html": "" if message["deleted"] else message["html"], "created": int(message["created"] * 1000),
             "edited": bool(message["edited"]), "deleted": bool(message["deleted"]), "hidden": bool(message["hidden"]),
-            "server": message["server"], "serverName": self.module.server_name(message["server"]) if message["server"] else "",
+            "server": message["server"], **self._server_label(message["server"]),
             "canEdit": mine and not message["deleted"] and message["kind"] == "text",
             "canDelete": mine and not message["deleted"] and message["kind"] in ("text", "redpacket"),
             "canHide": not mine and power >= 50 and message["kind"] in ("text", "game", "redpacket")
@@ -169,6 +169,15 @@ class ChannelRoutes:
         if message["kind"] == "redpacket" and extra.get("packet"):
             view["packet"] = self.packet_summary(int(extra["packet"]), viewer.name)
         return view
+
+    def _server_label(self, server_id: str) -> dict[str, Any]:
+        """Where a game message came from: the server's name (kept while it is offline; a server
+        the backend no longer knows is "OfflineServer") and whether it is connected now."""
+        if not server_id:
+            return {"serverName": "", "serverOnline": False}
+        known = self.module.server_directory().get(server_id)
+        return {"serverName": str(known.get("displayName") or server_id) if known else "OfflineServer",
+                "serverOnline": bool(known and known.get("online"))}
 
     def _sender_power(self, channel: dict[str, Any], sender: str, powers: dict[str, int] | None) -> int:
         if powers is None:

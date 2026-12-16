@@ -11,7 +11,9 @@ them, this file supplies their values:
     {{papi %player_level% server=ID}}                   a PlaceholderAPI value of the profile's player
     {{head}} {{skin}}                                   head / whole skin (front)
     {{skin_3D}}                                         the skin in 3D, with the owner's own viewer settings
-                                                        (皮肤组件 → ⚙: background, pose, light…)
+                                                        (皮肤组件 → ⚙: background, pose, light…); 1.5: the
+                                                        popup's side column shows it (showSkin), the variable
+                                                        still works in older profiles
     {{image 文件名}} {{gif 文件名}} {{file 文件名}}        an attachment (picture, animated GIF, download)
     {{inventory server=ID}}                             the player's inventory (shared with whoever may see
                                                         the profile)
@@ -53,10 +55,6 @@ TEMPLATE = """# 你好，我是 {{name}} 👋
 ## 我的皮肤
 
 {{skin}}
-
-3D 皮肤（背景、动作、光照用我自己在“皮肤”组件 ⚙ 里的设置）：
-
-{{skin_3D}}
 
 ## 我的背包
 
@@ -173,6 +171,7 @@ class ProfileRoutes:
             "quota": {"used": store.used_bytes(viewer.name), "total": self.options.quota_bytes},
             "privacy": self.store.privacy(viewer.name),
             "cssSlot": int(profile.get("css_slot") or 0), "cssSlots": self._css_slots(viewer.name),
+            "showSkin": bool(profile.get("show_skin", 1)),
         }
 
     def _css_slots(self, name: str) -> list[dict[str, Any]]:
@@ -200,7 +199,8 @@ class ProfileRoutes:
             css_slot = data.get("cssSlot", store.profile(viewer.name).get("css_slot") or 0)
             if css_slot not in LOOKS:
                 raise self.error(400, "主页外观只能是 0（我网页正在用的外观）、-1（查看者自己的外观）或 CSS 槽位 1–3")
-            store.save_profile(viewer.name, markdown, gender, status, css_slot)
+            show_skin = bool(data.get("showSkin", store.profile(viewer.name).get("show_skin", 1)))
+            store.save_profile(viewer.name, markdown, gender, status, css_slot, show_skin)
             return {"ok": True}
         if parts == ["profile", "template"]:
             return {"markdown": TEMPLATE}
@@ -230,6 +230,7 @@ class ProfileRoutes:
             and name.casefold() != me.casefold(),
             "canDm": relation["friend"] and self.allowed(name, me, "dm"),
             "relation": relation, "status": profile["status"],
+            "showSkin": bool(profile.get("show_skin", 1)),
         }
         if not can_view:
             return result
@@ -241,7 +242,7 @@ class ProfileRoutes:
         return result
 
     def _appearance(self, name: str, profile: dict[str, Any]) -> dict[str, Any]:
-        """The owner's look for visitors: their 3D viewer settings (for {{skin_3D}}) and the
+        """The owner's look for visitors: their 3D viewer settings (the side column's skin, {{skin_3D}}) and the
         CSS chosen in 主页外观 (cleaned, see profile_css): by default the CSS their own website
         uses, or one of their slots; "" (the owner uses the default look, chose -1, or the
         slot is empty) = the visitor's own look."""
@@ -249,8 +250,8 @@ class ProfileRoutes:
         result: dict[str, Any] = {"skin3d": {}, "css": ""}
         if website is None:
             return result
-        if hasattr(website, "viewer_settings") and any(
-                m.group(1).casefold() == "skin_3d" for m in VARIABLE.finditer(profile["markdown"] or "")):
+        if hasattr(website, "viewer_settings") and (profile.get("show_skin", 1) or any(
+                m.group(1).casefold() == "skin_3d" for m in VARIABLE.finditer(profile["markdown"] or ""))):
             result["skin3d"] = website.viewer_settings(name)
         slot = int(profile.get("css_slot") or 0)
         if slot == 0 and hasattr(website, "css_active"):

@@ -229,7 +229,7 @@ class JcoinWeb:
 
     def _server_names(self) -> dict[str, str]:
         minecraft = self.module.minecraft()
-        return {s["serverId"]: s["displayName"] for s in (minecraft.servers() if minecraft is not None else [])}
+        return {s["serverId"]: s["displayName"] for s in self.module.known_servers()} if minecraft is not None else {}
 
     @staticmethod
     def _history_row(c: dict[str, Any], paths: dict[Any, str]) -> dict[str, Any]:
@@ -276,9 +276,13 @@ class JcoinWeb:
                           "periodName": period_name(task["period"]), "error": error, "updatedBy": task["updated_by"],
                           "updated": int(task["updated"] * 1000)})
         minecraft = self.module.minecraft()
-        servers = [{"id": s["serverId"], "name": s["displayName"], "supported": "jcoin" in (s.get("features") or []),
-                    "error": self.module.server_errors.get(s["serverId"], "")}
-                   for s in (minecraft.servers() if minecraft is not None else [])]
+        connected = {s["serverId"]: s for s in (minecraft.servers() if minecraft is not None else [])}
+        # offline servers too (with their names): a task that is only checked there keeps them
+        servers = [{"id": s["serverId"], "name": s["displayName"], "online": s["serverId"] in connected,
+                    "supported": "jcoin" in (connected.get(s["serverId"], {}).get("features") or []),
+                    "error": self.module.server_errors.get(s["serverId"], "") if s["serverId"] in connected else "",
+                    "lastSeen": s.get("lastSeen")}
+                   for s in self.module.known_servers()]
         return {"coin": self.module.coin_name, "taxPercent": self.module.tax_percent, "tags": store.tags(),
                 "tasks": tasks, "balances": store.balances(limit=50),
                 "ledger": [self._ledger_row(r) for r in store.ledger(None, 10)],

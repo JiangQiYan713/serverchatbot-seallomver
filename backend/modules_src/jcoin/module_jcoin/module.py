@@ -211,6 +211,17 @@ class JcoinModule(BridgeModule):
             return []
         return [s for s in minecraft.servers() if FEATURE in (s.get("features") or [])]
 
+    def known_servers(self) -> list[dict[str, Any]]:
+        """Every server the backend knows, connected or not (module_MCserver 1.6.0+; older: the
+        connected ones): serverId, displayName, online. A task keeps an offline server's id; it is
+        checked there again once the server is back."""
+        minecraft = self.minecraft()
+        if minecraft is None:
+            return []
+        if hasattr(minecraft, "known_servers"):
+            return minecraft.known_servers()
+        return [{**s, "online": True} for s in minecraft.servers()]
+
     async def sync_all(self, force: bool) -> None:
         minecraft = self.minecraft()
         if minecraft is None:

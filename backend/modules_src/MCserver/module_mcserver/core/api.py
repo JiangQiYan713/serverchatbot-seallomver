@@ -60,6 +60,25 @@ class MinecraftAPI:
         from; 1.4.0+)."""
         return self._module.connected_server_info()
 
+    def known_servers(self) -> list[dict[str, Any]]:
+        """1.6.0+: every registered server, connected or not (the backend's own server table,
+        so a server that is offline keeps its name): ``serverId`` (the stable, unique id the
+        server's plugin connects with, checked against its own token), ``displayName``,
+        ``online`` (connected now), ``enabled`` and ``lastSeen`` (ISO time or None). Servers
+        that are connected but no longer registered are listed too."""
+        online = {s["serverId"]: s for s in self._module.connected_server_info()}
+        result = []
+        for server in self._module.database.all_servers():
+            result.append({"serverId": server.server_id, "displayName": server.display_name or server.server_id,
+                           "online": server.server_id in online, "enabled": bool(server.enabled),
+                           "lastSeen": server.last_seen})
+        listed = {s["serverId"] for s in result}
+        for server_id, info in online.items():
+            if server_id not in listed:
+                result.append({"serverId": server_id, "displayName": info.get("displayName") or server_id,
+                               "online": True, "enabled": True, "lastSeen": None})
+        return result
+
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:
         """The Matrix ID bound to ``player_name`` on that server, if any."""
         binding = self._module.database.get_binding_by_player(player_name, server_id)

@@ -76,7 +76,7 @@ class SocialFormatsTest(unittest.TestCase):
         from module_social.profiles import TEMPLATE
         for sample in ("**", "*斜体*", "__", "~~", "||", "`", "](https://", "data-mx-color=", "data-mx-bg-color=",
                        "<font color=", "<sub>", "<sup>", "- [x]", "- [ ]", "1. ", "> > ", "| :---: |", "```mcfunction",
-                       "<details>", "<summary>", "</details>", "\n---\n", "=== 分页：", "{{skin_3D}}"):
+                       "<details>", "<summary>", "</details>", "\n---\n", "=== 分页："):
             self.assertIn(sample, TEMPLATE)
 
     def test_team_channel_is_laid_out_like_the_public_one(self) -> None:

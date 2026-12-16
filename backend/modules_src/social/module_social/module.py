@@ -93,6 +93,7 @@ class SocialModule(BridgeModule):
         super().__init__(context)
         self.options = options
         self.store: SocialStore | None = None
+        self._directory: tuple[float, dict[str, dict[str, Any]]] = (0.0, {})
         self.web: Any = None
         self._enabled: dict[str, float] = {}       # server → when social.enable was last sent
         self._listener_on: Any = None              # the minecraft service we listen on
@@ -160,12 +161,27 @@ class SocialModule(BridgeModule):
             return []
         return [s for s in minecraft.servers() if FEATURE in (s.get("features") or [])]
 
-    def server_name(self, server_id: str) -> str:
+    def server_directory(self) -> dict[str, dict[str, Any]]:
+        """Every server known to the backend, connected or not (module_MCserver 1.6.0+; older
+        versions: only the connected ones): server id → displayName, online. Cached briefly
+        (a page of messages asks for each message)."""
+        now = time.monotonic()
+        if now - self._directory[0] < 2:
+            return self._directory[1]
         minecraft = self.minecraft()
-        for server in (minecraft.servers() if minecraft is not None else []):
-            if server["serverId"] == server_id:
-                return str(server.get("displayName") or server_id)
-        return server_id
+        if minecraft is None:
+            servers: list[dict[str, Any]] = []
+        elif hasattr(minecraft, "known_servers"):
+            servers = minecraft.known_servers()
+        else:
+            servers = [{**s, "online": True} for s in minecraft.servers()]
+        directory = {s["serverId"]: s for s in servers}
+        self._directory = (now, directory)
+        return directory
+
+    def server_name(self, server_id: str) -> str:
+        known = self.server_directory().get(server_id)
+        return str(known.get("displayName") or server_id) if known else server_id
 
     def bridge_settings(self) -> dict[str, dict[str, bool]]:
         """Every known server (connected with the feature, or configured before) → toGame / fromGame."""

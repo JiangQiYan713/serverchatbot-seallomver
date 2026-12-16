@@ -84,6 +84,7 @@
 .social-msg.web .social-name { color: var(--social-web-name); }
 .social-msg.game .social-name { color: var(--social-game-name); }
 .social-server { padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.social-server.offline { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 .social-actions { display: none; gap: 6px; }
 .social-msg:hover .social-actions, .social-msg:focus-within .social-actions { display: inline-flex; }
 .social-avatar { width: 32px; height: 32px; border-radius: 6px; image-rendering: pixelated; cursor: pointer; flex: none; }
@@ -245,6 +246,8 @@ label.button input[type=file] { display: none; }
 .social-team-admin label.wide { display: grid; gap: 2px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 6px 0; }
 .form-grid label { display: grid; gap: 2px; font-size: 13px; }
+.form-grid label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: normal; align-self: end; }
+.form-grid label.check > input[type=checkbox] { width: auto; min-width: 0; flex: none; margin: 0; }
 .form-grid .wide { grid-column: 1 / -1; }
 label.button { padding: 6px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-text);
   border: 1px solid var(--accent); font-size: 14px; }
@@ -257,3 +260,32 @@ label.button.small { padding: 2px 8px; font-size: 12px; }
 .social-conversations li:hover .social-pin, .social-conversations li .social-pin:focus-visible { opacity: .7; }
 .social-conversations li .social-pin.active { opacity: 1; filter: none; }
 .social-conversations li.pinned { background: var(--social-pinned); }
+
+/* 个人主页弹窗 (1.5): wide, two columns — who / buttons / 3D skin / facts / pages on the left,
+   the text scrolling on the right; one column on narrow screens */
+dialog.social-profile-view { width: min(1180px, calc(100vw - 24px)); }
+.social-profile-body { display: flex; overflow: hidden; }
+.social-profile-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  gap: 24px; flex: 1; min-height: 0; width: 100%; }
+.social-profile-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.social-profile-main { min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.social-profile-who { display: flex; gap: 10px; align-items: center; }
+.social-profile-who strong { font-size: 18px; }
+.social-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.social-profile-actions:empty, .social-profile-side > p:empty { display: none; }
+.social-profile-skin { display: flex; height: 340px; flex: none; border-radius: 8px; overflow: hidden; }
+.social-profile-skin .skin3d { flex: 1; }
+.social-profile-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
+.social-profile-facts dt { color: var(--muted); }
+.social-profile-facts dd { margin: 0; overflow-wrap: anywhere; }
+.social-profile-nav .social-md-pages { flex-direction: column; flex-wrap: nowrap; margin: 0; padding: 8px 0 0; border-bottom: 0; border-top: 1px solid var(--border); }
+.social-profile-nav .social-md-pages button { width: 100%; justify-content: flex-start; text-align: left; }
+.social-profile-nav .social-md-pages button span { max-width: 100%; }
+@media (max-width: 760px) {
+  .social-profile-body { display: block; overflow: auto; }
+  .social-profile-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 14px; }
+  .social-profile-side, .social-profile-main { overflow: visible; padding-right: 0; }
+  .social-profile-skin { height: 260px; width: min(100%, 320px); }
+  .social-profile-nav .social-md-pages { flex-direction: row; flex-wrap: wrap; }
+  .social-profile-nav .social-md-pages button { width: auto; }
+}

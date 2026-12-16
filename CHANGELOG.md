@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.5.3 - 2026-12-16
+
+Stable release. Shell and plugin 2.5.3 (plugin: no code changes; shell:
+translations), module_MCserver 1.6.0, module_MCwebsite 2.5.3, module_social
+1.5.0, module_jcoin 1.3.3.
+
+- module_MCserver 1.6.0: `minecraft.known_servers()` lists every registered
+  server, connected or not (the backend's own server table: the server id the
+  plugin connects with, checked against its own token, the display name,
+  online, last seen).
+- module_social 1.5.0:
+  - Game messages from a server that is offline keep its name, drawn grey (a
+    server the backend no longer knows: grey "OfflineServer"); it used to show
+    the raw server id in the accent colour.
+  - 清除格式 in the chat input works again: the toolbar buttons used the
+    selection saved by the last colour / emoji panel instead of the current
+    one. It now removes every inline format (bold, colours, gradients,
+    spoilers) of the selection, splitting formats that reach outside it; with
+    nothing selected it clears the whole message. Gradients skip emoji (they
+    keep their own colour), in the chat and in Markdown.
+  - Markdown 清除格式 (profiles, team notices) pairs the HTML tags: a format
+    that reaches outside the selection is closed before it and reopened after
+    it, so no tag is left unbalanced; selections ending inside a tag are fine.
+  - The profile popup is wider, with two columns when there is room: avatar,
+    name, status, buttons, the 3D skin (a switch in the editor, on by
+    default), online / team / follows and the page list on the left, the text
+    scrolling on the right; one column on narrow screens. `{{skin_3D}}` left
+    the example template (it still works).
+- module_MCwebsite 2.5.3: item tooltips show in profiles drawn with their
+  owner's CSS (the popup is a Shadow DOM; the tooltip went behind it).
+- module_jcoin 1.3.3: offline servers keep their names in the task list, the
+  task editor and the server table (marked 离线); tasks keep them as before.
+
 ## 2.5.2 - 2026-12-15
 
 Stable release. Shell and plugin 2.5.2 (plugin: no code changes; shell:

@@ -222,7 +222,9 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     } else body = richNode(m.html);
     const meta = el("div", { class: "social-meta" },
       m.kind === "system" ? el("span", { text: "系统" }) : nameLink(m.sender),
-      m.server ? el("span", { class: "social-server", text: m.kind === "game" ? m.serverName : `游戏内 · ${m.serverName}` }) : null,
+      m.server ? el("span", { class: "social-server" + (m.serverOnline === false ? " offline" : ""),
+        title: m.serverOnline === false ? `${m.server} · 这台服务器现在不在线` : m.server,
+        text: m.kind === "game" ? m.serverName : `游戏内 · ${m.serverName}` }) : null,
       el("time", { class: "muted small", text: time(m.created) }),
       m.edited && !m.deleted ? el("span", { class: "muted small", text: "已编辑" }) : null,
       m.hidden ? el("span", { class: "badge warn", text: "已隐藏（仅协管和发送者可见）" }) : null, menu);

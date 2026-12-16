@@ -343,7 +343,8 @@ function list(lines, variable, depth) {
 
 // variable(token) → a Node for "{{名称 参数}}" (the token text itself when unknown).
 // Lines "=== 分页 ===" (or "=== 分页：标题 ===") split it into pages with 上一页 / 下一页 and page buttons;
-// options.page: the page shown first (0-based).
+// options.page: the page shown first (0-based); options.nav: where the page buttons go (the profile
+// popup's side column) instead of above the text.
 export function markdown(source, variable = (t) => document.createTextNode(t), options = {}) {
   const root = el("div", { class: "social-markdown" });
   const lines = String(source || "").replace(/\r/g, "").split("\n");
@@ -363,7 +364,7 @@ export function markdown(source, variable = (t) => document.createTextNode(t), o
   const counter = el("span", { class: "muted small" });
   const prev = el("button", { type: "button", class: "ghost small", text: "‹ 上一页", onclick: () => show(current - 1, true) });
   const next = el("button", { type: "button", class: "ghost small", text: "下一页 ›", onclick: () => show(current + 1, true) });
-  const buttons = names.map((name, i) => el("button", { type: "button", class: "ghost small", onclick: () => show(i) },
+  const buttons = names.map((name, i) => el("button", { type: "button", class: "ghost small", onclick: () => show(i, Boolean(options.nav)) },
     el("span", { translate: "no" }, inline(name, variable))));
   tabs.append(...buttons);
   const show = (index, scroll) => {
@@ -373,10 +374,11 @@ export function markdown(source, variable = (t) => document.createTextNode(t), o
     prev.disabled = current === 0;
     next.disabled = current === pages.length - 1;
     counter.textContent = `${current + 1} / ${pages.length}`;
-    if (scroll) tabs.scrollIntoView({ block: "nearest" });
+    if (scroll) (options.nav ? root : tabs).scrollIntoView({ block: options.nav ? "start" : "nearest" });
   };
   root.classList.add("paged");
-  root.append(tabs, ...bodies, el("div", { class: "social-md-pager" }, prev, counter, next));
+  if (options.nav) options.nav.append(tabs);
+  root.append(...(options.nav ? [] : [tabs]), ...bodies, el("div", { class: "social-md-pager" }, prev, counter, next));
   show(current);
   return root;
 }
@@ -425,10 +427,19 @@ function profileVariable(data) {
   };
 }
 
-export function renderProfileBody(data) {
+export function renderProfileBody(data, options = {}) {
   if (!data.canView) return el("p", { class: "muted", text: `${data.name} 没有对你公开个人主页。` });
   if (!data.markdown.trim()) return el("p", { class: "muted", text: `${data.name} 还没有写个人主页。` });
-  return markdown(data.markdown, profileVariable(data));
+  return markdown(data.markdown, profileVariable(data), options);
+}
+
+// The side column's facts (not written by the owner): online, team, follows.
+function profileFacts(data) {
+  const vars = data.vars || {};
+  const rows = [["现在", vars.online], ["团队", vars.team && vars["team.level"] !== "—" ? `${vars.team}（${vars["team.level"]} 级）` : vars.team],
+    ["关注", vars.following], ["粉丝", vars.followers], ["好友", vars.friends]].filter(([, value]) => value !== undefined && value !== "");
+  return rows.length ? el("dl", { class: "social-profile-facts" }, ...rows.flatMap(([key, value]) =>
+    [el("dt", { text: key }), el("dd", { translate: key === "团队" ? "no" : null, text: String(value) })])) : null;
 }
 
 // 主页外观: the whole popup drawn with its owner's CSS (cleaned by the backend: by default the CSS their
@@ -479,10 +490,24 @@ export async function openProfile(name, { onChange } = {}) {
     r.blocked ? act("原谅（取消拉黑）", () => call("DELETE", `block/${encodeURIComponent(data.name)}`))
       : blockButton(data.name, () => { view.close(); openProfile(data.name, { onChange }); }),
   ];
-  view.tools.append(el("div", { class: "row gap wrap social-profile-head" },
-    el("img", { class: "social-avatar big", src: data.avatar, alt: "" }),
-    el("div", { translate: "no" }, el("strong", { text: data.name }), el("div", { class: "muted small", text: data.status || "" })),
-    ...tools), message);
-  view.body.replaceChildren(renderProfileBody(data));
+  // two columns when there is room: who / buttons / 3D skin / facts / pages on the left, the text on the right
+  view.dialog.classList.add("social-profile-view");
+  const nav = el("div", { class: "social-profile-nav" });
+  const side = el("aside", { class: "social-profile-side" },
+    el("div", { class: "social-profile-who" },
+      el("img", { class: "social-avatar big", src: data.avatar, alt: "" }),
+      el("div", { translate: "no" }, el("strong", { text: data.name }), el("div", { class: "muted small", text: data.status || "" }))),
+    el("div", { class: "social-profile-actions" }, ...tools.filter(Boolean)), message);
+  if (data.canView && data.showSkin) {
+    const skin = el("div", { class: "social-profile-skin" });
+    import("/assets/js/skinviewer.js").then((m) => skin.append(m.skinViewer3D(data.name, data.skin3d)))
+      .catch((e) => skin.replaceChildren(el("p", { class: "error small", text: e.message })));
+    side.append(skin);
+  }
+  if (data.canView) { const facts = profileFacts(data); if (facts) side.append(facts); }
+  const main = el("div", { class: "social-profile-main" }, renderProfileBody(data, { nav }));
+  if (nav.childElementCount) side.append(nav);
+  view.body.classList.add("social-profile-body");
+  view.body.replaceChildren(el("div", { class: "social-profile-layout" }, side, main));
   if (data.css) styleProfileDialog(view, data.css);
 }

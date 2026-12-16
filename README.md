@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.5.2**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.5.3**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -287,11 +287,11 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 
 安装：`module install social`（需要先装 MCwebsite 2.1.0+；与游戏聊天 / 悄悄话互通需要 MCserver 1.5.0+ 和 2.1.0+ 插件；红包、团队代币需要 jcoin）。数据保存在后台的 `DataAndConfig/data_social/social.db`，网页只保留最近 `history.keep_days` 天（默认 30）的消息。组件都比较小，功能多的拆成几个（团队-主页、团队-频道、团队-贡献榜、团队-成员管理、团队-管理），可以自由安排布局。
 
-- **个人主页**：本质是一个弹窗（点任何地方的玩家名或头像打开），内容是自己写的 Markdown，可以用变量：
+- **个人主页**：本质是一个弹窗（点任何地方的玩家名或头像打开）。屏幕够宽时分左右两栏：左边是头像、名字、状态、关注 / 私信 / 拉黑按钮、可以转动的 3D 皮肤（编辑时可以关闭；背景、动作、光照用**主页主人**在“皮肤”组件 ⚙ 里的设置）、在线 / 团队 / 关注数和页面列表，右边是正文（单独滚动）；手机竖屏时变成一栏。正文是自己写的 Markdown，可以用变量：
   - `{{name}}` `{{status}}`（状态 / 个性签名）`{{gender}}`（不愿透露 / 男 / 女 / 非二元）`{{birthday}}` `{{online}}`
   - `{{jcoin}}` `{{jcoin.top}}` `{{jcoin.name}}`、`{{team}}` `{{team.level}}`、`{{followers}}` `{{following}}` `{{friends}}`
   - `{{papi %player_level% server=服务器ID}}`：主页主人自己的 PlaceholderAPI 变量
-  - `{{head}}` 头像、`{{skin}}` 整个皮肤（正面）、`{{skin_3D}}` 可以转动的 3D 皮肤（背景、动作、光照等用**主页主人**在“皮肤”组件 ⚙ 里的设置，不是查看者的）、`{{inventory server=服务器ID}}` 主页主人的背包（可以点开潜影盒等，和“我的背包”一样）
+  - `{{head}}` 头像、`{{skin}}` 整个皮肤（正面）、`{{skin_3D}}` 正文里的 3D 皮肤（旧写法，仍然有效；现在左侧栏已经有 3D 皮肤）、`{{inventory server=服务器ID}}` 主页主人的背包（可以点开潜影盒等，和“我的背包”一样）
   - `{{image 文件名}}` `{{gif 文件名}}` `{{file 文件名}}`：自己上传的附件。附件压缩后（图片重新编码、所有文件再试 LZMA，取更小的）总共不超过 `profiles.attachment_quota_mb`（默认 15 MB），额度在附件窗口里可见。
   - **格式**（示例模板第二页“格式示例”列出了全部写法）：`# 标题`（# 到 ######）、`**粗体**` `*斜体*` `__下划线__` `~~删除线~~` `||剧透||` `` `代码` `` `[链接](https://…)`、`\` 转义；文字颜色 `<span data-mx-color="#RRGGBB">`、文字底纹 `<span data-mx-bg-color="#RRGGBB">`、`<sub>` `<sup>` 等少数标签（和 Matrix 消息相同的写法，其它 HTML 原样显示）；`>` 引用（可以嵌套）、`-` / `1.` 列表（行首多两个空格是下一级）、`- [ ]` / `- [x]` 待办、GFM 表格（`| :---: |` 设置对齐）、```` ``` ```` 代码块（可写语言名）、`<details><summary>标题</summary> … </details>` 可折叠区块、`---` 分隔线。
   - **分页**：单独一行 `=== 分页 ===` 或 `=== 分页：页面标题 ===` 把主页分成多页，查看时上方有页面按钮（标题取这一行或这一页的第一个标题），下方有“上一页 / 下一页”。编辑时预览跟随光标所在的页。

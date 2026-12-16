@@ -119,7 +119,7 @@ class Website240Test(previous.Website230Test):
         self.web.store.save_settings("Alex", {**settings, "viewer": {"background": "#ff8800", "pose": "wave"}})
         mine = await self.api(alex, "GET", "/api/widget/social_profile")
         self.assertEqual([(1, True), (2, True), (3, False)], [(s["slot"], s["empty"]) for s in mine["cssSlots"]])
-        self.assertIn("{{skin_3D}}", mine["template"])
+        self.assertNotIn("{{skin_3D}}", mine["template"])    # social 1.5.0: the popup's side column shows the 3D skin
         await self.api(alex, "PUT", S + "profile", {"markdown": "看 {{skin_3D}}", "gender": "secret", "status": "",
                                                      "cssSlot": 4}, expect=400)
         await self.api(alex, "PUT", S + "profile", {"markdown": "看 {{skin_3D}}", "gender": "secret", "status": "",
@@ -131,4 +131,5 @@ class Website240Test(previous.Website230Test):
         # saving without cssSlot (an older page) keeps the choice
         await self.api(alex, "PUT", S + "profile", {"markdown": "没有 3D", "gender": "secret", "status": ""})
         view = await self.api(steve, "GET", S + "profile/Alex")
-        self.assertEqual(({}, True), (view["skin3d"], "#102030" in view["css"]))
+        # social 1.5.0: the side column's 3D skin (on by default) needs the settings without {{skin_3D}} too
+        self.assertEqual(({"background": "#ff8800", "pose": "wave"}, True), (view["skin3d"], "#102030" in view["css"]))

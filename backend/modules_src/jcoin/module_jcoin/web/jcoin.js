@@ -235,14 +235,15 @@ function taskDialog(data, task, done) {
     const box = el("input", { type: "checkbox", value: id });
     box.checked = chosen.has(id);
     const server = data.servers.find((s) => s.id === id);
-    return el("label", { class: "check" }, box, server ? `${server.name}（${id}）` + (server.supported ? "" : " · 插件不支持") : `${id}（未连接）`);
+    const note = !server ? "（未连接）" : server.online === false ? " · 离线" : server.supported ? "" : " · 插件不支持";
+    return el("label", { class: "check" }, box, server ? `${server.name}（${id}）${note}` : `${id}${note}`);
   });
   const dates = el("textarea", { rows: "2", maxlength: "2000", placeholder: "留空：一直开放。例如 12-24~12-26（每年）、2027-01-01、2027-02-16~2027-02-20，用逗号或换行隔开" });
   dates.value = task ? task.dates || "" : "";
   const commands = codeEditor({ value: task ? task.commands || "" : "", language: "commands", rows: 7,
     placeholder: "完成后由控制台执行的命令（可以不写）。点“放入命令示例”看写法。" });
   const commandServer = el("select", { "aria-label": "执行命令的服务器" }, el("option", { value: "", text: "完成任务的那台服务器" }),
-    ...data.servers.map((s) => el("option", { value: s.id, text: `${s.name}（${s.id}）` })));
+    ...data.servers.map((s) => el("option", { value: s.id, text: `${s.name}（${s.id}）` + (s.online === false ? " · 离线" : "") })));
   commandServer.value = task ? task.commandServer || "" : "";
   if (task && task.commandServer && commandServer.value !== task.commandServer)
     commandServer.append(el("option", { value: task.commandServer, text: `${task.commandServer}（未连接）`, selected: "" }));
@@ -316,8 +317,10 @@ function renderAdmin(data, { reload } = {}) {
     const tax = el("input", { type: "number", min: "0", max: "100", step: "0.01", value: String(data.taxPercent), style: "width:7em" });
     const message = el("p", { class: "muted small", role: "status" });
     const servers = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "任务检测 / 变量" })),
-      ...data.servers.map((s) => el("tr", {}, el("td", { text: s.name }),
-        el("td", { class: s.error ? "error" : s.supported ? "" : "muted", text: s.error || (s.supported ? "支持" : "插件版本过旧（需要 2.0.0-alpha.2+）") }))));
+      ...data.servers.map((s) => el("tr", { class: s.online === false ? "muted" : "" }, el("td", { text: s.name }),
+        el("td", { class: s.error ? "error" : s.supported ? "" : "muted", text: s.online === false
+          ? "离线：恢复连接后继续检测" + (s.lastSeen ? `（上次连接 ${time(Date.parse(s.lastSeen))}）` : "")
+          : s.error || (s.supported ? "支持" : "插件版本过旧（需要 2.0.0-alpha.2+）") }))));
     return el("div", { class: "stack" },
       el("label", { class: "row" }, "代币名称", coin),
       el("label", { class: "row" }, "转账税率 %", tax),
@@ -329,7 +332,7 @@ function renderAdmin(data, { reload } = {}) {
           message.textContent = "已保存，游戏内变量随即更新。";
         } catch (error) { message.textContent = error.message; }
       } })), message,
-      el("h3", { text: "服务器" }), data.servers.length ? servers : el("p", { class: "muted small", text: "没有连接的服务器（需要 module_MCserver）。" }),
+      el("h3", { text: "服务器" }), data.servers.length ? servers : el("p", { class: "muted small", text: "没有服务器（需要 module_MCserver）。" }),
       el("div", { class: "row gap" },
         el("span", { class: "muted small", text: data.lastCheck ? `上次检测 ${time(data.lastCheck)}` : "还没有检测过" }),
         el("button", { type: "button", class: "ghost small", text: "立即检测", onclick: async (event) => {
@@ -383,7 +386,8 @@ function renderAdmin(data, { reload } = {}) {
           task.enabled ? null : el("span", { class: "badge warn", text: "未启用" }),
           task.error ? el("span", { class: "badge warn", text: "条件有误" }) : null,
           task.dates ? el("span", { class: "badge", title: task.dates, text: "限时" }) : null,
-          task.servers && task.servers.length ? el("span", { class: "badge", text: task.servers.join(" / ") }) : null,
+          task.servers && task.servers.length ? el("span", { class: "badge", title: task.servers.join(" / "),
+            text: task.servers.map((id) => (data.servers.find((s) => s.id === id) || {}).name || id).join(" / ") }) : null,
           task.commands && task.commands.trim() ? el("span", { class: "badge", text: "奖励命令" }) : null),
         el("div", { class: task.error ? "error small" : "muted small", text: task.error || `${task.updatedBy} · ${time(task.updated)}` })),
       el("span", { class: "skin-actions" },

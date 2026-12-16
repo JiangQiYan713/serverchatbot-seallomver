@@ -86,8 +86,16 @@ function itemIcon(item, onFail) {
 
 function showTooltip(item, anchor) {
   if (!tooltip) tooltip = el("div", { class: "item-tooltip", role: "tooltip" });
-  // An open window (Slimefun backpack, shulker box) is drawn above the page: the tooltip has to be inside it.
-  const host = anchor.closest("dialog") || document.body;
+  // An open window (Slimefun backpack, shulker box, a profile) is drawn above the page: the tooltip has to be
+  // inside it. A profile with its own CSS (module_social) is a Shadow DOM inside the <dialog>, which
+  // closest() cannot see past: look outside each shadow root too.
+  let host = null;
+  for (let node = anchor; node && !host; ) {
+    host = node.closest("dialog");
+    const root = node.getRootNode();
+    node = root instanceof ShadowRoot ? root.host : null;
+  }
+  host = host || document.body;
   if (tooltip.parentNode !== host) host.append(tooltip);
   const lines = [el("strong", { class: item.glint ? "enchanted" : "", text: item.label })];
   for (const name of item.effectNames || []) lines.push(el("span", { class: "effect", text: name }));
