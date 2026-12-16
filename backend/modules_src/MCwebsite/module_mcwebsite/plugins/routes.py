@@ -8,7 +8,7 @@ from aiohttp import web
 
 from ..core.http import ApiError
 from ..core.records import Session
-from .catalog import CATEGORY_NAMES, classify, dynmap_addons
+from .catalog import CATEGORY_NAMES, REQUIRED_BY_ROLE, classify, dynmap_addons
 from .latest import compare
 
 
@@ -30,12 +30,26 @@ class PluginRoutes:
         self._plugin_reports[server["serverId"]] = (asyncio.get_running_loop().time(), report)
         return report
 
-    def _plugin_rows(self, report: dict[str, Any], placeholder_plugins: set[str]) -> list[dict[str, Any]]:
+    def _server_roles(self, networks: list[dict[str, Any]]) -> dict[str, str]:
+        """server id → proxy / auth / sub (others are standalone "server")."""
+        roles: dict[str, str] = {}
+        auth = self.auth_server()
+        for network in networks:
+            roles[network["proxyId"]] = "proxy"
+            for sub in network["servers"]:
+                if sub.get("serverId"):
+                    is_auth = sub.get("authServer")
+                    if is_auth is None:   # no AuthMeBungee on the proxy: the website's login server
+                        is_auth = auth is not None and auth["serverId"] == sub["serverId"]
+                    roles[sub["serverId"]] = "auth" if is_auth else "sub"
+        return roles
+
+    def _plugin_rows(self, report: dict[str, Any], placeholder_plugins: set[str], role: str = "server") -> list[dict[str, Any]]:
         rows = []
         for plugin in report.get("plugins") or []:
             if not isinstance(plugin, dict):
                 continue
-            category, use = classify(plugin, placeholder_plugins)
+            category, use = classify(plugin, placeholder_plugins, role)
             latest = self.latest_versions.known(plugin) if self.options.plugins_check_latest else None
             row = {
                 "name": plugin.get("name"), "version": plugin.get("version"),
@@ -46,7 +60,8 @@ class PluginRoutes:
             if latest and latest.get("version"):
                 row["latest"] = {"version": latest["version"], "url": latest.get("url", ""),
                                  "source": latest.get("source", ""), "prerelease": bool(latest.get("prerelease")),
-                                 "status": compare(str(plugin.get("version", "")), str(latest["version"]))}
+                                 "status": compare(str(plugin.get("version", "")), str(latest["version"])),
+                                 "checked": latest.get("checked", 0)}
             elif latest and latest.get("error"):
                 row["latest"] = {"error": latest["error"]}
             if self.options.plugins_check_latest and self.latest_versions.checking(plugin):
@@ -71,48 +86,64 @@ class PluginRoutes:
             return session.server_op(server["serverId"])
 
         servers = [s for s in self._servers() if visible(s)]
+        roles = self._server_roles(networks)
         reports = await asyncio.gather(*(self.server_plugins(s) for s in servers))
         result = []
         everything: list[dict[str, Any]] = []
         for server, report in zip(servers, reports):
+            role = roles.get(server["serverId"], "server")
             entry = {"id": server["serverId"], "name": server["displayName"],
                      "plugin": server.get("pluginVersion", ""), "platform": server.get("platform", ""),
-                     "role": server.get("role", "server")}
+                     "role": server.get("role", "server"), "kind": role}
             if "error" in report:
                 entry["error"] = report["error"]
                 entry["plugins"] = [
                     {"name": name, "version": version or "", "enabled": bool(version),
-                     "category": classify({"name": name}, placeholder_plugins)[0],
-                     "use": classify({"name": name}, placeholder_plugins)[1]}
+                     "category": classify({"name": name}, placeholder_plugins, role)[0],
+                     "use": classify({"name": name}, placeholder_plugins, role)[1]}
                     for name, version in (server.get("integrations") or {}).items()
                 ]
             else:
                 entry["minecraft"] = report.get("minecraftVersion", "")
                 entry["software"] = report.get("server", "")
-                entry["plugins"] = self._plugin_rows(report, placeholder_plugins)
+                entry["plugins"] = self._plugin_rows(report, placeholder_plugins, role)
                 everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
-                missing = [n for n in ("AuthMe", "PlaceholderAPI")
-                           if not any(p["name"] == n and p["enabled"] for p in entry["plugins"])]
-                # AuthMe / PlaceholderAPI are sub-server plugins: not expected on a proxy
-                entry["missingRequired"] = [] if entry["role"] == "proxy" else missing
+                entry["missingRequired"] = [n for n in REQUIRED_BY_ROLE[role]
+                                            if not any(p["name"] == n and p["enabled"] for p in entry["plugins"])]
             result.append(entry)
-        checking = 0
-        if self.options.plugins_check_latest:
-            self.latest_versions.schedule(everything)
-            checking = sum(1 for p in everything if self.latest_versions.checking(p))
+        # latest versions are only looked up when asked (POST /api/plugins/check), 2.7.0
+        checking = sum(1 for p in everything if self.latest_versions.checking(p)) if self.options.plugins_check_latest else 0
         shown = {s["serverId"] for s in servers}
         nets = [{"id": n["proxyId"], "name": n["displayName"], "online": n["online"],
                  "servers": [{"name": sub["name"], "displayName": sub["displayName"], "id": sub.get("serverId"),
-                              "plugin": bool(sub.get("pluginOnline")), **self.sub_server_view(sub)}
+                              "plugin": bool(sub.get("pluginOnline")), "priority": sub.get("priority", -1),
+                              "authServer": sub.get("authServer"), **self.sub_server_view(sub)}
                              for sub in n["servers"]]}
                 for n in networks if n["proxyId"] in shown or any(sub.get("serverId") in shown for sub in n["servers"])]
         return {"servers": result, "networks": nets, "categories": CATEGORY_NAMES,
                 "checkLatest": self.options.plugins_check_latest, "checking": checking}
 
     async def check_plugins(self, request: web.Request) -> web.StreamResponse:
-        """Looks every plugin up again, ignoring the cache."""
+        """Looks plugins up again, ignoring the cache: all of them, those of one server
+        (``{"server": id}``) or one plugin (``{"server": id, "plugin": name}``)."""
         session = await self._refresh_role(self._require(request, player=True))
-        servers = [s for s in self._servers() if session.server_op(s["serverId"])]
+        try:
+            body = await request.json() if request.can_read_body else {}
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        only_server, only_plugin = str(body.get("server") or ""), str(body.get("plugin") or "")
+        networks = {n["proxyId"]: n for n in self.networks()}
+
+        def allowed(server: dict[str, Any]) -> bool:
+            if session.server_op(server["serverId"]):
+                return True
+            subs = networks.get(server["serverId"], {}).get("servers") or []
+            return any(sub.get("serverId") and session.server_op(sub["serverId"]) for sub in subs)
+
+        servers = [s for s in self._servers() if allowed(s)]
+        if only_server:
+            servers = [s for s in servers if s["serverId"] == only_server]
         if not servers:
             raise ApiError(403, "只有服务器的 OP 可以检查插件")
         if not self.options.plugins_check_latest:
@@ -120,7 +151,10 @@ class PluginRoutes:
         everything = []
         for server in servers:
             report = await self.server_plugins(server)
-            everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)]
+            everything += [p for p in report.get("plugins") or [] if isinstance(p, dict)
+                           and (not only_plugin or p.get("name") == only_plugin)]
+        if only_plugin and not everything:
+            raise ApiError(404, f"没有找到插件 {only_plugin}")
         started = self.latest_versions.schedule(everything, force=True)
         return web.json_response({"ok": True, "started": started})
 

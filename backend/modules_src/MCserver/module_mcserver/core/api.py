@@ -72,12 +72,13 @@ class MinecraftAPI:
         for server in self._module.database.all_servers():
             result.append({"serverId": server.server_id, "displayName": server.display_name or server.server_id,
                            "online": server.server_id in online, "enabled": bool(server.enabled),
-                           "lastSeen": server.last_seen})
+                           "lastSeen": server.last_seen, "relayGroup": getattr(server, "relay_group", "")})
         listed = {s["serverId"] for s in result}
         for server_id, info in online.items():
             if server_id not in listed:
                 result.append({"serverId": server_id, "displayName": info.get("displayName") or server_id,
-                               "online": True, "enabled": True, "lastSeen": None})
+                               "online": True, "enabled": True, "lastSeen": None,
+                               "relayGroup": info.get("relayGroup", "")})
         # 1.7.0: role "proxy" / "server" and the connected proxy a sub-server belongs to
         module = self._module
         proxies = {n["proxyId"] for n in module.networks()} if hasattr(module, "networks") else set()
@@ -85,6 +86,22 @@ class MinecraftAPI:
             entry["role"] = "proxy" if entry["serverId"] in proxies else "server"
             entry["proxiedBy"] = module._proxied_by(entry["serverId"]) if hasattr(module, "_proxied_by") else None
         return result
+
+    def groups(self) -> list[dict[str, Any]]:
+        """1.9.0+: the relay groups (互通组): ``id`` (the relay_group servers are registered with,
+        never changes), ``name`` (set by the owner, else the id), ``matrix`` (the backend's own group,
+        the one the Matrix room is in) and ``servers`` (registered server ids in it). The backend's
+        group is always listed, first."""
+        return self._module.relay_groups()
+
+    def rename_group(self, group_id: str, name: str) -> None:
+        """1.9.0+: the display name of a relay group; "" goes back to the id. ValueError when
+        no registered server uses the group (and it is not the backend's)."""
+        self._module.rename_relay_group(group_id, name)
+
+    def group_name(self, group_id: str) -> str:
+        """1.9.0+: the display name of a relay group (its id when not named)."""
+        return self._module.relay_group_name(group_id)
 
     def networks(self) -> list[dict[str, Any]]:
         """1.7.0+: BungeeCord / Waterfall proxies running the proxy edition, connected or not:
@@ -94,7 +111,10 @@ class MinecraftAPI:
         = the registered server with the Paper plugin that is this sub-server, or None, and
         ``pluginOnline``; 1.8.3+: ``reachable`` (the proxy's ping, None when unknown), ``pingMs``,
         ``pingError`` and ``state``: ok / unreachable / no_plugin / plugin_offline / down / unknown,
-        see bridge.proxy.sub_server_state). Players are only known while the proxy is connected."""
+        see bridge.proxy.sub_server_state; 1.9.0+: ``priority`` (position in the proxy's listener
+        priorities, the order players are sent to, -1 = not listed) and ``authServer`` (listed in
+        AuthMeBungee's authServers; None when AuthMeBungee is not on the proxy); the network has
+        ``relayGroup``). Players are only known while the proxy is connected."""
         return self._module.networks()
 
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:

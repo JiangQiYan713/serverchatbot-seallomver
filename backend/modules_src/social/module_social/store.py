@@ -121,7 +121,16 @@ ADDED_COLUMNS = [
     ("teams", "approval", "INTEGER NOT NULL DEFAULT 0"),
     # 1.5: the 3D skin in the profile popup's side column
     ("profiles", "show_skin", "INTEGER NOT NULL DEFAULT 1"),
+    # 1.7: the relay group (互通组) a public-channel line belongs to; '' = from before 1.7
+    ("messages", "route", "TEXT NOT NULL DEFAULT ''"),
 ]
+
+
+def _routes(where: list[str], args: list[Any], routes: list[str] | None) -> None:
+    """Only messages of these relay groups (public channel, 1.7)."""
+    if routes is not None:
+        where.append(f"route IN ({', '.join('?' * len(routes))})")
+        args.extend(routes)
 
 
 class SocialStore(TeamStore):
@@ -387,24 +396,25 @@ class SocialStore(TeamStore):
     # ------------------------------------------------------------ messages
 
     def add_message(self, channel_id: int, sender: str, kind: str, html: str, plain: str, *, server: str = "",
-                    extra: dict[str, Any] | None = None) -> int:
+                    extra: dict[str, Any] | None = None, route: str = "") -> int:
         now = time.time()
         with self.db:
             cursor = self.db.execute(
-                "INSERT INTO messages (channel_id, sender, sender_name, kind, html, plain, server, created, updated, extra) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages (channel_id, sender, sender_name, kind, html, plain, server, created, updated, extra, route) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (channel_id, sender.casefold(), sender, kind, html, plain, server, now, now,
-                 json.dumps(extra or {}, ensure_ascii=False)))
+                 json.dumps(extra or {}, ensure_ascii=False), route))
         return int(cursor.lastrowid)
 
     def message(self, message_id: int) -> dict[str, Any] | None:
         return self._one("SELECT * FROM messages WHERE id = ?", (message_id,))
 
     def messages(self, channel_id: int, *, after: int = 0, before: int = 0, since: float = 0.0, limit: int = 50,
-                 until: float = 0.0, from_time: float = 0.0) -> list[dict[str, Any]]:
+                 until: float = 0.0, from_time: float = 0.0, routes: list[str] | None = None) -> list[dict[str, Any]]:
         """Newest ``limit`` (before an id), or newer than ``after``, or changed since ``since``;
         ``until`` / ``from_time`` cut by creation time (bans, team membership)."""
         where, args = ["channel_id = ?"], [channel_id]
+        _routes(where, args, routes)
         if after:
             where.append("id > ?")
             args.append(after)
@@ -426,9 +436,11 @@ class SocialStore(TeamStore):
         return rows if order == "ASC" else list(reversed(rows))
 
     def search_messages(self, channel_id: int, *, sender: str = "", text: str = "", kind: str = "",
-                        start: float = 0.0, end: float = 0.0, until: float = 0.0, limit: int = 200) -> list[dict[str, Any]]:
+                        start: float = 0.0, end: float = 0.0, until: float = 0.0, limit: int = 200,
+                        routes: list[str] | None = None) -> list[dict[str, Any]]:
         """Newest first. ``text`` only matches messages that were not deleted."""
         where, args = ["channel_id = ?"], [channel_id]
+        _routes(where, args, routes)
         if sender:
             where.append("sender = ?")
             args.append(sender.casefold())
@@ -449,13 +461,17 @@ class SocialStore(TeamStore):
             args.append(until)
         return self._all(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", (*args, limit))
 
-    def has_messages(self, channel_id: int, *, below: int = 0, above: int = 0, until: float = 0.0) -> bool:
+    def has_messages(self, channel_id: int, *, below: int = 0, above: int = 0, until: float = 0.0,
+                     routes: list[str] | None = None) -> bool:
+        where, args = ["channel_id = ?"], [channel_id]
+        _routes(where, args, routes)
         if below:
-            row = self.db.execute("SELECT 1 FROM messages WHERE channel_id = ? AND id < ? LIMIT 1", (channel_id, below))
+            where.append("id < ?")
+            args.append(below)
         else:
-            row = self.db.execute("SELECT 1 FROM messages WHERE channel_id = ? AND id > ? AND (? = 0 OR created <= ?) LIMIT 1",
-                                  (channel_id, above, until, until))
-        return row.fetchone() is not None
+            where.append("id > ? AND (? = 0 OR created <= ?)")
+            args += [above, until, until]
+        return self.db.execute(f"SELECT 1 FROM messages WHERE {' AND '.join(where)} LIMIT 1", tuple(args)).fetchone() is not None
 
     def all_messages(self, channel_id: int, *, from_time: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:
         where, args = ["channel_id = ?"], [channel_id]
@@ -483,10 +499,10 @@ class SocialStore(TeamStore):
     def history(self, message_id: int) -> list[dict[str, Any]]:
         return self._all("SELECT at, actor, action, html FROM message_history WHERE message_id = ? ORDER BY id", (message_id,))
 
-    def unread(self, channel_id: int, name: str, last_read: int) -> int:
-        row = self.db.execute("SELECT COUNT(*) FROM messages WHERE channel_id = ? AND id > ? AND sender != ? "
-                              "AND deleted = 0", (channel_id, last_read, name.casefold())).fetchone()
-        return int(row[0])
+    def unread(self, channel_id: int, name: str, last_read: int, routes: list[str] | None = None) -> int:
+        where, args = ["channel_id = ? AND id > ? AND sender != ? AND deleted = 0"], [channel_id, last_read, name.casefold()]
+        _routes(where, args, routes)
+        return int(self.db.execute(f"SELECT COUNT(*) FROM messages WHERE {' AND '.join(where)}", tuple(args)).fetchone()[0])
 
     def last_message(self, channel_id: int) -> dict[str, Any] | None:
         return self._one("SELECT * FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT 1", (channel_id,))

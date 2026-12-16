@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.7.0 - 2026-12-16
+
+Stable release. Shell and plugin 2.7.0, module_MCserver 1.9.0,
+module_MCwebsite 2.7.0, module_social 1.7.0.
+
+- Plugin 2.7.0 (proxy edition): every 30 seconds reads the listeners'
+  `priorities` from BungeeCord's config.yml and `authServers` /
+  `allServersAreAuthServers` from `plugins/AuthMeBungee/config.yml` (nothing
+  else of it), and reports each sub-server's `priority` and `authServer`.
+  AuthMeBungee is listed in the proxy's integrations.
+- module_MCserver 1.9.0: `networks()` has `priority`, `authServer` and the
+  network's `relayGroup`; servers have `relayGroup`; new `groups()`,
+  `rename_group()`, `group_name()` (relay groups keep their id, the owner can
+  give them a display name); console `server group [<group> <name>]`.
+- module_MCwebsite 2.7.0: website login picks AuthMeBungee's auth servers
+  first, in the proxy's priority order. The plugin check has two columns
+  (server list, plugin details), keeps the category filter, judges required
+  plugins by role (proxy: AuthMeBungee + SkinsRestorer; auth servers and
+  standalone servers: AuthMe + PlaceholderAPI; other sub-servers:
+  PlaceholderAPI) and looks up latest versions only when asked (all, or one
+  plugin with its own "检查" button).
+- module_social 1.7.0: one public-channel view per relay group, picked in the
+  channel's top bar; website messages and red packets go only to that group's
+  servers; game lines are filed under their server's group (older lines are in
+  the backend's group). Elevated owners can rename a group.
+
 ## 2.6.2 - 2026-12-16
 
 Stable release. Shell and plugin 2.6.2, module_MCserver 1.8.3,

@@ -58,8 +58,9 @@ class PacketRoutes:
             raise self.error(409, str(error)) from error
         store = self.store
         packet_id = store.add_red_packet(viewer.name.casefold(), sent, amounts, str(mode), float(sigma))
+        group, _routes = self.public_group(channel, data)
         message_id = store.add_message(channel["id"], viewer.name, "redpacket", text, _plain,
-                                       extra={"packet": packet_id})
+                                       extra={"packet": packet_id}, route=group)
         store.set_packet_message(packet_id, message_id)
         if channel["kind"] == "public" and store.member(channel["id"], viewer.name) is None:
             store.join(channel["id"], viewer.name)

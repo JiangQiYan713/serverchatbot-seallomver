@@ -18,6 +18,8 @@ USAGE = (
     "  server modify <id> token [新token]     不填则随机生成；旧 token 立即失效",
     "  server modify <id> group <互通组>",
     "  server remove <id> confirm",
+    "  server group                           列出互通组和名称",
+    "  server group <互通组> <名称>            互通组的显示名称（网页公共频道等），写 - 恢复为互通组本身",
 )
 MIN_TOKEN = 16
 MAX_NAME = 64
@@ -61,6 +63,17 @@ class ServerConsole:
                 await self._server_token(rest[0], rest[2] if len(rest) == 3 else None)
             else:
                 self._say(*USAGE)
+        elif action == "group" and not rest:
+            for group in self.relay_groups():
+                mark = "（后台 / Matrix）" if group["matrix"] else ""
+                self._say(f"  {group['id']}{mark}  名称：{group['name']}  服务器：{'、'.join(group['servers']) or '无'}")
+        elif action == "group" and len(rest) == 2:
+            try:
+                self.rename_relay_group(rest[0], "" if rest[1] == "-" else rest[1])
+            except ValueError as error:
+                self._say(str(error))
+            else:
+                self._say(f"互通组 {rest[0]} 的名称：{self.relay_group_name(rest[0])}")
         elif action == "remove" and len(rest) in (1, 2):
             await self._server_remove(rest[0], len(rest) == 2 and rest[1].lower() == "confirm")
         else:

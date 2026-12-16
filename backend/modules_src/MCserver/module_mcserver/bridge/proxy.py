@@ -42,7 +42,13 @@ def _clean_sub_servers(raw: Any) -> list[dict[str, Any]]:
         players = item.get("players")
         reachable = item.get("reachable")
         ping = item.get("pingMs")
+        priority = item.get("priority")
+        auth = item.get("authServer")
         result.append({
+            # 2.7.0 proxies: position in the listeners' priorities (join order, -1 = not listed)
+            # and whether AuthMeBungee lists it in authServers (None: AuthMeBungee not installed)
+            "priority": priority if isinstance(priority, int) and not isinstance(priority, bool) else -1,
+            "authServer": auth if isinstance(auth, bool) else None,
             # 2.6.2 proxies: can the proxy reach it (server list ping); None = not known
             "reachable": reachable if isinstance(reachable, bool) else None,
             "pingMs": ping if isinstance(ping, int) and not isinstance(ping, bool) and ping >= 0 else None,
@@ -232,6 +238,8 @@ class ProxyNetwork:
                     "onlineCount": len(sub["players"]) if online else 0,
                     "serverId": linked,
                     "pluginOnline": plugin_online,
+                    "priority": sub["priority"],
+                    "authServer": sub["authServer"],
                 })
             result.append({
                 "proxyId": proxy_id,
@@ -242,5 +250,6 @@ class ProxyNetwork:
                 "onlineCount": sum(s["onlineCount"] for s in subs),
                 "lastSeen": proxy.last_seen if proxy else None,
                 "servers": subs,
+                "relayGroup": proxy.relay_group if proxy else "",
             })
         return result

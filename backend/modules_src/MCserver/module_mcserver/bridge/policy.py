@@ -85,6 +85,7 @@ class PluginServices:
                 # 1.7.0: "proxy" for a BungeeCord proxy; proxiedBy: the connected proxy of its network
                 "role": "proxy" if self._is_proxy(server_id) else "server",
                 "proxiedBy": self._proxied_by(server_id),
+                "relayGroup": server.relay_group if server is not None else "",   # 1.9.0
             })
         return result
 

@@ -2,7 +2,7 @@
 // 默认只加载最近 100 条，滚动到顶部时自动加载更早的 100 条，直到网页保留的最早消息。
 "use strict";
 import { el, openDialog, time } from "/assets/js/core.js";
-import { avatar, call, confirmDialog, confirmed, download, errorDialog, nameLink, richNode } from "./common.js";
+import { avatar, call, confirmDialog, confirmed, download, errorDialog, nameLink, promptDialog, richNode } from "./common.js";
 import { MOJANGLES_EMOJI, composer } from "./composer.js";
 
 // ------------------------------------------------------------------ 聊天视图
@@ -71,7 +71,7 @@ function redPacketDialog(state, refresh) {
     el("p", { class: "muted small", text: `发出后立即从你的余额扣除（含税）；${state.refundHours} 小时内没领完的部分退还给你（税不退）。` }));
   view.foot.append(el("button", { type: "button", text: "发红包", onclick: async () => {
     try {
-      await call("POST", `channel/${state.id}/redpacket`, { count: Math.floor(Number(count.value)), total: Math.floor(Number(total.value)),
+      await call("POST", `channel/${state.id}/redpacket`, { group: publicGroup, count: Math.floor(Number(count.value)), total: Math.floor(Number(total.value)),
         mode: mode.value, sigma: sigma.value === "" ? null : Number(sigma.value), text: text.value });
       view.close(); refresh();
     } catch (error) { note.textContent = error.message; }
@@ -129,6 +129,14 @@ function moderationDialog(state) {
 
 // ------------------------------------------------------------------ 筛选
 
+// 公共频道按互通组分开（1.7）：顶栏选择互通组，只看这个组的跨服消息；发言也只发到这个组的服务器。
+let publicGroup = "";
+const withGroup = (state, path, extra = "") => {
+  if (state.kind !== "public" || !publicGroup) return path + (extra ? `?${extra}` : "");
+  const query = `group=${encodeURIComponent(publicGroup)}`;
+  return `${path}?${extra ? extra + "&" : ""}${query}`;
+};
+
 function filterDialog(state, jump) {
   const view = openDialog(`${state.title} · 筛选`, { wide: true });
   const sender = el("input", { placeholder: "玩家名（留空 = 所有人）", maxlength: "32", "aria-label": "发言人" });
@@ -152,7 +160,7 @@ function filterDialog(state, jump) {
     if (to.value) query.set("to", String(new Date(to.value + "T23:59:59").getTime()));
     results.replaceChildren(el("p", { class: "muted small", text: "查找中…" }));
     try {
-      const data = await call("GET", `channel/${state.id}/search?${query}`);
+      const data = await call("GET", withGroup(state, `channel/${state.id}/search`, String(query)));
       if (!data.messages.length) { results.replaceChildren(el("p", { class: "muted small", text: "没有找到。" })); return; }
       results.replaceChildren(el("p", { class: "muted small", text: data.more ? `显示最近的 ${data.messages.length} 条，缩小范围可以看到更早的。` : `共 ${data.messages.length} 条。` }),
         ...data.messages.map((m) => el("div", { class: "social-search-row" },
@@ -273,6 +281,24 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     if (added) markRead();
     if (data.channel) { const changed = JSON.stringify(data.channel) !== JSON.stringify(state); state = data.channel; if (changed) drawChrome(); }
   };
+  const groupPicker = () => {
+    const groups = state.kind === "public" ? state.groups || [] : [];
+    if (!groups.some((g) => g.id === publicGroup)) publicGroup = (groups.find((g) => g.matrix) || groups[0] || { id: "" }).id;
+    if (groups.length < 2 && !state.canRenameGroups) return null;
+    const label = (g) => (g.name || g.id || "公共频道") + (g.unread && g.id !== publicGroup ? `（${g.unread}）` : "");
+    const select = groups.length > 1 ? el("select", { class: "social-group-select", "aria-label": "互通组", title: "选择互通组：只看这个组的跨服消息",
+      onchange: () => { publicGroup = select.value; start(); } },
+    ...groups.map((g) => el("option", { value: g.id, text: label(g), selected: g.id === publicGroup ? "" : null }))) : null;
+    const rename = state.canRenameGroups ? el("button", { type: "button", class: "ghost small", text: "✎", title: "修改互通组名称（owner）",
+      onclick: async () => {
+        const current = groups.find((g) => g.id === publicGroup);
+        const name = await promptDialog("互通组名称", `互通组 ${publicGroup} 的显示名称（留空恢复为 ${publicGroup}；互通组本身不变）`,
+          { value: current && current.name !== current.id ? current.name : "", maxLength: 32, ok: "保存" });
+        if (name === null) return;
+        try { await call("PUT", "groups", { id: publicGroup, name: name.trim() }); refresh(); } catch (error) { errorDialog(error); }
+      } }) : null;
+    return el("span", { class: "row gap social-group" }, select || el("span", { class: "muted small", text: label(groups[0] || {}) }), rename);
+  };
   const drawChrome = () => {
     const tools = el("span", { class: "row gap" },
       state.canRead ? el("button", { type: "button", class: "ghost small", text: "🔍 筛选", title: "按人、关键字 / 表情、红包或日期查找消息",
@@ -282,7 +308,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
         : null,
       state.canModerate ? el("button", { type: "button", class: "ghost small", text: "管理", onclick: () => moderationDialog(state) }) : null,
       state.canRead ? el("button", { type: "button", class: "ghost small", text: "导出", title: "导出聊天记录（HTML）", onclick: () => exportChannel(state.id, "html").catch(errorDialog) }) : null);
-    head.replaceChildren(...[el("strong", { text: state.title }),
+    head.replaceChildren(...[el("strong", { text: state.title }), groupPicker(),
       state.members !== undefined ? el("span", { class: "muted small", text: `${state.members} 人` }) : null,
       state.isAdmin && !state.joined && state.kind !== "dm" ? el("span", { class: "badge", text: "owner 查看" }) : null, tools]
       .filter(Boolean));
@@ -290,7 +316,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     foot.replaceChildren();
     if (state.canSend) {
       const box = composer({ maxChars: state.maxChars, onSend: async (html) => {
-        await call("POST", `channel/${state.id}/messages`, { html });
+        await call("POST", `channel/${state.id}/messages`, { html, group: publicGroup });
         if (newer) start(); else refresh();
       } });
       if (state.redPackets) box.toolbar.append(el("button", { type: "button", class: "ghost small", text: "🧧 红包", onclick: () => redPacketDialog(state, refresh) }));
@@ -302,7 +328,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
   const poll = async () => {
     if (stopped) return;
     if (!root.isConnected && since) { stopped = true; return; }
-    try { apply(await call("GET", `channel/${state.id}?since=${since}`), { poll: true }); }
+    try { apply(await call("GET", withGroup(state, `channel/${state.id}`, `since=${since}`)), { poll: true }); }
     catch (error) { if (!since) list.replaceChildren(el("p", { class: "error", text: error.message })); }
   };
   // Scrolled to the top: the 100 before; to the bottom after a jump: the 100 after.
@@ -311,7 +337,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     if (loading || !older) return;
     loading = true;
     try {
-      const data = await call("GET", `channel/${state.id}?before=${first}`);
+      const data = await call("GET", withGroup(state, `channel/${state.id}`, `before=${first}`));
       const height = list.scrollHeight, top = list.scrollTop;
       for (const m of data.messages) place(m);
       older = data.more;
@@ -323,7 +349,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     if (loading || !newer) return;
     loading = true;
     try {
-      const data = await call("GET", `channel/${state.id}?after=${last}`);
+      const data = await call("GET", withGroup(state, `channel/${state.id}`, `after=${last}`));
       for (const m of data.messages) place(m);
       if (!data.more) { newer = false; latest.hidden = true; markRead(); }
     } finally { loading = false; }
@@ -345,7 +371,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
   };
   const jump = async (id) => {
     try {
-      const data = await call("GET", `channel/${state.id}?around=${id}`);
+      const data = await call("GET", withGroup(state, `channel/${state.id}`, `around=${id}`));
       reset();
       for (const m of data.messages) place(m);
       older = data.older;
@@ -375,7 +401,7 @@ export function chatView(initial, { compact = false, onRead } = {}) {
       return;
     }
     try {
-      const data = await call("GET", `channel/${state.id}`);
+      const data = await call("GET", withGroup(state, `channel/${state.id}`));
       older = data.more;
       apply(data);
       edgeText();

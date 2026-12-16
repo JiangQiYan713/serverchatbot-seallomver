@@ -17,6 +17,7 @@ from ..binding.binding import Bindings
 from ..bridge.events import PlayerEvents
 from ..bridge.inbound import MatrixInbound
 from ..bridge.policy import PluginServices
+from ..bridge.groups import RelayGroups
 from ..bridge.proxy import ProxyNetwork
 from ..bridge.relay import ChatRelay
 from ..commands.avatar import AvatarCommands
@@ -43,7 +44,7 @@ from .shared import (
 )
 
 
-class MinecraftModule(ServerConsole, ProxyNetwork, PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
+class MinecraftModule(ServerConsole, RelayGroups, ProxyNetwork, PluginConnection, ServerHealth, ServerStartup, PlayerEvents, ChatRelay, MatrixInbound, PluginServices, Bindings, ReconnectGuard, MatrixCommands, OnlineCommands, ServerCommands, PingCommand, AvatarCommands, BridgeModule):
     def __init__(self, context: ModuleContext, settings: Settings, database: Database):
         super().__init__(context)
         self.settings = settings

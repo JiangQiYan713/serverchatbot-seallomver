@@ -31,10 +31,39 @@ OPTIONAL = {
 }
 CATEGORY_NAMES = {"required": "网页必选", "optional": "网页可选", "unrelated": "与网页无关"}
 
+# What a server is in the network (2.7.0): a standalone server, a BungeeCord proxy, a sub-server
+# AuthMeBungee lists in authServers ("auth"), or another sub-server ("sub"). All servers share one
+# AuthMe database (MariaDB / MySQL) and the proxy's SkinsRestorer storage.
+ROLE_RULES: dict[str, dict[str, tuple[str, str]]] = {
+    "proxy": {
+        "AuthMeBungee": ("required", "代理上的 AuthMe：跨服保持登录状态；它的 authServers 决定网页登录找哪台子服校验密码"),
+        "SkinsRestorer": ("required", "皮肤组件、服务器皮肤库（皮肤数据由代理统一管理）"),
+        "LuckPerms": ("optional", "跨服聊天里的权限组前缀"),
+        "AuthMe": ("unrelated", ""), "PlaceholderAPI": ("unrelated", ""),
+    },
+    "sub": {
+        "AuthMe": ("optional", "不是认证子服（AuthMeBungee 的 authServers）时可以不装；网页登录用认证子服"),
+        "SkinsRestorer": ("optional", "代理模式：皮肤由代理管理，子服装上后切服时刷新皮肤"),
+    },
+    "auth": {
+        "SkinsRestorer": ("optional", "代理模式：皮肤由代理管理，子服装上后切服时刷新皮肤"),
+    },
+}
+REQUIRED_BY_ROLE = {
+    "server": ("AuthMe", "PlaceholderAPI"),
+    "auth": ("AuthMe", "PlaceholderAPI"),
+    "sub": ("PlaceholderAPI",),
+    "proxy": ("AuthMeBungee", "SkinsRestorer"),
+}
 
-def classify(plugin: dict[str, Any], placeholder_plugins: set[str]) -> tuple[str, str]:
-    """(category, what the website uses it for)."""
+
+def classify(plugin: dict[str, Any], placeholder_plugins: set[str], role: str = "server") -> tuple[str, str]:
+    """(category, what the website uses it for) on a server with this role."""
     name = str(plugin.get("name", ""))
+    if name in ROLE_RULES.get(role, {}):
+        return ROLE_RULES[role][name]
+    if role == "proxy" and name != "MatrixChatBridge":
+        return "unrelated", ""
     if name in REQUIRED:
         return "required", REQUIRED[name]
     if name in OPTIONAL:

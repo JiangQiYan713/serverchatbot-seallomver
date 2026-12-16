@@ -206,6 +206,36 @@ class SocialModule(BridgeModule):
         known = self.server_directory().get(server_id)
         return str(known.get("displayName") or server_id) if known else server_id
 
+    # ------------------------------------------------------------ relay groups (1.7)
+
+    def channel_groups(self) -> list[dict[str, Any]]:
+        """The public channel has one view per relay group (互通组, module_MCserver 1.9.0+):
+        ``id``, ``name`` (the owner can rename it), ``matrix`` (the backend's own group, first).
+        Without module_MCserver 1.9.0 there is one group, id ""."""
+        minecraft = self.minecraft()
+        if minecraft is not None and hasattr(minecraft, "groups"):
+            groups = [{"id": g["id"], "name": g["name"], "matrix": bool(g.get("matrix"))} for g in minecraft.groups()]
+            if groups:
+                return groups
+        return [{"id": "", "name": "", "matrix": True}]
+
+    def default_group(self) -> str:
+        groups = self.channel_groups()
+        return next((g["id"] for g in groups if g["matrix"]), groups[0]["id"])
+
+    def group_routes(self, group: str) -> list[str]:
+        """Message routes shown in a group's view: lines from before 1.7 ('') are in the default group."""
+        return [group, ""] if group == self.default_group() else [group]
+
+    def server_group(self, server_id: str) -> str:
+        """The relay group a connected server is registered in (the default group when not known)."""
+        minecraft = self.minecraft()
+        if minecraft is not None:
+            for server in minecraft.servers():
+                if server.get("serverId") == server_id and server.get("relayGroup"):
+                    return str(server["relayGroup"])
+        return self.default_group()
+
     def bridge_settings(self) -> dict[str, dict[str, bool]]:
         """Every known server (connected with the feature, or configured before) → toGame / fromGame."""
         saved = self.store.bridge() if self.store is not None else {}
@@ -256,7 +286,7 @@ class SocialModule(BridgeModule):
             if not plain.strip():
                 return
             store.add_message(PUBLIC_CHANNEL, name, "game", html, plain, server=self.message_server(server_id, payload),
-                              extra={"text": str(payload.get("text", ""))[:4000]})
+                              extra={"text": str(payload.get("text", ""))[:4000]}, route=self.server_group(server_id))
         elif message_type == "social_whisper":
             target = str(payload.get("to", ""))
             if not PLAYER.fullmatch(target) or not store.friends(name, target):
@@ -273,15 +303,20 @@ class SocialModule(BridgeModule):
 
     # ------------------------------------------------------------ website → game
 
-    async def say_in_game(self, name: str, html: str) -> int:
-        """A public-channel line on the servers the moderators chose; returns how many servers."""
+    async def say_in_game(self, name: str, html: str, group: str | None = None) -> int:
+        """A public-channel line on the servers of that relay group (default: the backend's) the
+        moderators chose; returns how many servers."""
         minecraft = self.minecraft()
         if minecraft is None:
             return 0
         bridge = self.bridge_settings()
+        group = self.default_group() if group is None else group
+        default = self.default_group()
         sent = 0
         for server in self.social_servers():
             if not bridge.get(server["serverId"], {"toGame": True})["toGame"]:
+                continue
+            if (server.get("relayGroup") or default) != group:
                 continue
             try:
                 await minecraft.request(server["serverId"], "social.say", {

@@ -186,6 +186,16 @@ class ChannelRoutes:
             powers[sender] = self.power_of(channel, sender)
         return powers[sender]
 
+    def public_group(self, channel: dict[str, Any], source: dict[str, Any]) -> tuple[str, list[str] | None]:
+        """(relay group, message routes) a request on the public channel is about (?group= / "group"):
+        one view per 互通组 (1.7); other channels: ("", None)."""
+        if channel["kind"] != "public":
+            return "", None
+        wanted = str(source.get("group") or "")
+        ids = [g["id"] for g in self.module.channel_groups()]
+        group = wanted if wanted in ids else self.module.default_group()
+        return group, self.module.group_routes(group)
+
     def channel_state(self, channel: dict[str, Any], viewer: Any) -> dict[str, Any]:
         store = self.store
         member = store.member(channel["id"], viewer.name)
@@ -208,6 +218,12 @@ class ChannelRoutes:
         }
         if channel["kind"] == "public":
             state["members"] = sum(1 for m in store.members(channel["id"]) if not m["left_at"] and not m["banned_at"])
+            groups = self.module.channel_groups()
+            last_read = member["last_read"] if member else 0
+            state["groups"] = [{**g, "unread": store.unread(channel["id"], viewer.name, last_read, self.module.group_routes(g["id"]))
+                                if allowed and len(groups) > 1 else 0} for g in groups]
+            minecraft = self.module.minecraft()
+            state["canRenameGroups"] = self.is_owner(viewer) and minecraft is not None and hasattr(minecraft, "rename_group")
         return state
 
     def channel_widget(self, viewer: Any) -> dict[str, Any]:
@@ -287,8 +303,9 @@ class ChannelRoutes:
 
         now = time.time()
         after, before, since = int(number("after")), int(number("before")), number("since") / 1000
+        _group, routes = self.public_group(channel, query)
         rows = store.messages(channel["id"], after=after, before=before, since=since, limit=MAX_PAGE,
-                              until=until, from_time=from_time)
+                              until=until, from_time=from_time, routes=routes)
         power = self.power(channel, viewer)
         blocked = store.blocked_keys(viewer.name)
         powers: dict[str, int] = {}
@@ -319,14 +336,18 @@ class ChannelRoutes:
             target = int(query["around"])
         except ValueError as error:
             raise self.error(400, "消息编号无效") from error
-        before = store.messages(channel["id"], before=target + 1, limit=51, until=until, from_time=from_time)
-        after = store.messages(channel["id"], after=target, limit=50, until=until, from_time=from_time)
+        _group, routes = self.public_group(channel, query)
+        message = store.message(target)
+        if routes is not None and message is not None and message["channel_id"] == channel["id"] and message["route"] not in routes:
+            raise self.error(409, "这条消息在另一个互通组的频道里")
+        before = store.messages(channel["id"], before=target + 1, limit=51, until=until, from_time=from_time, routes=routes)
+        after = store.messages(channel["id"], after=target, limit=50, until=until, from_time=from_time, routes=routes)
         rows = before + after
         first = rows[0]["id"] if rows else target
         last = rows[-1]["id"] if rows else target
         return {"messages": self._views(channel, viewer, rows), "now": int(time.time() * 1000),
-                "older": store.has_messages(channel["id"], below=first),
-                "newer": store.has_messages(channel["id"], above=last, until=until),
+                "older": store.has_messages(channel["id"], below=first, routes=routes),
+                "newer": store.has_messages(channel["id"], above=last, until=until, routes=routes),
                 "channel": self.channel_state(channel, viewer)}
 
     def search(self, channel: dict[str, Any], viewer: Any, query: dict[str, str]) -> dict[str, Any]:
@@ -352,8 +373,9 @@ class ChannelRoutes:
         text = str(query.get("q", "")).strip()[:100]
         if not (sender or text or kind or stamp("from") or stamp("to")):
             raise self.error(400, "请至少填写一个条件")
+        _group, routes = self.public_group(channel, query)
         rows = store.search_messages(channel["id"], sender=sender, text=text, kind=kind, start=stamp("from"),
-                                     end=stamp("to"), until=until, limit=201)
+                                     end=stamp("to"), until=until, limit=201, routes=routes)
         views = self._views(channel, viewer, rows[:200], blocked=False)
         return {"messages": views, "more": len(rows) > 200}
 
@@ -369,10 +391,11 @@ class ChannelRoutes:
             raise self.error(400, str(error)) from error
         if channel["kind"] == "public" and store.member(channel["id"], viewer.name) is None:
             store.join(channel["id"], viewer.name)
-        message_id = store.add_message(channel["id"], viewer.name, "text", html, plain)
+        group, _routes = self.public_group(channel, data)
+        message_id = store.add_message(channel["id"], viewer.name, "text", html, plain, route=group)
         store.set_member(channel["id"], viewer.name, last_read=message_id)
         if channel["kind"] == "public":
-            self.module.context.spawn(self.module.say_in_game(viewer.name, html))
+            self.module.context.spawn(self.module.say_in_game(viewer.name, html, group))
         elif channel["kind"] == "dm" and channel["a"] != channel["b"]:
             other = channel["b"] if channel["a"] == viewer.name.casefold() else channel["a"]
             self.module.context.spawn(self.module.tell_in_game(viewer.name, store.name_of(other), html))
@@ -461,6 +484,24 @@ class ChannelRoutes:
         self.store.set_member(PUBLIC_CHANNEL, target, moderator=int(moderator))
         self.audit(viewer, "social.moderator", target, {"moderator": moderator})
         return {"ok": True}
+
+    async def handle_groups(self, method, parts, viewer, data, query):
+        """GET: the relay groups; PUT {"id", "name"} (owner): a group's display name ("" = its id)."""
+        if method == "PUT":
+            if not self.is_owner(viewer):
+                raise self.error(403, "只有 owner 可以修改互通组名称")
+            minecraft = self.module.minecraft()
+            if minecraft is None or not hasattr(minecraft, "rename_group"):
+                raise self.error(404, "需要 module_MCserver 1.9.0+ 才能修改互通组名称")
+            group_id, name = str(data.get("id") or ""), str(data.get("name") or "").strip()
+            try:
+                minecraft.rename_group(group_id, name)
+            except ValueError as error:
+                raise self.error(400, str(error)) from error
+            self.audit(viewer, "social.group", group_id, {"name": name})
+        elif method != "GET":
+            raise self.error(405, "不支持")
+        return {"groups": self.module.channel_groups()}
 
     async def handle_bridge(self, method, parts, viewer, data, query):
         channel = self.store.channel(PUBLIC_CHANNEL)

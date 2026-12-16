@@ -51,6 +51,7 @@ ACTIONS = {
     "social.ban": "频道拉黑 / 解除拉黑",
     "social.hide": "隐藏他人的频道消息",
     "social.bridge": "修改公共频道的服务器桥接",
+    "social.group": "修改互通组名称",
     "social.team": "管理团队（解散、贡献库记录）",
 }
 

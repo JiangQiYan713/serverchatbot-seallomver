@@ -70,6 +70,7 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
     /** 2.6.2: can the proxy reach each sub-server (server list ping), and how fast. */
     private final Map<String, Reachability> reachability = new ConcurrentHashMap<>();
     private ScheduledTask pingTask;
+    private volatile NetworkLayout layout;
 
     private record Reachability(boolean ok, long millis, String error) {
     }
@@ -88,6 +89,7 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
         getProxy().getPluginManager().registerCommand(this, new AdminCommand());
         reload(getProxy().getConsole());
         statusTask = getProxy().getScheduler().schedule(this, this::statusTick, 2, 2, TimeUnit.SECONDS);
+        layout = NetworkLayout.read(getProxy(), getLogger());
         pingTask = getProxy().getScheduler().schedule(this, this::pingServers, 1, 30, TimeUnit.SECONDS);
     }
 
@@ -198,6 +200,14 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
             info.getPlayers().stream().map(ProxiedPlayer::getName).sorted(String.CASE_INSENSITIVE_ORDER)
                     .forEach(players::add);
             entry.add("players", players);
+            NetworkLayout currentLayout = layout;
+            if (currentLayout != null) {
+                entry.addProperty("priority", currentLayout.priority(info.getName()));
+                Boolean auth = currentLayout.authServer(info.getName());
+                if (auth != null) {
+                    entry.addProperty("authServer", auth);
+                }
+            }
             Reachability reach = reachability.get(info.getName());
             if (reach != null) {
                 entry.addProperty("reachable", reach.ok());
@@ -220,6 +230,11 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
      * address for it or a firewall is wrong.
      */
     private void pingServers() {
+        NetworkLayout read = NetworkLayout.read(getProxy(), getLogger());
+        if (!read.equals(layout)) {
+            layout = read;
+            statusDirty = true;
+        }
         for (ServerInfo info : getProxy().getServers().values()) {
             long started = System.nanoTime();
             String name = info.getName();

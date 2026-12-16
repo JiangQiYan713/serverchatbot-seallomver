@@ -38,7 +38,18 @@ class ServerDirectory:
         if self.options.server_id:
             return next((s for s in servers if s["serverId"] == self.options.server_id), None)
         servers = [s for s in servers if s.get("role") != "proxy"]   # AuthMe runs on a sub-server
-        with_authme = [s for s in servers if s["integrations"].get("AuthMe")]
+        # 2.7.0: in a BungeeCord network the sub-servers AuthMeBungee lists in authServers first, in
+        # the order the proxy sends players to (listeners' priorities); all share one AuthMe database
+        rank: dict[str, tuple[int, int]] = {}
+        for network in self.networks():
+            for sub in network.get("servers") or []:
+                if sub.get("serverId"):
+                    auth = sub.get("authServer")
+                    priority = sub.get("priority", -1)
+                    rank[sub["serverId"]] = (0 if auth else 1 if auth is None else 2,
+                                             priority if isinstance(priority, int) and priority >= 0 else 999)
+        with_authme = sorted((s for s in servers if s["integrations"].get("AuthMe")),
+                             key=lambda s: rank.get(s["serverId"], (1, 999)))
         return with_authme[0] if with_authme else (servers[0] if servers else None)
 
     def login_state(self) -> tuple[bool, str]:

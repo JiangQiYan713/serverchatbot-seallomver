@@ -502,10 +502,28 @@ table.audit td, table.audit th { font-size: 13px; }
 .badge.cat-optional { color: var(--accent); border-color: var(--accent); }
 .plugin-table tr.disabled td { opacity: .6; }
 .plugin-table td { font-size: 13px; }
-.plugin-network { border-left: 3px solid var(--accent); padding-left: 12px; margin: 12px 0; }
-.plugin-network > h3 { margin-top: 4px; }
 .plugin-sub-missing { color: var(--muted); font-size: 13px; }
-.plugins h3 { margin-top: 12px; }
+.plugins h3 { margin-top: 4px; }
+/* 插件检测：左栏服务器列表，右栏插件明细（2.7.0） */
+.plugins-layout { display: grid; grid-template-columns: minmax(160px, 30%) minmax(0, 1fr); gap: 12px; margin-top: 10px; align-items: start; }
+.plugins-list { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border); padding-right: 8px;
+  position: sticky; top: 0; max-height: 100%; overflow: auto; }
+.plugins-list-title { font-size: 12px; color: var(--muted); margin: 8px 0 2px; font-weight: 600; }
+.plugins-list-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; text-align: left; background: none;
+  border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; color: var(--text); cursor: pointer; font-size: 13px; }
+.plugins-list-item:hover { background: rgba(127, 127, 127, .1); }
+.plugins-list-item.active { border-color: var(--accent); background: rgba(127, 127, 127, .1); }
+.plugins-list-item.child { padding-left: 20px; }
+.plugins-list-item .status { margin-left: 0; }
+.plugins-list-name { font-weight: 600; }
+.plugins-list-count { margin-left: auto; }
+.plugins-detail { min-width: 0; }
+.plugins-detail p.status { white-space: normal; margin-left: 0; overflow-wrap: anywhere; }
+.plugin-check { margin-left: 6px; padding: 0 6px; }
+@media (max-width: 640px) {
+  .plugins-layout { grid-template-columns: 1fr; }
+  .plugins-list { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 8px; position: static; }
+}
 .issue-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; font-size: 14px; }
 .issue-list li.new a { font-weight: 600; }
 .feedback .kv { margin-bottom: 8px; }

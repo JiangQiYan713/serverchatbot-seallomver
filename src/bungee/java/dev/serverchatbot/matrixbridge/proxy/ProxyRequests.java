@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 
 /** module_request on the proxy: skins (SkinsRestorer), plugins, sub-servers, the website's public channel. */
 final class ProxyRequests {
-    private static final List<String> INTEGRATIONS = List.of("SkinsRestorer", "LuckPerms");
+    private static final List<String> INTEGRATIONS = List.of("SkinsRestorer", "LuckPerms", "AuthMeBungee");
     private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private static final int MAX_BATCH = 50;
 

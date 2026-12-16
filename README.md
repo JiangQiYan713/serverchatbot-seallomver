@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.6.2**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.7.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -258,9 +258,18 @@ server-names:                 # 消息里显示的子服名
 
 鼠标悬停在状态上会显示原因、代理的错误信息或延迟。
 
-**网页**：服务器概况按群组服分组列出每个子服的在线人数和上面的状态；插件检测先列代理自己的插件，再列每个子服（没装插件的子服会提示需要安装）。账号、皮肤、聊天、在线人数、代币在整个网络互通；背包、PAPI 变量、任务、排行榜、OP 来自各子服自己。皮肤请求在代理装了 SkinsRestorer 时只发给代理（子服上的 SkinsRestorer 处于代理模式，无法直接修改皮肤）。
+**网页**：服务器概况按群组服分组列出每个子服的在线人数和上面的状态；插件检测左栏按群组服列出代理和每个子服（标出认证子服和 priorities 里的顺序），右栏是选中服务器的插件明细。账号、皮肤、聊天、在线人数、代币在整个网络互通；背包、PAPI 变量、任务、排行榜、OP 来自各子服自己。皮肤请求在代理装了 SkinsRestorer 时只发给代理（子服上的 SkinsRestorer 处于代理模式，无法直接修改皮肤）。
 
 **AuthMe 改用 MariaDB / MySQL 后**，网页登录不需要任何改动：插件通过 AuthMe 的 API 校验密码，与 AuthMe 的存储方式无关；只要登录服装有 Paper 版插件即可（多个子服共用同一个 AuthMe 数据库时，任意一台都能校验）。
+
+**认证子服**（2.7.0）：代理版插件每 30 秒读取代理上的两份配置，改了不用重启：
+- BungeeCord `config.yml` 里 `listeners` 的 `priorities`：玩家进入代理后依次尝试的子服顺序；
+- `plugins/AuthMeBungee/config.yml` 的 `authServers` / `allServersAreAuthServers`：哪些子服是认证子服（只读这两项，`proxySharedSecret` 不读也不上传）。
+
+网页登录按这个顺序选认证子服：先是 `authServers` 里的子服（按 priorities 的顺序），再是其他装了 AuthMe 的服务器。所有服务器应共用同一个 AuthMe 数据库（MariaDB / MySQL）和代理上的 SkinsRestorer 存储。插件检测按角色判断“网页必选”：
+- 代理：AuthMeBungee、SkinsRestorer；
+- 认证子服和独立服务器：AuthMe、PlaceholderAPI；
+- 其他子服：PlaceholderAPI（AuthMe 可以不装；SkinsRestorer 可选，装上后切服时刷新皮肤）。
 
 ---
 
@@ -356,6 +365,8 @@ server-names:                 # 消息里显示的子服名
   - 编辑时可以插入示例模板，或调用别人的 Markdown（对方隐私设置允许时）。性别、状态、生日也在这里设置。
   - **主页外观**：默认“和我自己网页正在用的外观一样”；也可以选自己的 CSS 槽位 1–3 中的任意一个（可以和自己网页正在用的不同），或“跟随查看者自己的网页外观”。别人打开你的主页时，**整个主页弹窗**（标题、按钮、内容）都用这份 CSS 显示，只作用在弹窗里面（Shadow DOM，不会影响网页的其它部分）；选的外观没有 CSS（网页默认外观或空槽位）时用查看者自己的外观；外部图片链接、`@import`、`expression` 等会被去掉，背景图请先上传为附件，再用 `url("/api/ext/social/file/编号")`。
 - **公共频道**：置顶的消息列，可以发文字或富文本（粗体、斜体、下划线、删除线、颜色）。权限：所有人 20，owner 100，游客 0（看不到）；owner 可以把人设为协管（50）。协管和 owner 可以给权限更低的人禁言（0 = 永久，禁言后仍能看）或拉黑（权限变 0，看不到之后的消息也不能发言），可以把别人的消息设为“仅协管和发送者可见”，并设置**与游戏聊天互通**覆盖哪些服务器（每台服务器分“网页 → 游戏”“游戏 → 网页”）。各服务器的聊天会带格式显示在频道里并标注服务器；网页消息在游戏里显示为 `[网页] 名字: 消息`。自己的消息可以随时编辑 / 删除（都留下记录）。消息是左右气泡（自己的在右边，包括自己在游戏里发的）；从游戏服务器来的消息名字是灰色、气泡是虚线框，网页上发的名字是蓝色，可以用自定义 CSS 改样式（`.social-msg.mine .social-bubble` 等，见 `social.css` 开头的注释）。只有 owner 可以不加入频道直接读取历史消息。
+
+  **按互通组分开**（social 1.7.0 + MCserver 1.9.0）：有多个互通组时，频道顶栏可以选择互通组，只看这个组的跨服消息；在网页上发的消息和红包也只属于这个组，只发到这个组的服务器。默认是后台自己的互通组（与 Matrix 房间相同），1.7.0 之前的消息都在这里。已提权的 owner 可以点 ✎ 修改互通组的**显示名称**；互通组本身（服务器登记时写的 relay group）不变，所以不用改插件配置。后台控制台也可以用 `server group`。
 - **代币红包**（需要 jcoin）：设置个数、总金额、平均或拼手气（随机时可以设标准差，默认是平均值的 50%）；和转账一样按税率扣税（向下取整），实际发出的是扣税后的金额；点红包看领取情况和手气最佳；`red_packets.refund_hours`（默认 24）小时内没领完的退还（税不退）。
 - **聊天输入**：格式按钮（粗体、斜体、下划线、删除线、剧透）在光标处生效时高亮；🎨 颜色工具箱：Minecraft 16 色、任意 #RRGGBB、选中文字的渐变；☺ 表情：Minecraft 字体支持的 44 个表情（1.20.2+，游戏里也能显示，网页上按网页字体显示）。剧透在网页上点一下才显示，在游戏里是 &k 乱码（输入框里会提示）。网页消息在游戏里的格式是 `channel.game_format`（默认 `&8[web]{player_name}: &r{msg}`），颜色、渐变、粗体等会转换成游戏格式。
 - **聊天记录**：每个聊天窗口先加载最近 100 条，滚动到顶部时自动加载更早的 100 条，直到网页保留的最早消息。🔍 筛选：按发言人（被拉黑或踢出的人也行）、关键字 / 表情、红包记录、游戏聊天、日期范围查找，“定位到原文”跳到那条消息；被隐藏的消息只有发送者和协管能找到，被删除的只显示“已删除”。
@@ -386,7 +397,7 @@ server-names:                 # 消息里显示的子服名
   - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）；
   - ajLeaderboards（排行榜组件）；
   - ViaVersion / ViaBackwards / ViaRewind（服务器概况里列出可以进入的客户端版本范围），ProtocolSupport、Geyser / floodgate（只列出名称）。
-- “插件检测”组件（只有 OP / owner 可见）列出每台服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关），并按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查询最新版本（`plugins.check_latest`）。
+- “插件检测”组件（只有 OP / owner 可见）分两栏：左栏是服务器列表，右栏是选中服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关，按服务器在群组服里的角色判断），顶栏按关系筛选。最新版本只在点“检查最新版本”（全部插件）或某个插件后面的“检查”时才查询，按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查（`plugins.check_latest`），结果会缓存。
 
 登录与权限：
 
@@ -817,6 +828,7 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `server modify <id> name <新名称>` | （module_MCserver）改显示名称（插件的 server-name 不再覆盖它）；写 `-` 恢复为插件报的名称 |
 | `server modify <id> token [新token]` | （module_MCserver）更换 token，不填则随机生成；旧 token 立即失效，当前连接断开 |
 | `server modify <id> group <互通组>` | （module_MCserver）改互通组；与后台互通组不同的服务器只与同组互通，不转发到 Matrix 房间 |
+| `server group` / `server group <互通组> <名称>` | （module_MCserver）列出互通组；修改互通组的显示名称（网页公共频道等），`-` 恢复为互通组本身 |
 | `server remove <id> confirm` | （module_MCserver）删除登记（不带 confirm 只显示提示）；玩家绑定和历史记录保留 |
 
 > `reload` 与 `stop` 后重新启动的区别：`reload` 在同一进程内重建机器人（Matrix 会话、模块、监听端口），不会重新安装依赖、不会替换启动脚本；更新了后端本体（`app/`）时仍需重启。

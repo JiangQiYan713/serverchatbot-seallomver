@@ -4,7 +4,7 @@
 
 Connects Minecraft servers with Matrix rooms: in-game chat, joins/quits, deaths and advancements are posted to Matrix, Matrix messages appear in game, and several servers can share one chat.
 
-> Current version: shell and plugin **2.6.2** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer; the same jar also runs on a BungeeCord / Waterfall proxy (proxy edition). Java 21. Backend: Python 3.11+.
+> Current version: shell and plugin **2.7.0** (stable); modules are released separately, see the [module releases](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true). Plugin: Paper / Purpur / Leaf / Spigot on Minecraft 1.21.1 or newer; the same jar also runs on a BungeeCord / Waterfall proxy (proxy edition). Java 21. Backend: Python 3.11+.
 >
 > Since 1.0 the backend is a **shell plus modules**: the shell handles the Matrix login, main room, admins, listen port, network routes and self-update; Minecraft features live in `module_MCserver`, mini-games in `module_game`. Since 1.2 the shell zip **contains no modules**: install and update them with the console commands `module install` / `module update`.
 
@@ -91,6 +91,12 @@ The proxy pings every sub-server every 30 seconds. Together with whether the sub
 - plugin not connected: reachable, registered but its plugin is offline
 - not running: unreachable, no plugin
 - proxy cannot reach it: unreachable, but its plugin is connected (wrong address in the proxy's config.yml, or a firewall)
+
+Auth servers (2.7.0): every 30 seconds the proxy edition reads the listeners' `priorities` in BungeeCord's config.yml and `authServers` / `allServersAreAuthServers` in `plugins/AuthMeBungee/config.yml` (nothing else; `proxySharedSecret` is never read). Website login uses the auth servers first, in priority order. All servers should share one AuthMe database and the proxy's SkinsRestorer storage. The plugin check marks AuthMeBungee and SkinsRestorer as required on the proxy, AuthMe and PlaceholderAPI on auth servers and standalone servers, and only PlaceholderAPI on other sub-servers.
+
+The plugin check has two columns (servers on the left, the selected server's plugins on the right). Latest versions are looked up only when you click "check latest versions" or a plugin's "check" button.
+
+The public channel has one view per relay group (social 1.7.0 + MCserver 1.9.0): pick the group in the channel's top bar. Website messages go only to that group's servers. Elevated owners can rename a group's display name (✎, or `server group <group> <name>` in the console); the group id servers are registered with does not change.
 
 AuthMe on MariaDB / MySQL needs no change for the website login: the plugin checks passwords through AuthMe's API, whatever its storage.
 

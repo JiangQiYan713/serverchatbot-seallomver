@@ -202,7 +202,7 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
             "block": self.handle_block, "relations": self.handle_relations, "players": self.handle_players,
             "channels": self.handle_channels, "channel": self.handle_channel, "message": self.handle_message,
             "redpacket": self.handle_redpacket, "dm": self.handle_dm, "dms": self.handle_dm,
-            "bridge": self.handle_bridge, "moderator": self.handle_moderator, "export": self.handle_export,
+            "bridge": self.handle_bridge, "groups": self.handle_groups, "moderator": self.handle_moderator, "export": self.handle_export,
             "teams": self.handle_teams, "team": self.handle_team,
         }.get(head)
         if handler is None:
