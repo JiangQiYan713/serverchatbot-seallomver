@@ -520,6 +520,10 @@ table.audit td, table.audit th { font-size: 13px; }
 .plugins-detail { min-width: 0; }
 .plugins-detail p.status { white-space: normal; margin-left: 0; overflow-wrap: anywhere; }
 .plugin-check { margin-left: 6px; padding: 0 6px; }
+.plugin-analysis tr.covered td { opacity: .7; }
+.plugins-detail h4 { margin: 14px 0 4px; }
+.lp-groups { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.lp-groups .lp-primary { font-weight: 700; }
 @media (max-width: 640px) {
   .plugins-layout { grid-template-columns: 1fr; }
   .plugins-list { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 8px; position: static; }

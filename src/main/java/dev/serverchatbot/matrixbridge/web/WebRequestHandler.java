@@ -39,7 +39,7 @@ public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
             "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards",
-            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour");
+            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour", "LuckPerms");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
@@ -90,6 +90,8 @@ public final class WebRequestHandler {
             case "web.register" -> async(requestId, () -> AuthMeRegister.register(data));
             case "web.player" -> sync(requestId, () -> players.player(data));
             case "web.overview" -> sync(requestId, players::overview);
+            case "web.groups" -> async(requestId, () -> dev.serverchatbot.matrixbridge.web.player.LuckPermsGroups.of(
+                    Bukkit.getPluginManager().getPlugin("LuckPerms") != null, data));
             case "web.inventory" -> syncLater(requestId, () -> inventories.readWithBackpacks(data));
             case "web.plugins" -> sync(requestId, PluginReport::report);
             case "web.pack.list" -> async(requestId, () -> packs.list());

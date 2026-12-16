@@ -3,7 +3,7 @@
 "use strict";
 import { api, el, openDialog, size, time } from "/assets/js/core.js";
 import { chatView, exportChannel } from "./chat.js";
-import { avatar, blockButton, call, confirmDialog, confirmed, download, errorDialog, markdown, message, nameLink, openDirectMessage, openProfile, promptDialog, tryRun, upload } from "./common.js";
+import { avatar, blockButton, call, confirmDialog, confirmed, download, errorDialog, forgiveDialog, markdown, message, nameLink, openDirectMessage, openProfile, promptDialog, tryRun, upload } from "./common.js";
 import { markdownToolbar } from "./composer.js";
 import { TEAM_RENDERERS } from "./teams.js";
 
@@ -244,7 +244,7 @@ function renderBlocks(data) {
     list.replaceChildren(...blocks.map((b) => el("li", {}, avatar(b.name, b.avatar), nameLink(b.name),
       el("span", { class: "muted small", text: time(b.since) }),
       el("span", { class: "social-row-tools" }, el("button", { type: "button", class: "ghost small", text: "原谅",
-        onclick: tryRun(note, () => call("DELETE", `block/${encodeURIComponent(b.name)}`), (r) => draw(r.blocks)) })))));
+        onclick: async () => { if (await forgiveDialog(b.name)) await tryRun(note, () => call("DELETE", `block/${encodeURIComponent(b.name)}`), (r) => draw(r.blocks))(); } })))));
     if (!blocks.length) list.append(el("li", { class: "muted small", text: "黑名单是空的。" }));
   };
   draw(data.blocks);

@@ -110,6 +110,7 @@ class WidgetRoutes:
         api = self.minecraft()
         return {
             "id": server["serverId"], "name": server["displayName"], "found": bool(info.get("found")),
+            "op": bool(info.get("op")), "groups": await self._luckperms_groups(server, session.name),
             "online": bool(info.get("online")), "world": info.get("world"),
             "firstPlayed": info.get("firstPlayed"), "lastPlayed": info.get("lastPlayed"),
             "matrixId": api.binding_for_player(server["serverId"], session.name) if api else None,
@@ -117,11 +118,45 @@ class WidgetRoutes:
             "uuid": info.get("uuid"), "offlineAccount": bool(info.get("offlineAccount")),
         }
 
+    async def _luckperms_groups(self, server: dict[str, Any], name: str) -> dict[str, Any] | None:
+        """The player's LuckPerms groups there (plugin 2.7.2+ with LuckPerms), else None."""
+        if not (server.get("integrations") or {}).get("LuckPerms"):
+            return None
+        try:
+            answer = await self._request(server["serverId"], "web.groups", {"player": name})
+        except ApiError:
+            return None   # older plugin, or LuckPerms could not answer
+        if not answer.get("installed") or not answer.get("found"):
+            return None
+        return {"primary": str(answer.get("primary") or ""),
+                "groups": [{"name": str(g.get("name", "")), "displayName": str(g.get("displayName") or g.get("name", ""))}
+                           for g in answer.get("groups") or [] if isinstance(g, dict)]}
+
+    def _matrix_bindings(self, name: str, servers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The player's Matrix bindings for the account widget's top rows (stored by the backend)."""
+        api = self.minecraft()
+        if api is None:
+            return []
+        names = {s["serverId"]: s["displayName"] for s in self._servers()}
+        if hasattr(api, "player_bindings"):
+            return [{"matrixId": b["matrixId"], "everywhere": b["scope"] == "*",
+                     "server": names.get(b["scope"], b["scope"])} for b in api.player_bindings(name)]
+        result = []
+        for server in servers:   # older module_MCserver: one lookup per server
+            matrix_id = api.binding_for_player(server["serverId"], name)
+            if matrix_id:
+                result.append({"matrixId": matrix_id, "everywhere": False, "server": server["displayName"]})
+        return result
+
     async def _widget_account(self, session: Session) -> dict[str, Any]:
         servers = self.data_servers()
         if not servers:
             raise ApiError(503, "MC 服务器当前没有连接")
-        per_server = list(await asyncio.gather(*(self._server_account(session, s) for s in servers)))
+        proxies = [s for s in self._servers() if s.get("role") == "proxy" and (s.get("integrations") or {}).get("LuckPerms")]
+        per_server, proxy_groups = await asyncio.gather(
+            asyncio.gather(*(self._server_account(session, s) for s in servers)),
+            asyncio.gather(*(self._luckperms_groups(p, session.name) for p in proxies)))
+        per_server = list(per_server)
         auth = self.auth_server()
         main = next((s for s in per_server if auth and s["id"] == auth["serverId"]), per_server[0])
         return {
@@ -131,6 +166,10 @@ class WidgetRoutes:
             "authServer": auth["displayName"] if auth else "",
             "offlineAccount": main.get("offlineAccount", False),
             "servers": per_server,
+            # 2.7.2: bindings belong to the account (the backend keeps them), shown once at the top
+            "matrix": self._matrix_bindings(session.name, servers),
+            "proxies": [{"id": p["serverId"], "name": p["displayName"], "groups": g}
+                        for p, g in zip(proxies, proxy_groups) if g is not None],
         }
 
     async def _widget_skin(self, session: Session) -> dict[str, Any]:

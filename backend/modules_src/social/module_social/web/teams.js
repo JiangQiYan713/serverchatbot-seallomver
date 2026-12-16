@@ -288,7 +288,7 @@ function membersView(view, redraw) {
     view.bans.length ? el("ul", { class: "social-people" }, ...view.bans.map((b) => el("li", {}, nameLink(b.name),
       el("span", { class: "muted small", text: `${b.by} · ${time(b.at)}${b.note ? ` · ${b.note}` : ""}` }),
       manage ? el("span", { class: "social-row-tools" }, el("button", { type: "button", class: "ghost small", text: "移出黑名单", onclick: act(async () => {
-        await confirmed("移出黑名单", `把 ${b.name} 移出黑名单？之后 TA 可以再加入或申请加入。`, { ok: "确认", danger: false });
+        await confirmed("移出黑名单", `把 ${b.name} 移出黑名单？\n冰释前嫌，欢迎 TA 回来，希望以后合作愉快 🤝\n之后 TA 可以再加入或申请加入团队。`, { ok: "移出黑名单", danger: false });
         return call("DELETE", "team/blacklist", { name: b.name });
       }) })) : null)))
       : el("p", { class: "muted small", text: "黑名单是空的。" }));

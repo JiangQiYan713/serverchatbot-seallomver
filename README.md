@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.7.1**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.7.2**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -397,7 +397,7 @@ server-names:                 # 消息里显示的子服名
   - dynmap（地图组件）、Residence / XConomy（账号信息里显示领地数、余额）；
   - ajLeaderboards（排行榜组件）；
   - ViaVersion / ViaBackwards / ViaRewind（服务器概况里列出可以进入的客户端版本范围），ProtocolSupport、Geyser / floodgate（只列出名称）。
-- “插件检测”组件（只有 OP / owner 可见）分两栏：左栏是服务器列表，右栏是选中服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关，按服务器在群组服里的角色判断），顶栏按关系筛选。最新版本只在点“检查最新版本”（全部插件）或某个插件后面的“检查”时才查询，按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查（`plugins.check_latest`），结果会缓存。
+- “插件检测”组件（只有 OP / owner 可见）分两栏：左栏是服务器列表，右栏是选中服务器的**全部**插件：版本、是否启用、与网页的关系（网页必选 / 网页可选 / 与网页无关，按服务器在群组服里的角色判断），顶栏按关系筛选。右栏下方的“可选插件分析”按服务器的角色（代理 / 子服 / 独立服务器）列出没装的可选插件和受影响的网页功能，并注明其他服务器是否已经装了（地图、排行榜、皮肤这类整个网络有一台装就够的功能）。不是 OP 的子服显示“非 OP”，看不到插件。最新版本只在点“检查最新版本”（全部插件）或某个插件后面的“检查”时才查询；本项目的插件如果新版本只是跟着后台升了版本号、代码没变，显示“仅版本跟进”，不换也不缺功能。按 plugin.yml 的网址或名称到 SpigotMC / Modrinth / Hangar / GitHub 查（`plugins.check_latest`），结果会缓存。
 
 登录与权限：
 

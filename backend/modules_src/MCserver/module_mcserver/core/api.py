@@ -117,6 +117,13 @@ class MinecraftAPI:
         ``relayGroup``). Players are only known while the proxy is connected."""
         return self._module.networks()
 
+    def player_bindings(self, player_name: str) -> list[dict[str, Any]]:
+        """1.9.1+: every Matrix binding of a player: ``matrixId``, ``serverId`` (where it was made)
+        and ``scope`` ("*" = valid on every server, else the server it is valid on)."""
+        folded = player_name.casefold()
+        return [{"matrixId": b.matrix_id, "serverId": b.server_id, "scope": b.scope_id}
+                for b in self._module.database.all_bindings() if b.player_id.casefold() == folded]
+
     def binding_for_player(self, server_id: str, player_name: str) -> str | None:
         """The Matrix ID bound to ``player_name`` on that server, if any."""
         binding = self._module.database.get_binding_by_player(player_name, server_id)

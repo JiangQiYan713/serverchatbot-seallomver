@@ -59,6 +59,26 @@ WANTS_PRERELEASE: contextvars.ContextVar[bool] = contextvars.ContextVar("wants_p
 FORKS = [("Slimefun", re.compile(r"\d{4}\.\d+"), "github:SlimefunGuguProject/Slimefun4")]
 
 
+# In this project's release notes (2.7.2): the version each edition's code last changed in, e.g.
+# <!-- plugin-code: paper=2.6.0 proxy=2.7.0 -->; a newer release with the same code is only a version bump.
+PLUGIN_CODE = re.compile(r"<!--\s*plugin-code:([^>]*)-->")
+
+
+def plugin_code(body: str) -> dict[str, str]:
+    match = PLUGIN_CODE.search(body or "")
+    if not match:
+        return {}
+    pairs = (part.split("=", 1) for part in match.group(1).split() if "=" in part)
+    return {k.strip(): v.strip().removeprefix("v") for k, v in pairs if k.strip() in {"paper", "proxy"} and v.strip()}
+
+
+def code_unchanged(installed: str, code_since: str) -> bool:
+    """True when the installed version already has the code of the newest release."""
+    a = parse_version(re.sub(r"^[vV]", "", installed.split(" ")[0]))
+    b = parse_version(re.sub(r"^[vV]", "", code_since))
+    return a is not None and b is not None and a >= b
+
+
 class LookupFailed(Exception):
     pass
 
@@ -275,8 +295,10 @@ class LatestVersions:
         if best is None:
             return None
         release = best[1]
+        code = plugin_code(str(release.get("body") or ""))
         return {"version": str(release["tag_name"]).removeprefix("v"), "url": str(release.get("html_url", "")),
-                **({"prerelease": True} if release.get("prerelease") else {})}
+                **({"prerelease": True} if release.get("prerelease") else {}),
+                **({"codeSince": code} if code else {})}
 
     async def _search_modrinth(self, name: str) -> dict[str, Any] | None:
         facets = quote(json.dumps([["categories:bukkit", "categories:spigot", "categories:paper", "categories:purpur"]]))

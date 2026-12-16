@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "2.7.1"
+version = "2.7.2"
 
 repositories {
     mavenCentral()
@@ -44,6 +44,8 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
     // Only touched by web.SkinsRestorerSkins, which is loaded when SkinsRestorer is enabled.
     compileOnly("net.skinsrestorer:skinsrestorer-api:15.9.0")
+    // Only touched by web.player.LuckPermsGroups, when LuckPerms is installed (Paper and the proxy).
+    compileOnly("net.luckperms:api:5.4")
     implementation("com.google.code.gson:gson:2.13.2")
     // Spigot has no Adventure; Paper ships its own, which wins because the
     // plugin class loader asks the server first.

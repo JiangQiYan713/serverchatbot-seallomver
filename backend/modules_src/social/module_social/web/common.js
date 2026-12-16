@@ -33,6 +33,10 @@ export const errorDialog = (error) => core.errorDialog ? core.errorDialog(error)
 export const promptDialog = (title, label, options = {}) => core.promptDialog
   ? core.promptDialog(title, label, options) : Promise.resolve(window.prompt(label, options.value || ""));
 export const confirmed = async (...args) => { if (!(await confirmDialog(...args))) throw new Error("已取消"); };
+const forgiveAndUnblock = async (name) => {
+  if (!(await forgiveDialog(name))) throw new Error("已取消");
+  await call("DELETE", `block/${encodeURIComponent(name)}`);
+};
 
 
 export async function upload(path, file) {
@@ -79,6 +83,11 @@ export function openDirectMessage(name) {
   window.socialPendingDm = name;     // the 私信 widget opens it when it is drawn
   location.hash = `#tab=${tab.id}`;
 }
+
+// Forgiving someone on the blacklist asks too, but kindly (1.7.2).
+export const forgiveDialog = (name) => confirmDialog("原谅",
+  `原谅 ${name}？\n愿你们放下过节、重归于好，以后相处愉快 🌸\n原谅后 TA 可以重新关注你，你也会重新看到 TA 的消息；互相关注成为好友后可以互发私信。`,
+  { ok: "原谅 TA", danger: false });
 
 // The red "!" that unfolds into 拉黑 while the pointer is on it; asks before blocking.
 export function blockButton(name, after) {
@@ -487,7 +496,7 @@ export async function openProfile(name, { onChange } = {}) {
     r.following ? act("取消关注", () => call("DELETE", `follow/${encodeURIComponent(data.name)}`)) : null,
     r.friend ? el("span", { class: "badge", text: "好友" }) : null,
     data.canDm ? el("button", { type: "button", class: "small", text: "发消息", onclick: () => openDirectMessage(data.name) }) : null,
-    r.blocked ? act("原谅（取消拉黑）", () => call("DELETE", `block/${encodeURIComponent(data.name)}`))
+    r.blocked ? act("原谅（取消拉黑）", () => forgiveAndUnblock(data.name))
       : blockButton(data.name, () => { view.close(); openProfile(data.name, { onChange }); }),
   ];
   // two columns when there is room: who / buttons / 3D skin / facts / pages on the left, the text on the right

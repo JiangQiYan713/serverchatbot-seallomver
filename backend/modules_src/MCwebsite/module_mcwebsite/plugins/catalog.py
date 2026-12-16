@@ -28,7 +28,45 @@ OPTIONAL = {
     "ProtocolSupport": "服务器概况里的跨版本信息",
     "Geyser-Spigot": "服务器概况里的跨版本信息（基岩版）",
     "floodgate": "服务器概况里的跨版本信息（基岩版）",
+    "LuckPerms": "账号信息里的权限组",
 }
+
+# What is lost when no plugin of a group is installed (2.7.2), by the server's role. "network": one
+# installed anywhere in the BungeeCord network (or on any server) is enough for the website.
+FEATURES: dict[str, list[dict[str, Any]]] = {
+    "proxy": [
+        {"plugins": ["LuckPerms"], "feature": "跨服聊天里的权限组前缀、账号信息里代理的权限组"},
+    ],
+    "server": [
+        {"plugins": ["SkinsRestorer"], "feature": "皮肤组件（应用皮肤）、服务器皮肤库", "network": True},
+        {"plugins": ["OpenInv"], "feature": "背包组件里离线玩家的背包和末影箱"},
+        {"plugins": ["dynmap"], "feature": "地图组件", "network": True},
+        {"plugins": ["ajLeaderboards"], "feature": "排行榜组件", "network": True},
+        {"plugins": ["LuckPerms"], "feature": "账号信息里的权限组"},
+        {"plugins": ["ViaVersion", "ProtocolSupport"], "feature": "服务器概况里的兼容客户端版本范围"},
+        {"plugins": ["Geyser-Spigot", "floodgate"], "feature": "服务器概况里的基岩版信息"},
+        {"plugins": ["XConomy"], "feature": "账号信息里的余额变量（不用 XConomy 可以忽略）"},
+        {"plugins": ["Residence"], "feature": "账号信息里的领地变量、地图上的领地（不用 Residence 可以忽略）"},
+    ],
+}
+FEATURES["auth"] = FEATURES["sub"] = [
+    {"plugins": ["SkinsRestorer"], "feature": "切服时刷新皮肤（皮肤数据由代理管理，网页皮肤功能走代理）"},
+    *[f for f in FEATURES["server"] if f["plugins"] != ["SkinsRestorer"]],
+]
+
+
+def missing_optional(role: str, installed: set[str], elsewhere: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """Optional plugin groups this server lacks and what that costs; ``elsewhere``: plugin → other
+    servers that have it (for the network-wide ones the website then still works)."""
+    result = []
+    for item in FEATURES.get(role, FEATURES["server"]):
+        if any(name in installed for name in item["plugins"]):
+            continue
+        others = sorted({s for name in item["plugins"] for s in elsewhere.get(name, [])})
+        result.append({"plugins": item["plugins"], "feature": item["feature"],
+                       "elsewhere": others if item.get("network") else [],
+                       "covered": bool(item.get("network") and others), "network": bool(item.get("network"))})
+    return result
 CATEGORY_NAMES = {"required": "网页必选", "optional": "网页可选", "unrelated": "与网页无关"}
 
 # What a server is in the network (2.7.0): a standalone server, a BungeeCord proxy, a sub-server

@@ -72,24 +72,48 @@ export function server(data) {
   return box;
 }
 
+// LuckPerms 权限组（2.7.2）：主组加粗，其余继承的组依次列出
+function groupsNode(groups) {
+  const names = groups.groups.length ? groups.groups : [{ name: groups.primary, displayName: groups.primary }];
+  return el("span", { class: "lp-groups" }, ...names.map((g) =>
+    el("span", { class: "badge" + (g.name === groups.primary ? " lp-primary" : ""), title: g.name === groups.primary ? "主权限组" : "权限组",
+      text: g.displayName || g.name })));
+}
+
+function matrixText(bindings) {
+  if (bindings === undefined) return null;
+  if (!bindings.length) return "未绑定（在游戏里用 /matrixbind 绑定）";
+  const ids = [...new Set(bindings.map((b) => b.matrixId))];
+  if (ids.length === 1) {
+    const where = bindings.some((b) => b.everywhere) ? "" : `（在 ${[...new Set(bindings.map((b) => b.server))].join("、")}）`;
+    return ids[0] + where;
+  }
+  return bindings.map((b) => `${b.matrixId}（${b.everywhere ? "全部服务器" : b.server}）`).join("、");
+}
+
 export function account(data) {
+  const matrix = matrixText(data.matrix);
   const box = el("div", {}, kv([
     ["游戏名", data.name],
     ["UUID", data.uuid + (data.offlineAccount ? "（离线账号）" : "")],
     ["网页身份", data.role],
+    ...(matrix !== null ? [["Matrix 绑定", matrix]] : []),
     ["认证服务器", data.authServer],
+    ...(data.proxies || []).map((p) => [`${p.name}（代理）权限组`, groupsNode(p.groups)]),
     // 其它模块加的行（例如 jcoin 的代币余额）
     ...(data.extra || []).map((row) => [row.label, row.value]),
   ]));
   for (const s of data.servers) {
-    const section = el("section", { class: "server-block" }, el("h3", { text: s.name }));
+    const section = el("section", { class: "server-block" }, el("h3", {}, s.name,
+      s.op ? el("span", { class: "badge op", title: "你在这台服务器的 ops.json 里", text: "OP", style: "margin-left:6px" }) : null));
     if (s.error) {
       section.append(el("p", { class: "error", text: s.error }));
     } else if (!s.found) {
       section.append(el("p", { class: "muted", text: "还没有进入过这台服务器。" }));
     } else {
       const pairs = [
-        ["Matrix", s.matrixId || "未绑定"],
+        ...(matrix === null ? [["Matrix", s.matrixId || "未绑定"]] : []),
+        ...(s.groups ? [["权限组", groupsNode(s.groups)]] : []),
         ["在线", yesNo(s.online, "在线" + (s.world ? `（${s.world}）` : ""), "离线")],
         ["首次进服", time(s.firstPlayed)],
         ["最近在线", s.online ? "现在" : time(s.lastPlayed)],

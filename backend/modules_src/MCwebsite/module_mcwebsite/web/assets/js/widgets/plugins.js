@@ -7,6 +7,8 @@ import { subServerState } from "./basic.js";
 
 const STATUS = {
   latest: ["最新", "yes"], outdated: ["有更新", "warn"], newer: ["比发布版新", "muted"], different: ["版本不同", "muted"],
+  // 本项目插件：新版本只是跟着外壳升版本号，插件代码没变（2.7.2）
+  same_code: ["仅版本跟进", "yes"],
 };
 const KIND = {
   proxy: "代理：AuthMeBungee、SkinsRestorer 必须装在代理上",
@@ -25,11 +27,13 @@ function latestCell(plugin, server, reload, enabled) {
   else if (latest) {
     const [text, cls] = STATUS[latest.status] || ["", "muted"];
     const when = latest.checked ? `；查询于 ${new Date(latest.checked * 1000).toLocaleString()}` : "";
-    box.append(latest.url
+    const parts = [latest.url
       ? el("a", { href: latest.url, target: "_blank", rel: "noopener noreferrer", text: latest.version, title: `来源：${latest.source}${when}` })
-      : el("span", { text: latest.version, title: when.slice(1) }),
-    latest.prerelease ? el("span", { class: "muted small", text: "（预发布）" }) : null,
-    el("span", { class: "status " + cls, text }));
+      : el("span", { text: latest.version, title: when.slice(1) })];
+    if (latest.prerelease) parts.push(el("span", { class: "muted small", text: "（预发布）" }));
+    parts.push(el("span", { class: "status " + cls, text,
+      title: latest.status === "same_code" ? `插件代码自 ${latest.codeSince} 起没有变化，新版本只是跟着后台升了版本号；不换也不会缺少功能` : "" }));
+    box.append(...parts);
   } else box.append(el("span", { class: "muted small", text: "—" }));
   if (enabled && plugin.name) {
     box.append(el("button", { type: "button", class: "ghost small plugin-check", text: "检查", title: `查询 ${plugin.name} 的最新版本`,
@@ -106,6 +110,7 @@ export function renderPlugins(data, { reload }) {
       if (item.state && item.state.text) tags.push(el("span", { class: "status " + (item.state.warn ? "warn" : item.state.down ? "no" : "muted"),
         title: item.state.help, text: item.state.text }));
       if (item.offline) tags.push(el("span", { class: "status muted", text: "离线" }));
+      if (item.sub && item.sub.hidden) tags.push(el("span", { class: "status muted", title: "你不是这台服务器的 OP", text: "非 OP" }));
       list.append(el("button", { type: "button", class: "plugins-list-item" + (item.child ? " child" : "") + (item.key === selected ? " active" : ""),
         onclick: () => { selected = item.key; rerender(); } },
         el("span", { class: "plugins-list-name", text: item.label }), ...tags,
@@ -125,6 +130,10 @@ function missingSection(item) {
   const box = el("div");
   if (!item.sub) {
     return box.append(el("h3", { text: item.label }), el("p", { class: "muted", text: "代理离线，无法列出它的插件。" })), box;
+  }
+  if (item.sub.hidden) {
+    return box.append(el("h3", { text: `子服 ${item.label}` + (item.label !== item.name ? `（${item.name}）` : "") }),
+      el("p", { class: "muted", text: "你不是这台服务器的 OP，看不到它的插件。插件检测只列出你是 OP 的服务器（owner 提权后可以看到全部）。" })), box;
   }
   const state = item.state;
   box.append(el("h3", { text: `子服 ${item.label}` + (item.label !== item.name ? `（${item.name}）` : "") },
@@ -159,5 +168,16 @@ function serverSection(server, data, reload, item) {
       el("td", {}, latestCell(plugin, server, reload, data.checkLatest && !server.error))));
   }
   box.append(rows.length ? table : el("p", { class: "muted", text: "没有符合筛选的插件。" }));
+  const missing = server.missingOptional || [];
+  if (missing.length && (filter === "all" || filter === "optional")) {
+    box.append(el("h4", { text: "可选插件分析" }),
+      el("p", { class: "muted small", text: KIND[server.kind] ? `按${server.kind === "proxy" ? "代理" : server.kind === "server" ? "独立服务器" : "子服"}判断：这台服务器没有装下面的可选插件，对应的网页功能会受影响。` : "" }),
+      el("table", { class: "plugin-table plugin-analysis" }, el("tr", {}, el("th", { text: "缺少" }), el("th", { text: "影响" }), el("th", { text: "说明" })),
+        ...missing.map((m) => el("tr", { class: m.covered ? "covered" : "" },
+          el("td", { text: m.plugins.join(" / ") }), el("td", { text: m.feature }),
+          el("td", {}, m.covered
+            ? el("span", { class: "status yes", text: `${m.elsewhere.join("、")} 已装，网页功能不受影响` })
+            : el("span", { class: "status muted", text: m.network ? "所有服务器都没有装：网页上没有这项功能" : "这台服务器上的这项功能不可用" }))))));
+  }
   return box;
 }

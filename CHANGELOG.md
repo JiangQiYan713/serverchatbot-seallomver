@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.7.2 - 2026-12-16
+
+Stable release. Shell and plugin 2.7.2, module_MCserver 1.9.1,
+module_MCwebsite 2.7.2, module_social 1.7.2.
+
+- Plugin 2.7.2 (Paper and proxy): new request `web.groups`, a player's
+  LuckPerms groups (primary group, inherited groups with display names,
+  prefix), looked up off the server thread; LuckPerms is reported in the
+  integrations.
+- module_MCserver 1.9.1: `player_bindings()`, every Matrix binding of a player.
+- module_MCwebsite 2.7.2:
+  - Account info: the Matrix binding is one row at the top (it belongs to the
+    account); each server shows the player's LuckPerms groups and an OP badge
+    when the player is OP there; proxies with LuckPerms show their groups.
+  - Plugin check: fixed "null" between the latest version and its status;
+    sub-servers where the viewer is not OP say so instead of asking for the
+    plugin; an optional-plugin analysis by role lists what is missing and which
+    website features it affects (network-wide features covered by another
+    server are marked); this project's plugin shows "仅版本跟进" when a newer
+    release has the same code (release notes carry
+    `<!-- plugin-code: paper=<version> proxy=<version> -->`).
+- module_social 1.7.2: forgiving someone on the blacklist, lifting a channel
+  ban and removing someone from a team blacklist ask first, with a friendly
+  message.
+- Shell 2.7.2: translations.
+
 ## 2.7.1 - 2026-12-16
 
 Stable release. Shell and plugin 2.7.1 (no plugin code changes),

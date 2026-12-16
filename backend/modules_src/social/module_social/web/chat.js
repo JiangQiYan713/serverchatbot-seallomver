@@ -94,7 +94,10 @@ function moderationDialog(state) {
         el("td", { text: [m.moderator ? "协管" : "", m.muted ? (m.mutedForever ? "永久禁言" : `禁言到 ${time(m.mutedUntil)}`) : "", m.banned ? "已拉黑" : ""].filter(Boolean).join("、") }),
         el("td", {},
           m.muted ? el("button", { type: "button", class: "ghost small", text: "解除禁言", onclick: run(() => call("POST", `channel/${state.id}/mute`, { name: m.name, seconds: null })) }) : null,
-          m.banned ? el("button", { type: "button", class: "ghost small", text: "解除拉黑", onclick: run(() => call("POST", `channel/${state.id}/ban`, { name: m.name, banned: false })) }) : null,
+          m.banned ? el("button", { type: "button", class: "ghost small", text: "解除拉黑", onclick: run(async () => {
+            await confirmed("解除拉黑", `解除 ${m.name} 在${state.title}的拉黑？\n给 TA 一次重新开始的机会，希望之后大家聊得开心 🌱\nTA 可以重新加入频道、看到之后的消息并发言。`, { ok: "解除拉黑", danger: false });
+            return call("POST", `channel/${state.id}/ban`, { name: m.name, banned: false });
+          }) }) : null,
           m.moderator && state.isAdmin ? el("button", { type: "button", class: "ghost small", text: "取消协管", onclick: run(() => call("PUT", "moderator", { name: m.name, moderator: false })) }) : null)))));
   }).catch((error) => list.replaceChildren(el("p", { class: "error", text: error.message })));
   load();

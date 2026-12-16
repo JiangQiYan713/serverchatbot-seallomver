@@ -65,6 +65,7 @@ final class ProxyRequests {
         }
         Action work = switch (action) {
             case "web.plugins" -> this::plugins;
+            case "web.groups" -> () -> dev.serverchatbot.matrixbridge.web.player.LuckPermsGroups.of(installed("LuckPerms"), data);
             case "proxy.servers" -> () -> {
                 JsonObject result = new JsonObject();
                 result.add("servers", plugin.subServers());
