@@ -384,7 +384,7 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
         if (socialChat && !botCommand) {
             JsonObject payload = socialPayload(player, server);
             payload.addProperty("text", cut);
-            payload.addProperty("line", player.getName() + ": " + cut);
+            payload.addProperty("line", cut);   // like the Paper edition's default chat-format "{message}"; the website shows the name
             sendControl("social_chat", payload);
         }
     }

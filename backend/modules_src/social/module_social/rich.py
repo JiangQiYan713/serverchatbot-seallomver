@@ -46,6 +46,9 @@ def plugin_line(payload: dict[str, Any]) -> tuple[str, str]:
     """(safe HTML, plain) of a chat line a plugin sent (with the server's format)."""
     plain = str(payload.get("line") or payload.get("text") or "")[:4000]
     raw = payload.get("html")
+    text = str(payload.get("text") or "")[:4000]
+    if not (isinstance(raw, str) and raw.strip()) and text and plain == f"{payload.get('player', '')}: {text}":
+        plain = text   # proxy edition 2.6.0–2.7.2 put the name in front; the bubble already shows it
     safe = sanitize_html(raw) if isinstance(raw, str) and raw.strip() and len(raw) <= 16384 else from_plain(plain)
     return safe, plain
 

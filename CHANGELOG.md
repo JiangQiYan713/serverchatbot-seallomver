@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.3 - 2026-12-16
+
+Stable release. Shell and plugin 2.7.3, module_social 1.7.3.
+
+- Plugin 2.7.3 (proxy edition only; the Paper edition is unchanged since
+  2.7.2): public-channel lines are sent as the message only, like the Paper
+  edition's default `chat-format: "{message}"`. Before, the proxy put
+  "name: " in front, so the website bubble showed the name twice.
+- module_social 1.7.3: drops that "name: " prefix itself when an older proxy
+  plugin sends it, and removes it once from public-channel lines already stored.
+
 ## 2.7.2 - 2026-12-16
 
 Stable release. Shell and plugin 2.7.2, module_MCserver 1.9.1,

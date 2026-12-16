@@ -6,6 +6,7 @@ Channels: one public channel (id 1), one per team, one per pair of friends
 """
 from __future__ import annotations
 
+import html as html_lib
 import json
 import sqlite3
 import time
@@ -147,9 +148,25 @@ class SocialStore(TeamStore):
         for table, column, definition in ADDED_COLUMNS:
             if column not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})").fetchall()}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
+            self._strip_proxy_names()
+            self.db.execute("PRAGMA user_version = 1")
         if self.db.execute("SELECT 1 FROM channels WHERE id = ?", (PUBLIC_CHANNEL,)).fetchone() is None:
             self.db.execute("INSERT INTO channels (id, kind, created) VALUES (?, 'public', ?)", (PUBLIC_CHANNEL, time.time()))
         self.db.commit()
+
+    def _strip_proxy_names(self) -> None:
+        """1.7.3: the proxy edition (2.6.0–2.7.2) sent game lines as "name: text"; keep only the text."""
+        rows = self.db.execute("SELECT id, sender_name, plain, extra FROM messages "
+                               "WHERE kind = 'game' AND instr(plain, ': ') > 0").fetchall()
+        for row in rows:
+            try:
+                text = str(json.loads(row["extra"] or "{}").get("text") or "")
+            except ValueError:
+                continue
+            if text and row["plain"] == f"{row['sender_name']}: {text}":
+                self.db.execute("UPDATE messages SET plain = ?, html = ? WHERE id = ?",
+                                (text, html_lib.escape(text, quote=False).replace("\n", "<br>"), row["id"]))
 
     def close(self) -> None:
         self.db.close()
