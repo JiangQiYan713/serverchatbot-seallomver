@@ -1,5 +1,13 @@
 # Changelog
 
+## module_MCserver 1.8.1 - 2026-12-16
+
+- `server create <id> <name> [token] [group=<group>]`: the relay group can be
+  given (default: the backend's relay group, as before).
+- `server modify <id> group <group>` changes it. A group other than the
+  backend's one only relays between its own servers and does not reach the
+  Matrix room; the console says so.
+
 ## 2.6.1 - 2026-12-16
 
 Stable release. Shell and plugin 2.6.1 (plugin: no code changes),

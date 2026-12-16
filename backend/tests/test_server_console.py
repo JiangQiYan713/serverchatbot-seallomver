@@ -57,6 +57,24 @@ class ServerConsoleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("id 只能包含", await self.run_command("server create 坏/id 名称"))
         self.assertIsNone(self.mc.database.get_server("x"))
 
+    async def test_group_on_create_and_modify(self) -> None:
+        out = await self.run_command("server create creative 创造服 group=build")
+        self.assertEqual("build", self.mc.database.get_server("creative").relay_group)
+        self.assertIn("bridge.relay-group 写成 build", out)
+        self.assertIn("不会转发到 Matrix 房间", out)
+        # group= may come anywhere, also with a token
+        await self.run_command("server create lobby 大厅 group=main lobby-token-1234567")
+        lobby = self.mc.database.get_server("lobby")
+        self.assertEqual(("main", hashlib.sha256(b"lobby-token-1234567").hexdigest()), (lobby.relay_group, lobby.token_hash))
+        self.assertIn("互通组不能为空", await self.run_command("server create x 名称 group="))
+        self.assertIn("用法", await self.run_command("server create x 名称 group=a group=b"))
+        self.assertIsNone(self.mc.database.get_server("x"))
+        out = await self.run_command("server modify creative group main")
+        self.assertEqual("main", self.mc.database.get_server("creative").relay_group)
+        self.assertIn("从 build 改为 main", out)
+        self.assertNotIn("不会转发到 Matrix 房间", out)
+        self.assertIn("没有登记服务器", await self.run_command("server modify nope group main"))
+
     async def test_list(self) -> None:
         self.assertIn("还没有登记服务器", await self.run_command("server list"))
         await self.run_command("server create survival 生存服")

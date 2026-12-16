@@ -186,7 +186,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 2. 在后台控制台输入（后台正在运行时最方便；token 也可以不填，由后台随机生成）：
 
    ```text
-   server create survival 生存服 <粘贴的token>
+   server create survival 生存服 <粘贴的token> group=main
    ```
 
    或者在后端目录执行登记命令，出现提示后粘贴 token（输入不会显示，后台不运行时也能用）：
@@ -801,9 +801,10 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | `owner id list` / `owner id add <游戏名>` / `owner id remove <游戏名>` | （module_MCwebsite）owner 列表 |
 | `social` | （module_social）游戏互通的服务器、团队数、公共频道人数 |
 | `server list` | （module_MCserver）已登记的服务器：名称、互通组、在线 / 离线 / 代理、上次连接 |
-| `server create <id> <名称> [token]` | （module_MCserver）登记服务器；不填 token 则随机生成并只显示一次。名称含空格时加引号 |
+| `server create <id> <名称> [token] [group=<互通组>]` | （module_MCserver）登记服务器；不填 token 则随机生成并只显示一次；不填 group 用后台的互通组（与插件的 `bridge.relay-group` 相同）。名称含空格时加引号 |
 | `server modify <id> name <新名称>` | （module_MCserver）改显示名称（插件的 server-name 不再覆盖它）；写 `-` 恢复为插件报的名称 |
 | `server modify <id> token [新token]` | （module_MCserver）更换 token，不填则随机生成；旧 token 立即失效，当前连接断开 |
+| `server modify <id> group <互通组>` | （module_MCserver）改互通组；与后台互通组不同的服务器只与同组互通，不转发到 Matrix 房间 |
 | `server remove <id> confirm` | （module_MCserver）删除登记（不带 confirm 只显示提示）；玩家绑定和历史记录保留 |
 
 > `reload` 与 `stop` 后重新启动的区别：`reload` 在同一进程内重建机器人（Matrix 会话、模块、监听端口），不会重新安装依赖、不会替换启动脚本；更新了后端本体（`app/`）时仍需重启。

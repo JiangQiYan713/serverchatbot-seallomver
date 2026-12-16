@@ -11,13 +11,16 @@ from ..core.shared import LOGGER, SERVER_ID_PATTERN
 USAGE = (
     "用法：",
     "  server list",
-    "  server create <id> <名称> [token]     不填 token 则随机生成（只显示这一次）",
+    "  server create <id> <名称> [token] [group=<互通组>]",
+    "                                         不填 token 则随机生成（只显示这一次）；不填 group 用后台的互通组",
     "  server modify <id> name <新名称>       名称含空格时加引号；写 - 恢复为插件自己报的名称",
     "  server modify <id> token [新token]     不填则随机生成；旧 token 立即失效",
+    "  server modify <id> group <互通组>",
     "  server remove <id> confirm",
 )
 MIN_TOKEN = 16
 MAX_NAME = 64
+GROUP_PREFIX = "group="
 
 
 def _hash(token: str) -> str:
@@ -41,11 +44,19 @@ class ServerConsole:
         rest = words[1:]
         if action == "list" and not rest:
             self._server_list()
-        elif action == "create" and len(rest) in (2, 3):
-            self._server_create(*rest)
-        elif action == "modify" and len(rest) >= 2 and rest[1].lower() in {"name", "token"}:
+        elif action == "create":
+            groups = [w for w in rest if w.lower().startswith(GROUP_PREFIX)]
+            plain = [w for w in rest if not w.lower().startswith(GROUP_PREFIX)]
+            if len(plain) not in (2, 3) or len(groups) > 1:
+                self._say(*USAGE)
+                return
+            group = groups[0][len(GROUP_PREFIX):] if groups else None
+            self._server_create(plain[0], plain[1], plain[2] if len(plain) == 3 else None, group)
+        elif action == "modify" and len(rest) >= 2 and rest[1].lower() in {"name", "token", "group"}:
             if rest[1].lower() == "name" and len(rest) == 3:
                 self._server_rename(rest[0], rest[2])
+            elif rest[1].lower() == "group" and len(rest) == 3:
+                self._server_regroup(rest[0], rest[2])
             elif rest[1].lower() == "token" and len(rest) in (2, 3):
                 await self._server_token(rest[0], rest[2] if len(rest) == 3 else None)
             else:
@@ -80,7 +91,18 @@ class ServerConsole:
             return False
         return True
 
-    def _server_create(self, server_id: str, name: str, token: str | None = None) -> None:
+    def _check_group(self, group: str) -> bool:
+        if not group or len(group) > MAX_NAME or any(ch.isspace() for ch in group):
+            self._say(f"互通组不能为空、不能有空格，最长 {MAX_NAME} 字符。")
+            return False
+        return True
+
+    def _group_note(self, group: str) -> None:
+        if group != self.context.relay_group:
+            self._say(f"注意：互通组 {group} 与后台的互通组 {self.context.relay_group} 不同，"
+                      "这台服务器的聊天只与同组服务器互通，不会转发到 Matrix 房间。")
+
+    def _server_create(self, server_id: str, name: str, token: str | None = None, group: str | None = None) -> None:
         if not SERVER_ID_PATTERN.fullmatch(server_id):
             self._say("id 只能包含字母、数字、点、下划线或连字符，最长 64 字符。")
             return
@@ -91,18 +113,21 @@ class ServerConsole:
         if self.database.get_server(server_id) is not None:
             self._say(f"服务器 {server_id} 已经登记过了；改名或换 token 用 server modify。")
             return
+        group = self.context.relay_group if group is None else group.strip()
+        if not self._check_group(group):
+            return
         generated = token is None
         if generated:
             token = secrets.token_hex(32)
         elif not self._check_token(token):
             return
-        group = self.context.relay_group
         self.database.save_server(server_id, name, _hash(token), group, enabled=True)
         self._say(f"已登记服务器 {server_id}（{name}，互通组 {group}）。")
         if generated:
             self._say(f"token：{token}",
                       "请立即保存这个 token，填进插件 config.yml 的 bridge.token；后台只保存它的哈希，之后无法再查看。")
-        self._say(f"插件 config.yml 的 bridge.server-id 要写成 {server_id}。")
+        self._say(f"插件 config.yml 的 bridge.server-id 要写成 {server_id}，bridge.relay-group 写成 {group}。")
+        self._group_note(group)
 
     def _server_rename(self, server_id: str, name: str) -> None:
         server = self.database.get_server(server_id)
@@ -120,6 +145,20 @@ class ServerConsole:
         shown = updated.display_name if updated else name
         self._say(f"{server_id} 的名称已恢复为插件报的名称：{shown}" if clear
                   else f"{server_id} 的名称已改为 {shown}（插件 config.yml 的 server-name 不再覆盖它；写 - 可恢复）。")
+
+    def _server_regroup(self, server_id: str, group: str) -> None:
+        server = self.database.get_server(server_id)
+        if server is None:
+            self._say(f"没有登记服务器 {server_id}。")
+            return
+        group = group.strip()
+        if not self._check_group(group):
+            return
+        self.database.admin_update_server(server_id, "relay_group", group, "console", f"console:{uuid.uuid4()}",
+                                          "regroup")
+        self._say(f"{server_id} 的互通组已从 {server.relay_group} 改为 {group}"
+                  f"（插件 config.yml 的 bridge.relay-group 也请改成 {group}，否则日志会提示不一致）。")
+        self._group_note(group)
 
     async def _server_token(self, server_id: str, token: str | None) -> None:
         if self.database.get_server(server_id) is None:
