@@ -778,3 +778,5 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .share-verify { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }
 .share-verify dd { margin: 0; }
 p.ok { color: var(--ok); }
+.server-history { margin-top: 10px; }
+.server-history summary { cursor: pointer; font-weight: 600; }

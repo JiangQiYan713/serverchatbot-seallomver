@@ -13,7 +13,7 @@ from ..modapi import (
     ModuleContext,
     ModuleError,
 )
-from ..modules.loader import ModuleSource, discover, forget_paths, import_package
+from ..modules.loader import DISABLED_PREFIX, ModuleSource, disabled, discover, forget_paths, import_package
 from .commands import LOGGER, SHELL_COMMANDS, SHELL_CONSOLE_WORDS
 
 
@@ -38,6 +38,12 @@ class ModuleHost:
         self.module_problems = list(problems)
         for problem in problems:
             LOGGER.error("模块未加载：%s", problem)
+        self.disabled_modules = disabled(self.layout.module_dir)
+        for entry in self.disabled_modules:
+            LOGGER.warning(
+                "模块未启用：%s（%s %s）——名称以 %s 开头。要启用，去掉文件名开头的 %s 后输入 reload。",
+                entry["origin"], entry["name"], entry["version"], DISABLED_PREFIX, DISABLED_PREFIX,
+            )
         for source in sources:
             try:
                 context = self._module_context(source)
@@ -221,4 +227,9 @@ class ModuleHost:
             lines.append(line)
         for problem in self.module_problems:
             lines.append(f"• 未加载：{problem}")
+        disabled_list = getattr(self, "disabled_modules", [])
+        if disabled_list:
+            lines.append(f"⏸ 未启用列表（名称以 {DISABLED_PREFIX} 开头，去掉后 reload 启用）")
+            for entry in disabled_list:
+                lines.append(f"• {entry['origin']}（{entry['name']} {entry['version']}）")
         return lines

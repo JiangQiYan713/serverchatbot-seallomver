@@ -74,7 +74,8 @@ class WebsiteModule(BridgeModule):
                               self.app)
         self.app.https_admin = self
         self.app.service = self.context.service     # other modules' services (jcoin: paid downloads)
-        self.app.loaded_modules = getattr(self.context, "modules", None)   # shell 2.8.0+: every module and version
+        self.app.loaded_modules = getattr(self.context, "modules", None)
+        self.app.disabled_modules = getattr(self.context, "disabled_modules", None)   # shell 2.9.0+
         self.app.lang_override_dir = self.context.config_base / "lang"   # DataAndConfig/lang/<code>.json
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()

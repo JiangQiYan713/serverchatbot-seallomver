@@ -1,0 +1,24 @@
+# --fake module 的设置：假服务器、假玩家。改完后 reload。
+# 每台服务器：id、名字、插件（名字: 版本，没装就不写）、在线玩家、OP；online: false 表示“注册过但现在没连接”
+servers:
+  - id: survival
+    name: 生存服
+    plugins: {PlaceholderAPI: 2.11.6, ajLeaderboards: 2.11.0, Parkour: 7.2.8, OpenInv: 5.3.0, AuthMe: 5.6.0, LuckPerms: 5.4.145}
+    online_players: [Steve]
+    ops: [opal, boss]
+  - id: lobby
+    name: 登录服
+    plugins: {PlaceholderAPI: 2.11.6, AuthMe: 5.6.0}
+    online_players: []
+    ops: [boss]
+  - id: creative
+    name: 创造服
+    plugins: {PlaceholderAPI: 2.11.6}
+    online: false
+    last_seen: "2026-12-01T10:00:00+00:00"
+# 玩家：游戏名: 密码（网页登录用）
+players:
+  Steve: pw-steve
+  Alex: pw-alex
+  Opal: pw-opal
+  Boss: pw-boss

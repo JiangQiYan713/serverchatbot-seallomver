@@ -14,6 +14,10 @@ Each module is either ``module/<anything>.zip`` or a folder
 
 Zips are unpacked into ``module/.unpacked/`` on every load, so replacing a
 zip and typing ``reload`` is enough to update a module.
+
+A zip or folder whose name starts with ``--`` (e.g. ``module/--fake/``) is not
+loaded: it is listed as "未启用" instead. Remove the ``--`` and ``reload`` to
+enable it (shell 2.9.0+; the debugging module ``--fake`` ships that way).
 """
 from __future__ import annotations
 
@@ -34,6 +38,7 @@ from ..modapi import API_VERSION, ModuleError
 LOGGER = logging.getLogger("matrix_bridge.modules")
 MANIFEST = "module.yml"
 UNPACKED = ".unpacked"
+DISABLED_PREFIX = "--"
 NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 PACKAGE_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 MAX_MODULE_BYTES = 64 * 1024 * 1024
@@ -68,7 +73,7 @@ def discover(module_dir: Path) -> tuple[list[ModuleSource], list[str]]:
         shutil.rmtree(unpacked, ignore_errors=True)
     found: list[ModuleSource] = []
     for entry in sorted(module_dir.iterdir(), key=lambda item: item.name.casefold()):
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or entry.name.startswith(DISABLED_PREFIX):
             continue
         try:
             if entry.is_file() and entry.suffix.casefold() == ".zip":
@@ -100,6 +105,34 @@ def discover(module_dir: Path) -> tuple[list[ModuleSource], list[str]]:
         packages[source.package] = source
         usable.append(source)
     return _ordered(usable), problems
+
+
+def disabled(module_dir: Path) -> list[dict[str, str]]:
+    """Modules switched off by a leading ``--`` in their file or folder name:
+    ``{"origin", "name", "version", "description"}`` (read without unpacking)."""
+    result: list[dict[str, str]] = []
+    if not module_dir.is_dir():
+        return result
+    for entry in sorted(module_dir.iterdir(), key=lambda item: item.name.casefold()):
+        if not entry.name.startswith(DISABLED_PREFIX):
+            continue
+        manifest: dict[str, Any] = {}
+        try:
+            if entry.is_file() and entry.suffix.casefold() == ".zip":
+                with zipfile.ZipFile(entry) as archive:
+                    names = [n for n in archive.namelist() if n.rstrip("/").split("/")[-1] == MANIFEST]
+                    if names:
+                        manifest = read_manifest(archive.read(min(names, key=len)).decode("utf-8"))
+            elif entry.is_dir() and (entry / MANIFEST).is_file():
+                manifest = read_manifest((entry / MANIFEST).read_text(encoding="utf-8"))
+            else:
+                continue
+        except (ModuleError, OSError, zipfile.BadZipFile, UnicodeDecodeError):
+            manifest = {}
+        result.append({"origin": entry.name, "name": str(manifest.get("name", "") or "?"),
+                       "version": str(manifest.get("version", "") or "?"),
+                       "description": str(manifest.get("description", "") or "")})
+    return result
 
 
 def _unpack(archive_path: Path, target: Path) -> Path:

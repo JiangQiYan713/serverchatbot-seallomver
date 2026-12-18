@@ -122,8 +122,12 @@ class FeedbackRoutes:
         listing = getattr(self, "loaded_modules", None)
         if callable(listing):
             try:
-                return [{"name": str(m["name"]), "version": str(m["version"]), "state": str(m.get("state", ""))}
-                        for m in listing()]
+                result = [{"name": str(m["name"]), "version": str(m["version"]), "state": str(m.get("state", ""))}
+                          for m in listing()]
+                off = getattr(self, "disabled_modules", None)
+                if callable(off):   # shell 2.9.0+: "--name" modules, not loaded
+                    result += [{"name": str(m["origin"]), "version": str(m["version"]), "state": "disabled"} for m in off()]
+                return result
             except Exception:  # noqa: BLE001 - fall back to what this module knows
                 pass
         modules = [{"name": "MCserver", "version": self._mcserver_version(), "state": "running"},

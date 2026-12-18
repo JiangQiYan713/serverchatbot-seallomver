@@ -243,6 +243,11 @@ class ModuleContext:
         return [{"name": m.source.name, "version": m.source.version, "description": m.source.description,
                  "state": m.state} for m in getattr(self._core, "modules", [])]
 
+    def disabled_modules(self) -> list[dict[str, str]]:
+        """2.9.0+: modules switched off by a leading ``--`` in their file / folder name
+        (``origin``, ``name``, ``version``, ``description``); they are not loaded."""
+        return [dict(entry) for entry in getattr(self._core, "disabled_modules", [])]
+
     def admin_role(self, room: "MatrixRoom", matrix_id: str) -> str | None:
         """"owner", "admin" or None (registered admin *and* enough power level)."""
         return self._core.admin_role(room, matrix_id)

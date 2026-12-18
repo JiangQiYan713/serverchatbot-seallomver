@@ -27,7 +27,7 @@ class Widget:
 
 
 WIDGETS: tuple[Widget, ...] = (
-    Widget("server", "服务器概况", "guest", description="在线人数、版本", min_w=3, min_h=2, w=4, h=3),
+    Widget("server", "服务器概况", "guest", description="在线人数、版本；OP 还能看到历史注册服务器", extras=("op",), min_w=3, min_h=2, w=4, h=3),
     Widget("sessions", "会话管理", "guest", description="退出当前账号、其它设备的登录、owner 提权",
            extras=("owner",), min_w=3, min_h=2, w=4, h=4),
     Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量",

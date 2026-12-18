@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 PLAYER = re.compile(r"[A-Za-z0-9_.]{1,32}")
 _TAG_NAME = re.compile(r"[^\x00-\x1f\x7f/\\<>]{1,24}")
 _BRIDGE = "MatrixChatBridge"
+# what players see of a task that cannot be checked now (reasons: 代币管理员 only)
+PLAYER_STATES = {"ok": "", "partial": "", "waiting": "服务器未连接", "paused": "暂停检测", "noservers": "暂未开放",
+                 "error": "暂停检测"}
 
 
 
@@ -205,6 +208,9 @@ class JcoinWeb:
         paths = self._tag_paths()
         tasks = []
         names = self._server_names()
+        tabs = [{"id": s["serverId"], "name": s["displayName"]} for s in self.module.jcoin_servers()
+                if s.get("role") != "proxy"]
+        tab_ids = [t["id"] for t in tabs]
         for task in store.tasks(enabled_only=True):
             window = self.module.window(task, now)
             upcoming = None
@@ -217,7 +223,8 @@ class JcoinWeb:
             finished = (task["id"], key) in done
             saved = progress.get(task["id"])
             rules, _error = self.module.rules(task)
-            servers = [s for s in self.module.task_servers(task, rules) if s != "\0none"]
+            state = self.module.health(task, rules, _error)
+            ready = state["ready"]
             if finished:
                 bar = {"current": 1, "target": 1, "hidden": True} if rules is None or rules.progress_condition() is None \
                     else {"current": 1, "target": 1, "hidden": False, "full": True}
@@ -231,7 +238,11 @@ class JcoinWeb:
                 "tagPath": paths.get(task["tag_id"], ""), "period": task["period"], "periodName": period_name(task["period"]),
                 "reward": None if task["reward_hidden"] and not admin(viewer) else task["reward"],
                 "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": None if upcoming else bar,
-                "servers": [names.get(s, s) for s in servers],
+                "servers": [names.get(s, s) for s in ready], "where": ready,
+                # 1.5.0: "全服共通" is worked out now: checked on every server that checks tasks
+                "common": bool(ready) and bool(tab_ids) and set(tab_ids) <= set(ready),
+                "state": state["state"], "stateLabel": PLAYER_STATES.get(state["state"], ""),
+                "reasons": [f"{i['sourceName']}：{i['text']}" for i in state["issues"]] if admin(viewer) else [],
                 "limited": [d.isoformat() for d in limited] if limited else None,
                 "startsIn": [d.isoformat() for d in upcoming] if upcoming else None,
             })
@@ -239,7 +250,7 @@ class JcoinWeb:
         return {"player": player, "self": player.casefold() == viewer.name.casefold(), "canViewOthers": admin(viewer),
                 "coin": self.module.coin_name, "tags": store.tags(), "tasks": tasks, "history": history,
                 "historyTotal": store.completions_count(player),
-                "checkSeconds": self.module.options.check_seconds,
+                "checkSeconds": self.module.options.check_seconds, "servers": tabs,
                 "checking": bool(self.module.jcoin_servers())}
 
     def _server_names(self) -> dict[str, str]:
@@ -289,6 +300,7 @@ class JcoinWeb:
                           "commandOnline": bool(task.get("command_online", 1)),
                           "tag": task["tag_id"], "rewardHidden": bool(task["reward_hidden"]), "enabled": bool(task["enabled"]),
                           "periodName": period_name(task["period"]), "error": error, "updatedBy": task["updated_by"],
+                          "health": self.module.health(task),
                           "updated": int(task["updated"] * 1000)})
         minecraft = self.module.minecraft()
         connected = {s["serverId"]: s for s in (minecraft.servers() if minecraft is not None else [])}
@@ -296,7 +308,9 @@ class JcoinWeb:
         servers = [{"id": s["serverId"], "name": s["displayName"], "online": s["serverId"] in connected,
                     "supported": "jcoin" in (connected.get(s["serverId"], {}).get("features") or []),
                     "error": self.module.server_errors.get(s["serverId"], "") if s["serverId"] in connected else "",
-                    "lastSeen": s.get("lastSeen")}
+                    "lastSeen": s.get("lastSeen"),
+                    "plugins": {k: v for k, v in (connected.get(s["serverId"], {}).get("integrations") or {}).items()
+                                if k in ("PlaceholderAPI", "ajLeaderboards", "Parkour") and v}}
                    for s in self.module.known_servers()
                    if s.get("role") != "proxy"]   # a BungeeCord proxy has no per-server data to check
         return {"coin": self.module.coin_name, "taxPercent": self.module.tax_percent, "tags": store.tags(),
@@ -373,6 +387,8 @@ class JcoinWeb:
             return {"ok": True, "conditions": [c.describe() for c in rules.conditions], "servers": list(rules.servers),
                     "progress": "不显示" if rules.progress_condition() is None else f"第 {rules.progress_condition() + 1} 个条件",
                     "start": rules.start, "commands": len(commands)}
+        if (method, path) == ("POST", "tasks/check"):
+            return self._check_form(data)
         if (method, path) == ("POST", "tasks") or (len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit()):
             task_id = int(parts[1]) if len(parts) == 2 else None
             if task_id is not None and store.task(task_id) is None:
@@ -385,12 +401,29 @@ class JcoinWeb:
                 fields = self._task_fields(data)
                 task_id = store.save_task(task_id, fields, viewer.name)
                 self._audit(viewer, "jcoin.task", detail={"task": task_id, "name": fields["name"], "enabled": bool(fields["enabled"])})
-                return {"ok": True, "id": task_id}
+                saved = store.task(task_id)
+                return {"ok": True, "id": task_id, "health": self.module.health(saved) if saved else None}
             raise self._error(405, "不支持")
         if (method, path) == ("POST", "check"):
             result = await self.module.check_all()
             return {"ok": True, **result}
         raise self._error(404, "没有这个接口")
+
+    def _check_form(self, data: dict[str, Any]) -> dict[str, Any]:
+        """POST tasks/check: the dependency table of the task as it is in the editor (not saved)."""
+        text = str(data.get("conditions", ""))[:4000]
+        servers = data.get("servers") or []
+        if not isinstance(servers, list):
+            raise self._error(400, "启用的服务器无效")
+        task = {"id": 0, "updated": -1, "conditions": text, "enabled": int(bool(data.get("enabled"))),
+                "servers": json.dumps([str(x)[:64] for x in servers[:100] if isinstance(x, str)]),
+                "commands": str(data.get("commands", "") or "")[:20000],
+                "command_server": str(data.get("commandServer", "") or "")[:64]}
+        try:
+            rules, error = cond.parse(text), ""
+        except cond.ConditionError as problem:
+            rules, error = None, str(problem)
+        return {"ok": True, "health": self.module.health(task, rules, error)}
 
     def _tag_name(self, data: dict[str, Any]) -> str:
         name = " ".join(str(data.get("name", "")).split())

@@ -126,7 +126,7 @@ def installed_modules(module_dir: Path) -> list[InstalledModule]:
     if not module_dir.is_dir():
         return found
     for entry in sorted(module_dir.iterdir(), key=lambda item: item.name.casefold()):
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or entry.name.startswith("--"):   # "--name": switched off, never updated
             continue
         try:
             if entry.is_file() and entry.suffix.casefold() == ".zip":

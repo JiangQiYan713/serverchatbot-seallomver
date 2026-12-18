@@ -84,8 +84,26 @@ class WidgetRoutes:
                               **self.sub_server_view(sub)}
                              for sub in n["servers"]]} for n in networks]
         standalone = sum(s["onlineCount"] for s in servers if s["id"] not in linked)
-        return {"servers": servers, "networks": nets,
-                "total": standalone + sum(n["onlineCount"] for n in nets if n["online"])}
+        result = {"servers": servers, "networks": nets,
+                  "total": standalone + sum(n["onlineCount"] for n in nets if n["online"])}
+        if session.ops or session.role == "owner":
+            result["history"] = self._registered_offline()
+        return result
+
+    def _registered_offline(self) -> list[dict[str, Any]]:
+        """2.9.0, OPs only: servers registered with the backend that are not connected now
+        (module_MCserver 1.6.0+ keeps them), newest first."""
+        api = self.minecraft()
+        if api is None or not hasattr(api, "known_servers"):
+            return []
+        try:
+            known = api.known_servers()
+        except Exception:  # noqa: BLE001 - the overview must not fail for this
+            return []
+        rows = [{"id": s["serverId"], "name": s.get("displayName") or s["serverId"], "lastSeen": s.get("lastSeen"),
+                 "enabled": bool(s.get("enabled", True)), "proxy": s.get("role") == "proxy"}
+                for s in known if not s.get("online")]
+        return sorted(rows, key=lambda r: r["lastSeen"] or "", reverse=True)
 
     def _placeholders_for(self, server: dict[str, Any]) -> dict[str, str]:
         placeholders = dict(self.options.placeholders)

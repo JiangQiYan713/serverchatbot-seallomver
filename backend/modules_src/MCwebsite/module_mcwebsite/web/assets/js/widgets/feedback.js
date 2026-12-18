@@ -6,7 +6,7 @@ import { api, el, kv, me, time } from "../core.js";
 export function renderFeedback(data) {
   const box = el("div", { class: "feedback" });
   const v = data.versions;
-  const STATE = { running: "", failed: "（启动失败）", stopped: "（已停止）", loaded: "（未启动）" };
+  const STATE = { running: "", failed: "（启动失败）", stopped: "（已停止）", loaded: "（未启动）", disabled: "（未启用）" };
   const modules = data.modules || [{ name: "MCwebsite", version: v.website }, { name: "MCserver", version: v.mcserver }];
   const plugin = (s) => `${s.plugin || "?"} · ${s.platform || "?"}${s.minecraft ? " · MC " + s.minecraft : ""}`;
   box.append(el("h3", { text: "后台外壳" }), kv([["版本", v.shell || "—"]]));

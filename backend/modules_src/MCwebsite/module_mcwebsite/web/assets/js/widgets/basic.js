@@ -69,7 +69,26 @@ export function server(data) {
   }
   for (const s of byId.values()) table.append(row(s));
   box.append(table);
+  if (data.history) box.append(historyServers(data.history));
   return box;
+}
+
+// 历史注册服务器（2.9.0，仅 OP 可见）：在后台注册过、现在没有连接的服务器
+function historyServers(rows) {
+  const section = el("details", { class: "server-history" },
+    el("summary", {}, `历史注册服务器（${rows.length}）`, " ", el("span", { class: "badge", text: "仅OP可见" })));
+  if (!rows.length) {
+    section.append(el("p", { class: "muted small", text: "注册过的服务器现在都已连接。" }));
+    return section;
+  }
+  section.append(el("p", { class: "muted small", text: "在后台注册过、现在没有连接的服务器。任务等功能里勾选了它们的设置会保留，服务器重新连上后继续生效。" }),
+    el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "ID" }), el("th", { text: "最后连接" })),
+      ...rows.map((r) => el("tr", { class: "muted" },
+        el("td", {}, r.name, r.proxy ? " " : "", r.proxy ? el("span", { class: "badge", text: "代理" }) : "",
+          r.enabled ? "" : " ", r.enabled ? "" : el("span", { class: "badge warn", text: "已停用" })),
+        el("td", { class: "small", text: r.id }),
+        el("td", { class: "nowrap small", text: r.lastSeen ? time(Date.parse(r.lastSeen)) : "从未" })))));
+  return section;
 }
 
 // LuckPerms 权限组（2.7.2）：主组加粗，其余继承的组依次列出

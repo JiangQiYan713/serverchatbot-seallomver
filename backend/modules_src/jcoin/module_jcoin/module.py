@@ -12,6 +12,7 @@ from typing import Any
 from app.modapi import BridgeModule, ModuleContext, ModuleError
 
 from . import conditions as cond
+from . import health as task_health
 from .store import BalanceError, JcoinStore
 from .tasks import (EXAMPLES, EXAMPLES_13, CommandsError, active_window, fill_commands, parse_commands, period_key,
                     period_start)
@@ -72,6 +73,7 @@ class JcoinModule(BridgeModule):
             raise ModuleError("需要前置模组 module_MCwebsite（网页）：请先安装并启用它")
         self.store = JcoinStore(self.context.data_dir / "jcoin.db")
         self._seed()
+        self._migrate_servers()
         from .web import JcoinWeb
         self.web = JcoinWeb(self)
         self._register()
@@ -112,6 +114,28 @@ class JcoinModule(BridgeModule):
                                        "reward": reward, "reward_hidden": 0, "conditions": text, "enabled": 0, "sort": 0,
                                        "dates": dates, "commands": commands}, "示例")
             store.set_setting("seeded_13", True)
+
+    def _migrate_servers(self) -> None:
+        """jcoin 1.5.0: no ticked server used to mean "every server"; now it means none. Older tasks
+        without ticks get, once, the servers of their ``server`` line, else every registered server."""
+        store = self.store
+        assert store is not None
+        if store.setting("servers_explicit"):
+            return
+        every = sorted(s["serverId"] for s in self.known_servers() if s.get("role") != "proxy")
+        for task in store.tasks():
+            try:
+                ticked = json.loads(task.get("servers") or "[]")
+            except (TypeError, ValueError):
+                ticked = []
+            if ticked:
+                continue
+            rules, _error = self.rules(task)
+            chosen = sorted(rules.servers) if rules is not None and rules.servers else every
+            if chosen:
+                store.set_task_servers(task["id"], json.dumps(chosen))
+        store.set_setting("servers_explicit", True)
+        self._rules.clear()
 
     def _seed_examples(self) -> None:
         store = self.store
@@ -265,9 +289,17 @@ class JcoinModule(BridgeModule):
         return parsed, error
 
     @staticmethod
+    def ticked(task: dict[str, Any]) -> tuple[str, ...]:
+        try:
+            return tuple(str(s) for s in json.loads(task.get("servers") or "[]") if str(s))
+        except (TypeError, ValueError):
+            return ()
+
+    @staticmethod
     def task_servers(task: dict[str, Any], rules: cond.Rules | None) -> tuple[str, ...]:
-        """Where the task is checked: the servers ticked in the task (empty: every server),
-        narrowed by a ``server`` line in its conditions."""
+        """Where the task is checked: the servers ticked in the task, narrowed by a ``server``
+        line in its conditions. jcoin 1.5.0: nothing ticked = no server (not every server);
+        ("\0none",) = ticked, but nothing left after the ``server`` line."""
         try:
             chosen = tuple(str(s) for s in json.loads(task.get("servers") or "[]") if str(s))
         except (TypeError, ValueError):
@@ -275,7 +307,17 @@ class JcoinModule(BridgeModule):
         written = rules.servers if rules is not None else ()
         if chosen and written:
             return tuple(s for s in chosen if s in written) or ("\0none",)
-        return chosen or written
+        return chosen
+
+    def health(self, task: dict[str, Any], rules: cond.Rules | None = None, error: str = "") -> dict[str, Any]:
+        """The dependency table and check state of a task (see health.py)."""
+        if rules is None and not error:
+            rules, error = self.rules(task)
+        minecraft = self.minecraft()
+        connected = minecraft.servers() if minecraft is not None else []
+        return task_health.report(task, rules, error, self.task_servers(task, rules), connected, self.known_servers(),
+                                  {"minecraft": minecraft is not None, "social": self.context.service("social") is not None},
+                                  rules.servers if rules is not None else ())
 
     def window(self, task: dict[str, Any], now: datetime) -> tuple[Any, Any] | None | bool:
         """A limited-time task's open window; True for ordinary tasks; None when closed today."""
@@ -318,8 +360,8 @@ class JcoinModule(BridgeModule):
             rules, _error = self.rules(task)
             if rules is None or self.window(task, today) is None:
                 continue
-            servers = self.task_servers(task, rules)
-            if not servers or sid in servers:
+            # 1.5.0: only where it is ticked and the server has every plugin its conditions need
+            if sid in self.task_servers(task, rules) and task_health.server_ready(rules, server):
                 tasks.append((task, rules))
         placeholders = sorted({p for _t, r in tasks for p in r.placeholders()})[:self.options.max_placeholders]
         boards = sorted({b for _t, r in tasks for b in r.boards()})

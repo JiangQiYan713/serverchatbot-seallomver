@@ -53,6 +53,7 @@ class BotCore(ModuleHost, UpdateWatch, MatrixSession, MatrixMessages, ShellComma
         self.shutting_down = False
         self.modules: list[LoadedModule] = []
         self.module_problems: list[str] = []
+        self.disabled_modules: list[dict[str, str]] = []
         self.commands: dict[str, CommandSpec] = {}
         self.console_commands: dict[str, ConsoleCommandSpec] = {}
         self.ws_routes: dict[str, Any] = {}

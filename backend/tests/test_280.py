@@ -58,7 +58,7 @@ class Website280Test(social_tests.Website210Test):
                                                 {"name": "MCwebsite", "version": "2.8.0", "state": "running"},
                                                 {"name": "jcoin", "version": "1.8.0", "state": "failed"}]
         data = await self.api(steve, "GET", "/api/widget/feedback")
-        self.assertEqual(["MCserver", "MCwebsite", "jcoin"], [m["name"] for m in data["modules"]])
+        self.assertEqual(["MCserver", "MCwebsite", "jcoin"], [m["name"] for m in data["modules"] if m["state"] != "disabled"])
         self.assertEqual("failed", data["modules"][2]["state"])
         self.web.app.loaded_modules = None          # an older shell: the two this module knows
         data = await self.api(steve, "GET", "/api/widget/feedback")

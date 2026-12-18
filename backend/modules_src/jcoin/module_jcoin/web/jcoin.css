@@ -1,0 +1,8 @@
+/* module_jcoin 1.5.0: 任务组件与依赖表（由 jcoin.js 以 <link> 载入，所以不需要新版 module_MCwebsite） */
+.jcoin-tasks li.jcoin-idle { opacity: .6; }
+.jcoin-reasons { margin: 4px 0 0 1.2em; padding: 0; color: var(--muted, #888); }
+.jcoin-health { display: grid; gap: 6px; }
+.jcoin-deps td, .jcoin-deps th { text-align: center; }
+.jcoin-deps td:first-child, .jcoin-deps th:first-child { text-align: left; }
+.jcoin-issues { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
+.jcoin-health-details summary { cursor: pointer; }

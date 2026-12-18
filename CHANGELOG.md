@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.9.0 - 2026-12-18
+
+Stable release. Shell 2.9.0 (the plugin is only renumbered: Paper code as in 2.8.0, proxy code as in
+2.7.3), module_MCwebsite 2.9.0, module_jcoin 1.5.0.
+
+- Shell 2.9.0: a module zip or folder in `module/` whose name starts with `--` is not loaded; the
+  console warns about it and `module` / `#module` list it under “未启用列表”
+  (`ModuleContext.disabled_modules()`); `module update` leaves it alone.
+- `backend/modules_src/--fake`: the --fake module, a stand-in for module_MCserver with fake servers,
+  players and plugin answers for debugging the website (`config_fake.yml`; console `fake join|quit|up|down`).
+  Rename it to `fake` to use it; it refuses to start next to module_MCserver. Not released.
+- module_MCwebsite 2.9.0: 服务器概况 has a section 历史注册服务器 (OPs only): servers registered with
+  the backend that are not connected, with their last connection; 用户反馈 lists the switched-off
+  modules as （未启用）.
+- module_jcoin 1.5.0:
+  - No ticked server now means no server (it used to mean every server). Tasks saved before get,
+    once, the servers of their `server` line or every registered server. The editor has 全选 / 全不选.
+  - A plugin dependency table per task (PlaceholderAPI / ajLeaderboards / Parkour per ticked server,
+    module_social for `team contribute`), shown in the editor (检查依赖, and before saving: problems
+    are listed first, a second click saves anyway) and in 代币管理. Problems are grouped by source:
+    代币模组 (the backend: module_MCserver / module_social, a plugin too old for coin tasks),
+    任务设置 (conditions, nothing ticked, ticked servers gone or offline) and 任务所需插件 (servers).
+  - A task is checked only on ticked servers that have every plugin it needs; when none can, it is
+    paused (暂停检测), not failing silently. States: 正常 / 部分服务器可检测 / 等服务器上线 /
+    未勾选服务器 / 暂停检测.
+  - 任务 widget: server tabs (全服共通 + each server, remembered). 全服共通 is worked out from the
+    servers connected now. Tasks that cannot be checked are greyed (暂未开放 / 服务器未连接 /
+    暂停检测); the reasons are shown to coin managers only.
+  - Its styles are in `jcoin.css` of the module (works with older module_MCwebsite).
+
 ## 2.8.0 - 2026-12-18
 
 Stable release. Shell and plugin 2.8.0 (Paper edition; the proxy edition is unchanged since 2.7.3),

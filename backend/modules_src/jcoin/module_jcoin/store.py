@@ -262,6 +262,11 @@ class JcoinStore:
             self._db.execute("DELETE FROM baselines WHERE task_id = ?", (task_id,))
         return task_id
 
+    def set_task_servers(self, task_id: int, servers: str) -> None:
+        """Only the ticked servers (1.5.0 migration): progress is kept."""
+        with self._db:
+            self._db.execute("UPDATE tasks SET servers = ? WHERE id = ?", (servers, task_id))
+
     def delete_task(self, task_id: int) -> None:
         with self._db:
             for table in ("tasks", "progress", "baselines"):

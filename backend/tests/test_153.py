@@ -289,7 +289,8 @@ class Website153Test(WebsiteTest):
         store = self.jcoin.store
         task_id = store.save_task(None, {"tag_id": None, "name": "跑两次", "description": "", "period": "daily",
                                          "reward": -3, "reward_hidden": 1, "conditions": "parkour finish course1 2",
-                                         "enabled": 1, "sort": 0}, "opal")
+                                         "enabled": 1, "sort": 0, "servers": '["survival"]'}, "opal")
+        self.minecraft.integrations["Parkour"] = "7.2.8"   # jcoin 1.5.0: checked only where Parkour is installed
         now_ms = datetime.now().timestamp() * 1000
         self.minecraft.parkour = [{"player": "Steve", "course": "course1", "timeMs": 61000, "at": now_ms}]
         self.assertEqual([], (await self.jcoin.check_all())["completed"])
