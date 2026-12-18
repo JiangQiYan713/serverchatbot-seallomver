@@ -109,7 +109,14 @@ class MapRoutes:
                 "embed": f"/map/{key}/{entry['id']}/" if target and self.options.dynmap_embed else "",
             })
         link = self.options.dynmap_url if not self.options.dynmap_embed else ""
-        return {"servers": servers, "link": link, "opServers": sorted(s["id"] for s in servers if session.server_op(s["id"]))}
+        # 2.8.0: the widget is there even when no server has dynmap; what is wrong with a server
+        # is told only to its OPs (players just see that the map is not available)
+        op_servers = {s["id"] for s in servers if session.server_op(s["id"])}
+        for entry in servers:
+            if entry["problem"] and entry["id"] not in op_servers:
+                entry["problem"], entry["unavailable"] = "", True
+        return {"servers": servers, "link": link, "opServers": sorted(op_servers),
+                "opsHints": bool(self.op_server_list(session))}
 
     async def map_residences(self, request: web.Request) -> web.StreamResponse:
         """GET ?server=<id>: the Residence claims the player owns or is a member of on

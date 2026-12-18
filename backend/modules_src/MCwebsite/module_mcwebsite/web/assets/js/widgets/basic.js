@@ -96,7 +96,6 @@ export function account(data) {
   const box = el("div", {}, kv([
     ["游戏名", data.name],
     ["UUID", data.uuid + (data.offlineAccount ? "（离线账号）" : "")],
-    ["网页身份", data.role],
     ...(matrix !== null ? [["Matrix 绑定", matrix]] : []),
     ["认证服务器", data.authServer],
     ...(data.proxies || []).map((p) => [`${p.name}（代理）权限组`, groupsNode(p.groups)]),

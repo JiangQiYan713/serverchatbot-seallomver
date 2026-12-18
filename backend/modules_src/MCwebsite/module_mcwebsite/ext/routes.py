@@ -35,6 +35,7 @@ class ExtensionRoutes:
             for raw in extension.widgets:
                 widget = Widget(str(raw["id"]), str(raw.get("title", raw["id"])), str(raw["tier"]),
                                 description=str(raw.get("description", "")),
+                                extras=tuple(str(x) for x in raw.get("extras") or () if x in ("op", "owner")),
                                 min_w=int(raw.get("min_w", 3)), min_h=int(raw.get("min_h", 2)),
                                 w=int(raw.get("w", 4)), h=int(raw.get("h", 3)))
                 if not allowed(widget, role):
@@ -113,7 +114,7 @@ class ExtensionRoutes:
     def widget_info(self, widget: Widget, role: str) -> dict[str, Any]:
         from ..widgets.catalog import dependencies
 
-        info: dict[str, Any] = {"id": widget.id, "title": widget.title, "tier": widget.tier,
+        info: dict[str, Any] = {"id": widget.id, "title": widget.title, "tier": widget.tier, "extras": list(widget.extras),
                                 "description": widget.description, "minW": widget.min_w, "minH": widget.min_h,
                                 "w": widget.w, "h": widget.h}
         owner = self.website_api.widget_owner(widget.id)

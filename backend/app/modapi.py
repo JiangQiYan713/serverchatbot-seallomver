@@ -238,6 +238,11 @@ class ModuleContext:
     def shutting_down(self) -> bool:
         return self._core.shutting_down
 
+    def modules(self) -> list[dict[str, str]]:
+        """Every module the shell loaded (2.8.0+): name, version, description and state, in load order."""
+        return [{"name": m.source.name, "version": m.source.version, "description": m.source.description,
+                 "state": m.state} for m in getattr(self._core, "modules", [])]
+
     def admin_role(self, room: "MatrixRoom", matrix_id: str) -> str | None:
         """"owner", "admin" or None (registered admin *and* enough power level)."""
         return self._core.admin_role(room, matrix_id)

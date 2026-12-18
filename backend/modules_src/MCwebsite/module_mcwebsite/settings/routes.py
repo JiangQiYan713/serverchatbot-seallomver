@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from ..core.http import ApiError
 from ..widgets.catalog import merge_saved, normalise_settings
 
 
@@ -33,6 +34,27 @@ class SettingsRoutes:
                 continue
             result.append(widget)
         return result
+
+    async def save_pref(self, request: web.Request) -> web.StreamResponse:
+        """PUT {"key", "value"}: one remembered choice of a widget (value null forgets it)."""
+        from ..widgets.catalog import PREF_KEY, normalise_prefs
+
+        session = self._require(request, player=True)
+        data = await self._json(request)
+        key = data.get("key")
+        if not isinstance(key, str) or not PREF_KEY.fullmatch(key):
+            raise ApiError(400, "设置项无效")
+        settings = self.store.settings(session.name)
+        prefs = dict(settings.get("prefs") or {}) if isinstance(settings.get("prefs"), dict) else {}
+        prefs.pop(key, None)
+        if data.get("value") is not None:
+            prefs[key] = data.get("value")
+        prefs = normalise_prefs(prefs)
+        if data.get("value") is not None and key not in prefs:
+            raise ApiError(400, "设置值无效")
+        settings["prefs"] = prefs
+        self.store.save_settings(session.name, settings)
+        return web.json_response({"ok": True})
 
     async def save_settings(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))

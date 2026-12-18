@@ -101,6 +101,7 @@ class FeedbackRoutes:
         result: dict[str, Any] = {
             "versions": {"shell": _shell_version(), "website": self.version,
                          "mcserver": self._mcserver_version()},
+            "modules": self._module_versions(),
             "servers": servers,
             "links": self._repository_links(),
         }
@@ -115,6 +116,19 @@ class FeedbackRoutes:
                 "enabled": bool(self.options.feedback_check_seconds and self.options.feedback_repository),
             }
         return result
+
+    def _module_versions(self) -> list[dict[str, str]]:
+        """Every loaded backend module; older shells (no context.modules) get the two this module knows."""
+        listing = getattr(self, "loaded_modules", None)
+        if callable(listing):
+            try:
+                return [{"name": str(m["name"]), "version": str(m["version"]), "state": str(m.get("state", ""))}
+                        for m in listing()]
+            except Exception:  # noqa: BLE001 - fall back to what this module knows
+                pass
+        modules = [{"name": "MCserver", "version": self._mcserver_version(), "state": "running"},
+                   {"name": "MCwebsite", "version": self.version, "state": "running"}]
+        return [m for m in modules if m["version"]]
 
     def _mcserver_version(self) -> str:
         api = self.minecraft()

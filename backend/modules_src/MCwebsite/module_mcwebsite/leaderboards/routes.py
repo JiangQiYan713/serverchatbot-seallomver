@@ -1,5 +1,6 @@
-"""The leaderboard widget: the boards ajLeaderboards keeps on a server, the
-top entries of each and where the signed-in player stands."""
+"""The leaderboard widget: web rankings other modules provide (jcoin's coin ranking), the boards
+ajLeaderboards keeps on a server and Parkour's course times; the top entries of each, where the
+signed-in player stands, and the full list page by page (2.8.0)."""
 from __future__ import annotations
 
 import re
@@ -12,6 +13,9 @@ from ..core.http import ApiError
 from ..core.records import Session, rank
 
 PLUGIN = "ajLeaderboards"
+PARKOUR = "Parkour"
+SOURCES = ("ajlb", "parkour", "web")
+PAGE_SIZE = 10
 TYPES = {"alltime": "总榜", "hourly": "本小时", "daily": "今天", "weekly": "本周", "monthly": "本月", "yearly": "今年"}
 CACHE_LIMIT = 256
 
@@ -57,18 +61,142 @@ class LeaderboardRoutes:
             return None
         return "guest" if self.options.leaderboards_guests else "player"
 
-    def _leaderboard_servers(self) -> list[dict[str, Any]]:
-        return [{"id": s["serverId"], "name": s["displayName"]} for s in self.data_servers(PLUGIN)]
+    def _leaderboard_servers(self, session: Session | None = None) -> list[dict[str, Any]]:
+        """Every game server (a proxy runs neither ajLeaderboards nor Parkour) and what it has.
+        ``ops``: the session is OP there, so it may see why a board is missing (运维提示)."""
+        result = []
+        for s in self.data_servers():
+            if s.get("role") == "proxy":
+                continue
+            integrations = s.get("integrations") or {}
+            result.append({"id": s["serverId"], "name": s["displayName"], "ajlb": bool(integrations.get(PLUGIN)),
+                           "parkour": bool(integrations.get(PARKOUR)),
+                           "ops": bool(session is not None and session.server_op(s["serverId"]))})
+        return result
+
+    def _follow_entries(self, raw: Any) -> list[dict[str, str]]:
+        """Saved follows: {source, server, board}; entries from before 2.8.0 have no source (ajlb)."""
+        follow = []
+        for item in raw if isinstance(raw, list) else []:
+            if isinstance(item, dict) and item.get("board"):
+                source = item.get("source") if item.get("source") in SOURCES else "ajlb"
+                follow.append({"source": source, "server": "" if source == "web" else str(item.get("server", "")),
+                               "board": str(item["board"])})
+        return follow
 
     async def _widget_leaderboard(self, session: Session) -> dict[str, Any]:
-        servers = self._leaderboard_servers()
-        if not servers:
-            raise ApiError(503, f"没有已连接的服务器装有 {PLUGIN}")
-        follow = [] if session.guest else self.store.settings(session.name).get("leaderboardFollow") or []
-        return {"servers": servers, "types": TYPES, "top": self.options.leaderboards_top, "follow": follow,
+        servers = self._leaderboard_servers(session)
+        follow = [] if session.guest else self._follow_entries(self.store.settings(session.name).get("leaderboardFollow"))
+        web_boards = [{"board": b["board"], "label": b["label"], "description": b.get("description", "")}
+                      for b in await self._web_boards(session)]
+        return {"servers": servers, "web": web_boards, "types": TYPES, "top": self.options.leaderboards_top,
+                "follow": follow, "pageSize": PAGE_SIZE,
                 "signedIn": rank(session.role) >= rank("player"), "name": session.name,
                 # labels are per board on each server: OPs of that server rename them
-                "renameServers": sorted(s["id"] for s in servers if session.server_op(s["id"]))}
+                "renameServers": sorted(s["id"] for s in servers if s["ops"])}
+
+    async def _web_boards(self, session: Session) -> list[dict[str, Any]]:
+        """Rankings other modules give (an extension's ``leaderboards(viewer)``): full rows each."""
+        from ..ext.registry import Viewer
+
+        viewer = Viewer(session.name, session.role, bool(session.guest), "", frozenset(session.ops), frozenset())
+        boards: list[dict[str, Any]] = []
+        for extension in self.website_api.extensions():
+            method = getattr(extension, "leaderboards", None)
+            if method is None:
+                continue
+            try:
+                for board in await method(viewer) or []:
+                    if isinstance(board, dict) and board.get("board"):
+                        boards.append({"board": f"{extension.name}:{board['board']}", "label": str(board.get("label") or board["board"]),
+                                       "description": str(board.get("description", "")),
+                                       "rows": [r for r in board.get("rows") or [] if isinstance(r, dict)]})
+            except Exception:  # noqa: BLE001 - one module must not break the widget
+                from ..core.http import LOGGER
+                LOGGER.exception("扩展 %s 的排行榜读取失败", extension.name)
+        return boards
+
+    def _require_leaderboards(self, session: Session) -> None:
+        tier = self.leaderboard_tier()
+        if tier is None or rank(session.role) < rank(tier):
+            raise ApiError(404, "没有这个组件")
+
+    async def web_leaderboards(self, request: web.Request) -> web.StreamResponse:
+        """GET: the web rankings, the top entries of each and the player's own row."""
+        session = await self._refresh_role(self._require(request))
+        self._require_leaderboards(session)
+        me = session.name.casefold() if rank(session.role) >= rank("player") else ""
+        boards = []
+        for board in await self._web_boards(session):
+            rows = [self._leaderboard_row(r) for r in board["rows"]]
+            mine = next((r for r in rows if me and r["name"].casefold() == me), None)
+            boards.append({"board": board["board"], "label": board["label"], "description": board["description"],
+                           "top": [r for r in rows if not r["excluded"]][:self.options.leaderboards_top],
+                           "me": mine, "error": None, "total": len(rows)})
+        return web.json_response({"boards": boards, "updated": int(time.time() * 1000)})
+
+    async def parkour_leaderboards(self, request: web.Request) -> web.StreamResponse:
+        """GET ?server=: Parkour's courses there, the best times on each and the player's place."""
+        session = await self._refresh_role(self._require(request))
+        self._require_leaderboards(session)
+        server = self.server_for(request.query.get("server"), PARKOUR)
+        player = session.name if rank(session.role) >= rank("player") else ""
+        key = f"parkour\n{server['serverId']}\n{player.casefold()}"
+        cache = self._leaderboard_cache
+        cached = cache.get(key)
+        if cached and time.time() - cached[0] < self.options.leaderboards_cache_seconds and request.query.get("refresh") != "1":
+            data = cached[1]
+        else:
+            try:
+                data = await self._request(server["serverId"], "web.parkour",
+                                           {"player": player, "top": self.options.leaderboards_top}, timeout=20)
+            except ApiError as error:
+                if "未知请求" in str(error):
+                    raise ApiError(409, "读取跑酷排行需要这台服务器的 MatrixChatBridge 插件 2.8.0 或更新") from error
+                raise
+            if len(cache) >= CACHE_LIMIT:
+                cache.clear()
+            cache[key] = (time.time(), data)
+        view = self._leaderboard_view(server, {**data, "type": "alltime"}, cached_at=cache[key][0], hide=False)
+        return web.json_response(view)
+
+    async def leaderboard_page(self, request: web.Request) -> web.StreamResponse:
+        """GET ?source=&server=&board=&type=&page=: one page (10 rows) of a whole board, for 详细."""
+        session = await self._refresh_role(self._require(request))
+        self._require_leaderboards(session)
+        source = request.query.get("source", "ajlb")
+        board = request.query.get("board", "")[:100]
+        try:
+            page = max(0, min(100000, int(request.query.get("page", "0"))))
+        except ValueError:
+            page = 0
+        if source not in SOURCES or not board:
+            raise ApiError(400, "排行榜无效")
+        offset = page * PAGE_SIZE
+        if source == "web":
+            found = next((b for b in await self._web_boards(session) if b["board"] == board), None)
+            if found is None:
+                raise ApiError(404, "没有这个排行榜")
+            rows = [self._leaderboard_row(r) for r in found["rows"]]
+            return web.json_response({"rows": rows[offset:offset + PAGE_SIZE], "hasMore": len(rows) > offset + PAGE_SIZE,
+                                      "page": page, "total": len(rows)})
+        board_type = request.query.get("type", "alltime")
+        if source == "ajlb" and board_type not in TYPES:
+            raise ApiError(400, "排行榜周期无效")
+        server = self.server_for(request.query.get("server"), PLUGIN if source == "ajlb" else PARKOUR)
+        try:
+            if source == "ajlb":
+                data = await self._request(server["serverId"], "web.leaderboard.page",
+                                           {"board": board, "type": board_type, "offset": offset, "limit": PAGE_SIZE}, timeout=20)
+            else:
+                data = await self._request(server["serverId"], "web.parkour",
+                                           {"course": board, "offset": offset, "limit": PAGE_SIZE}, timeout=20)
+        except ApiError as error:
+            if "未知请求" in str(error):
+                raise ApiError(409, "查看完整排行需要这台服务器的 MatrixChatBridge 插件 2.8.0 或更新") from error
+            raise
+        rows = [self._leaderboard_row(r) for r in data.get("rows") or [] if isinstance(r, dict)]
+        return web.json_response({"rows": rows, "hasMore": bool(data.get("hasMore")), "page": page})
 
     async def rename_leaderboard(self, request: web.Request) -> web.StreamResponse:
         """OP: {"board": "...", "label": "..."}; an empty label goes back to the automatic name."""
@@ -99,11 +227,16 @@ class LeaderboardRoutes:
         for item in raw:
             if not isinstance(item, dict):
                 raise ApiError(400, "格式错误")
+            source = item.get("source", "ajlb")
+            if source not in SOURCES:
+                raise ApiError(400, "排行榜来源无效")
             server, board = str(item.get("server", ""))[:64], str(item.get("board", ""))[:100]
-            if not server or not board or (server, board) in seen:
+            if source == "web":
+                server = ""
+            if (not server and source != "web") or not board or (source, server, board) in seen:
                 continue
-            seen.add((server, board))
-            follow.append({"server": server, "board": board})
+            seen.add((source, server, board))
+            follow.append({"source": source, "server": server, "board": board})
         settings = self.store.settings(session.name)
         settings["leaderboardFollow"] = follow
         self.store.save_settings(session.name, settings)
@@ -111,9 +244,7 @@ class LeaderboardRoutes:
 
     async def leaderboards(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request))
-        tier = self.leaderboard_tier()
-        if tier is None or rank(session.role) < rank(tier):
-            raise ApiError(404, "没有这个组件")
+        self._require_leaderboards(session)
         board_type = request.query.get("type", "alltime")
         if board_type not in TYPES:
             raise ApiError(400, "排行榜周期无效")
@@ -134,10 +265,11 @@ class LeaderboardRoutes:
             cache[key] = (time.time(), data)
         return web.json_response(self._leaderboard_view(server, data, cached_at=cache[key][0]))
 
-    def _leaderboard_view(self, server: dict[str, Any], data: dict[str, Any], cached_at: float) -> dict[str, Any]:
+    def _leaderboard_view(self, server: dict[str, Any], data: dict[str, Any], cached_at: float,
+                          hide: bool = True) -> dict[str, Any]:
         names = dict(self.options.leaderboards_names)
         web_names = self.store.leaderboard_names()
-        hidden = {name.casefold() for name in self.options.leaderboards_hidden}
+        hidden = {name.casefold() for name in self.options.leaderboards_hidden} if hide else set()
         boards = []
         for board in data.get("boards") or []:
             if not isinstance(board, dict) or str(board.get("board", "")).casefold() in hidden:
@@ -156,9 +288,10 @@ class LeaderboardRoutes:
     @staticmethod
     def _leaderboard_row(row: dict[str, Any]) -> dict[str, Any]:
         score = row.get("score")
-        pretty = str(row.get("pretty") or "")
+        pretty = str(row.get("pretty") or row.get("value") or "")   # value: web rankings give their own text
         if not pretty and isinstance(score, (int, float)):
             pretty = f"{score:,.0f}" if float(score).is_integer() else f"{score:,.2f}"
         return {"position": int(row.get("position") or 0), "name": str(row.get("name") or "")[:32],
                 "uuid": str(row.get("uuid") or ""), "score": score, "value": pretty[:40],
-                "time": str(row.get("time") or "")[:40]}
+                "time": str(row.get("time") or "")[:40], "excluded": bool(row.get("excluded")),
+                **({"deaths": int(row["deaths"])} if isinstance(row.get("deaths"), int) else {})}

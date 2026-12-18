@@ -1,7 +1,7 @@
 // 页面主体：顶栏的标签页（大类）与当前标签页的组件网格。
 // 只加载“已放进标签页 + 该标签页正在显示”的组件；每个组件加载时显示进度条。
 "use strict";
-import { TIER_NAMES, apiWithProgress, el, me, progressBar } from "./core.js";
+import { apiWithProgress, el, me, progressBar, tierTag } from "./core.js";
 import { COLUMNS, rows } from "./layout.js";
 import { RENDERERS } from "./widgets/index.js";
 
@@ -79,7 +79,7 @@ export function board(items, extraRows = 0) {
 export function cardFrame(widget, item, layout) {
   const body = el("div", { class: "card-body" });
   const header = el("header", { class: "card-head" }, el("h2", { text: widget.title }),
-    widget.tier !== "guest" && widget.tier !== "player" ? el("span", { class: "tier", text: TIER_NAMES[widget.tier] + " 组件" }) : null);
+    ((tag) => tag ? el("span", { class: "tier", text: tag.text, title: tag.title }) : null)(tierTag(widget)));
   const card = el("article", { class: "card widget-" + widget.id, "data-widget": widget.id }, header, body);
   placeCard(card, item, layout);
   return { card, header, body };
@@ -145,15 +145,45 @@ async function rendererFor(id) {
   throw new Error("这个组件的模块没有加载，或者网页需要刷新");
 }
 
-export async function loadWidget(id, body) {
+// Scroll positions inside a widget body (the body and every scrolled element, by class and order),
+// so a widget refreshing itself (插件检测 after 检查最新版本, …) does not jump back to the top.
+function scrollState(body) {
+  const state = [["", 0, body.scrollTop, body.scrollLeft]];
+  const seen = new Map();
+  for (const node of body.querySelectorAll("*")) {
+    const key = node.tagName + "." + node.className;
+    const index = seen.get(key) || 0;
+    seen.set(key, index + 1);
+    if (node.scrollTop || node.scrollLeft) state.push([key, index, node.scrollTop, node.scrollLeft]);
+  }
+  return state;
+}
+
+function restoreScroll(body, state) {
+  const nodes = new Map();
+  for (const node of body.querySelectorAll("*")) {
+    const key = node.tagName + "." + node.className;
+    if (!nodes.has(key)) nodes.set(key, []);
+    nodes.get(key).push(node);
+  }
+  for (const [key, index, top, left] of state) {
+    const node = key ? (nodes.get(key) || [])[index] : body;
+    if (node) { node.scrollTop = top; node.scrollLeft = left; }
+  }
+}
+
+export async function loadWidget(id, body, { keep = false } = {}) {
+  // keep: the widget refreshes itself; the old content stays until the new one is ready
   const progress = progressBar("请求数据…");
-  body.replaceChildren(progress.node);
+  const scroll = keep ? scrollState(body) : null;
+  if (!keep) body.replaceChildren(progress.node);
   try {
     const data = await apiWithProgress("/api/widget/" + encodeURIComponent(id),
       (fraction) => progress.set(fraction === null ? null : 0.2 + fraction * 0.7, "接收数据…"));
     progress.set(0.95, "显示…");
     const render = await rendererFor(id);
-    body.replaceChildren(render(data, { reload: () => loadWidget(id, body) }));
+    body.replaceChildren(render(data, { reload: () => loadWidget(id, body, { keep: true }) }));
+    if (scroll) requestAnimationFrame(() => restoreScroll(body, scroll));
   } catch (error) {
     body.replaceChildren(el("p", { class: "error", text: error.message }),
       el("button", { type: "button", class: "ghost", text: "重试", onclick: () => loadWidget(id, body) }));

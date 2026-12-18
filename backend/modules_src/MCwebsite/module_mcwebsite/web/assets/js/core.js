@@ -2,6 +2,19 @@
 "use strict";
 
 export const TIER_NAMES = { guest: "游客", player: "玩家", op: "OP", owner: "Owner" };
+
+// The tag on a widget's title bar: who sees it, and management parts for higher roles inside.
+export function tierTag(widget) {
+  const extras = widget.extras || [];
+  const parts = extras.filter((x) => x !== widget.tier && !(widget.tier === "owner"))
+    .map((x) => (x === "owner" ? "Owner" : "OP"));
+  if (widget.tier === "owner") return { text: "仅Owner可见", title: "只有已提权的 owner 能看到这个组件" };
+  if (widget.tier === "op") return parts.length
+    ? { text: "仅OP可见-含Owner功能", title: "只有 OP 能看到；其中部分管理功能只有已提权的 owner 能用" }
+    : { text: "仅OP可见", title: "只有 OP 能看到这个组件" };
+  if (!parts.length) return null;
+  return { text: `含${parts.join("/")}功能`, title: `所有玩家都能用；其中部分管理功能只有${parts.map((p) => p === "OP" ? " OP" : "已提权的 owner").join("或")}能看到` };
+}
 export const LOCAL_KEY = "mcweb-guest-settings";
 export let me = null;
 
@@ -85,6 +98,59 @@ export function serverPicker(servers, onChange, selected) {
   ...servers.map((s) => el("option", { value: s.id, text: s.name })));
   if (selected) select.value = selected;
   return select;
+}
+
+// ------------------------------------------------------------------ remembered choices
+
+// Small choices a widget remembers (the server tab last opened, …): with the account when
+// signed in (PUT /api/prefs), in this browser for guests.
+const PREFS_KEY = "mcweb-prefs";
+function localPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") || {}; } catch { return {}; }
+}
+export function pref(key, fallback = null) {
+  const prefs = me && !me.guest && me.settings ? me.settings.prefs || {} : localPrefs();
+  return prefs[key] === undefined ? fallback : prefs[key];
+}
+export function setPref(key, value) {
+  if (me && !me.guest && me.settings) {
+    me.settings.prefs = { ...(me.settings.prefs || {}), [key]: value };
+    api("PUT", "/api/prefs", { key, value }).catch(() => {});
+    return;
+  }
+  const prefs = localPrefs();
+  prefs[key] = value;
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage full or off */ }
+}
+
+// Horizontal server tabs. servers: [{id, name, disabled?: "reason"}]; a disabled server is grey,
+// cannot be chosen and is never picked by default. The choice is remembered under prefKey.
+// Returns {node, current(), select(id)}; onSelect(server) runs for the first pick too.
+export function serverTabs(servers, onSelect, { prefKey = "", label = "服务器", extra = null } = {}) {
+  const bar = el("div", { class: "chips server-tabs", role: "tablist", "aria-label": label });
+  let current = null;
+  const usable = servers.filter((s) => !s.disabled);
+  function draw() {
+    bar.replaceChildren(...servers.map((s) => el("button", {
+      type: "button", role: "tab", "aria-selected": String(s === current),
+      class: "chip" + (s === current ? " active" : "") + (s.disabled ? " unavailable" : ""),
+      text: s.name, title: s.disabled || s.title || null, disabled: s.disabled ? "" : null,
+      onclick: () => select(s.id),
+    })), ...(extra ? [extra] : []));
+  }
+  function select(id, remember = true) {
+    const server = usable.find((s) => s.id === id);
+    if (!server) return;
+    current = server;
+    if (remember && prefKey) setPref(prefKey, server.id);
+    draw();
+    onSelect(server);
+  }
+  const saved = prefKey ? pref(prefKey) : null;
+  const first = usable.find((s) => s.id === saved) || usable[0];
+  draw();
+  if (first) queueMicrotask(() => select(first.id, false));
+  return { node: bar, current: () => current, select };
 }
 
 // ------------------------------------------------------------------ progress

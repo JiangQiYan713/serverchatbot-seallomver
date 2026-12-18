@@ -41,14 +41,14 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
     script = "social.js"
     static_dir = Path(__file__).resolve().parent / "web"
     widgets = [
-        {"id": "social_profile", "title": "个人主页", "tier": "player", "w": 5, "h": 6, "min_w": 4, "min_h": 4,
+        {"id": "social_profile", "extras": ["owner"], "title": "个人主页", "tier": "player", "w": 5, "h": 6, "min_w": 4, "min_h": 4,
          "description": "编辑自己的个人主页（Markdown + 变量）、性别、状态、生日、附件；查看别人的主页",
          "dependencies": {**_COINS, "optional": [*_COINS["optional"], "OpenInv"]}},
-        {"id": "social_channel", "title": "公共频道", "tier": "player", "w": 6, "h": 7, "min_w": 4, "min_h": 4,
+        {"id": "social_channel", "extras": ["op", "owner"], "title": "公共频道", "tier": "player", "w": 6, "h": 7, "min_w": 4, "min_h": 4,
          "description": "所有人的公共频道：与各服务器的游戏聊天互通、代币红包、协管", "dependencies": _COINS},
         {"id": "social_friends", "title": "关注与好友", "tier": "player", "w": 4, "h": 5, "min_w": 3, "min_h": 3,
          "description": "我关注的人、关注我的人、好友（互相关注）；回关、拒绝被关注、拉黑", "dependencies": _WEB},
-        {"id": "social_dm", "title": "私信", "tier": "player", "w": 6, "h": 6, "min_w": 4, "min_h": 4,
+        {"id": "social_dm", "extras": ["owner"], "title": "私信", "tier": "player", "w": 6, "h": 6, "min_w": 4, "min_h": 4,
          "description": "和好友的私信（未读、历史），与游戏内悄悄话互通", "dependencies": _GAME},
         {"id": "social_privacy", "title": "隐私设置", "tier": "player", "w": 4, "h": 4, "min_w": 3, "min_h": 3,
          "description": "个人主页、调用主页、关注、私信分别允许谁", "dependencies": _WEB},

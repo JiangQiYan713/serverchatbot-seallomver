@@ -100,6 +100,53 @@ public final class AjLeaderboards {
         return result;
     }
 
+    /** Off the server thread: positions {@code offset+1 … offset+limit} of one board (the full list, page by page). */
+    public static JsonObject page(String board, String typeName, int offset, int limit) throws Exception {
+        Plugin plugin = plugin();
+        if (plugin == null) {
+            throw new IllegalArgumentException("服务器没有安装 ajLeaderboards");
+        }
+        String lower = typeName == null || typeName.isBlank() ? "alltime" : typeName.toLowerCase(Locale.ROOT);
+        if (!TYPES.contains(lower)) {
+            throw new IllegalArgumentException("排行榜周期无效");
+        }
+        ClassLoader loader = plugin.getClass().getClassLoader();
+        Class<?> timedClass = Class.forName(TIMED_TYPE, true, loader);
+        Object type = enumValue(timedClass, lower.toUpperCase(Locale.ROOT));
+        Object cache = cache(plugin, Class.forName(CACHE, true, loader));
+        boolean known = false;
+        for (Object name : (List<?>) cache.getClass().getMethod("getBoards").invoke(cache)) {
+            known |= String.valueOf(name).equals(board);
+        }
+        if (!known) {
+            throw new IllegalArgumentException("没有这个排行榜：" + board);
+        }
+        Method getStat = cache.getClass().getMethod("getStat", int.class, String.class, timedClass);
+        int from = Math.max(0, offset);
+        int count = Math.max(1, Math.min(50, limit));
+        JsonArray rows = new JsonArray();
+        boolean more = false;
+        for (int position = from + 1; position <= from + count + 1; position++) {
+            Object stat = getStat.invoke(cache, position, board, type);
+            JsonObject row = stat == null ? null : row(stat);
+            if (row == null) {
+                break;
+            }
+            if (position > from + count) {
+                more = true;
+                break;
+            }
+            row.addProperty("position", position);
+            rows.add(row);
+        }
+        JsonObject result = new JsonObject();
+        result.addProperty("board", board);
+        result.addProperty("type", lower);
+        result.add("rows", rows);
+        result.addProperty("hasMore", more);
+        return result;
+    }
+
     /** The player's score on one board (null when not ranked); for module_jcoin's task conditions. */
     public static Double score(OfflinePlayer player, String board, String typeName) throws Exception {
         Plugin plugin = plugin();

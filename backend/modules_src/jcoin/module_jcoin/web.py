@@ -78,6 +78,21 @@ class JcoinWeb:
             return []
         return [("代币余额", f"{self.store.balance(viewer.name)} {self.module.coin_name}")]
 
+    async def leaderboards(self, viewer: Any) -> list[dict[str, Any]]:
+        """Web rankings for the leaderboard widget (module_MCwebsite 2.8.0+): every balance, ranked
+        players first; admins are listed after them with score -1, shown as "不参与"."""
+        if self.module.store is None:
+            return []
+        players, _top = self.module.ranking()
+        ranked = sorted((p for p in players.values() if p[2]), key=lambda p: (p[2], p[0].casefold()))
+        admins = sorted((p for p in players.values() if not p[2]), key=lambda p: p[0].casefold())
+        rows = [{"position": rank, "name": name, "score": balance, "value": f"{balance:,}"}
+                for name, balance, rank in ranked]
+        rows += [{"position": 0, "name": name, "score": -1, "value": "不参与", "excluded": True}
+                 for name, _balance, _rank in admins]
+        return [{"board": "jcoin.balance", "label": f"{self.module.coin_name}排行",
+                 "description": f"{self.module.coin_name}余额（管理员不参与排名）", "rows": rows}]
+
     async def widget(self, widget_id: str, viewer: Any) -> dict[str, Any]:
         if widget_id == "jcoin_coins":
             return self._coins(viewer)

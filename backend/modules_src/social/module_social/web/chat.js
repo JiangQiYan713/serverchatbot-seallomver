@@ -1,6 +1,7 @@
 // 聊天视图：气泡、编辑 / 删除 / 隐藏、协管、红包、筛选（按人 / 关键字或表情 / 红包 / 日期，定位到原文）、
 // 默认只加载最近 100 条，滚动到顶部时自动加载更早的 100 条，直到网页保留的最早消息。
 "use strict";
+import * as core from "/assets/js/core.js";
 import { el, openDialog, time } from "/assets/js/core.js";
 import { avatar, call, confirmDialog, confirmed, download, errorDialog, nameLink, promptDialog, richNode } from "./common.js";
 import { MOJANGLES_EMOJI, composer } from "./composer.js";
@@ -210,6 +211,22 @@ export async function exportChannel(id, format) {
   download(result.filename, result.content, result.type);
 }
 
+// ------------------------------------------------------------------ 未读位置标注
+
+// 打开频道时在第一条未读消息前标出“以下是新消息”并定位过去；公共频道、私信、团队频道各自开关
+// （随账号保存；module_MCwebsite 2.8.0 之前的网页保存在这个浏览器里）。默认开启。
+const MARK_KEY = (kind) => `social.unreadMark.${kind === "dm" ? "dm" : kind === "public" ? "public" : "team"}`;
+function unreadMarkOn(kind) {
+  if (core.pref) return core.pref(MARK_KEY(kind), true) !== false;
+  return localStorage.getItem(MARK_KEY(kind)) !== "0";
+}
+// 这次打开网页时读到的位置：切换标签页后组件会重新加载（那时已经标为已读），标注仍留在原处
+const sessionMarks = new Map();
+function setUnreadMark(kind, on) {
+  if (core.setPref) core.setPref(MARK_KEY(kind), on);
+  else localStorage.setItem(MARK_KEY(kind), on ? "1" : "0");
+}
+
 // ------------------------------------------------------------------ 聊天视图
 
 // The channel with polling; returns the node. state: a channel state from the backend.
@@ -304,14 +321,20 @@ export function chatView(initial, { compact = false, onRead } = {}) {
     if (added) markRead();
     if (data.channel) { const changed = JSON.stringify(data.channel) !== JSON.stringify(state); state = data.channel; if (changed) drawChrome(); }
   };
+  // 顶栏的互通组标签（1.8.0，横向排布，像私信的会话一样显示未读数）；选择记在账号里
   const groupPicker = () => {
     const groups = state.kind === "public" ? state.groups || [] : [];
-    if (!groups.some((g) => g.id === publicGroup)) publicGroup = (groups.find((g) => g.matrix) || groups[0] || { id: "" }).id;
+    if (!groups.some((g) => g.id === publicGroup)) {
+      const saved = core.pref ? core.pref("social.publicGroup", "") : "";
+      publicGroup = (groups.find((g) => g.id === saved) || groups.find((g) => g.matrix) || groups[0] || { id: "" }).id;
+    }
     if (groups.length < 2 && !state.canRenameGroups) return null;
-    const label = (g) => (g.name || g.id || "公共频道") + (g.unread && g.id !== publicGroup ? `（${g.unread}）` : "");
-    const select = groups.length > 1 ? el("select", { class: "social-group-select", "aria-label": "互通组", title: "选择互通组：只看这个组的跨服消息",
-      onchange: () => { publicGroup = select.value; start(); } },
-    ...groups.map((g) => el("option", { value: g.id, text: label(g), selected: g.id === publicGroup ? "" : null }))) : null;
+    const label = (g) => g.name || g.id || "公共频道";
+    const select = groups.length > 1 ? el("span", { class: "chips social-group-tabs", role: "tablist", "aria-label": "互通组" },
+      ...groups.map((g) => el("button", { type: "button", role: "tab", "aria-selected": String(g.id === publicGroup),
+        class: "chip" + (g.id === publicGroup ? " active" : ""), title: "只看这个互通组的跨服消息",
+        onclick: () => { if (g.id === publicGroup) return; publicGroup = g.id; if (core.setPref) core.setPref("social.publicGroup", g.id); start(); } },
+      label(g), g.unread && g.id !== publicGroup ? el("span", { class: "social-unread", text: String(g.unread) }) : null))) : null;
     const rename = state.canRenameGroups ? el("button", { type: "button", class: "ghost small", text: "✎", title: "修改互通组名称（owner）",
       onclick: async () => {
         const current = groups.find((g) => g.id === publicGroup);
@@ -329,6 +352,10 @@ export function chatView(initial, { compact = false, onRead } = {}) {
       state.kind === "public" && !state.isAdmin && state.joined
         ? el("button", { type: "button", class: "ghost small", text: "退出频道", onclick: async () => { if (!(await confirmDialog("退出频道", "退出公共频道？之后看不到频道消息，可以随时重新加入。", { ok: "退出" }))) return; state = (await call("POST", `channel/${state.id}/leave`)).channel; start(); } })
         : null,
+      state.canRead ? el("button", { type: "button", class: "ghost small social-mark-toggle", "aria-pressed": String(unreadMarkOn(state.kind)),
+        text: unreadMarkOn(state.kind) ? "未读标注：开" : "未读标注：关",
+        title: `打开${state.kind === "dm" ? "私信" : state.kind === "public" ? "公共频道" : "团队频道"}时标出并定位到第一条未读消息（${state.kind === "dm" ? "所有私信" : "这类频道"}共用这个开关）`,
+        onclick: () => { setUnreadMark(state.kind, !unreadMarkOn(state.kind)); drawChrome(); if (!unreadMarkOn(state.kind)) for (const n of list.querySelectorAll(".social-new-mark")) n.remove(); } }) : null,
       state.canModerate ? el("button", { type: "button", class: "ghost small", text: "管理", onclick: () => moderationDialog(state) }) : null,
       state.canRead ? el("button", { type: "button", class: "ghost small", text: "导出", title: "导出聊天记录（HTML）", onclick: () => exportChannel(state.id, "html").catch(errorDialog) }) : null);
     head.replaceChildren(...[el("strong", { text: state.title }), groupPicker(),
@@ -424,12 +451,36 @@ export function chatView(initial, { compact = false, onRead } = {}) {
       return;
     }
     try {
-      const data = await call("GET", withGroup(state, `channel/${state.id}`));
-      older = data.more;
-      apply(data);
+      let data = await call("GET", withGroup(state, `channel/${state.id}`));
+      const markKey = `${state.id}\n${publicGroup}`;
+      if (!sessionMarks.has(markKey)) sessionMarks.set(markKey, data.lastRead || 0);
+      const lastRead = unreadMarkOn(state.kind) ? Math.min(sessionMarks.get(markKey), data.lastRead || 0) : 0;
+      const unreadOf = (messages) => messages.find((m) => m.id > lastRead && !m.mine && m.kind !== "system");
+      let mark = lastRead ? unreadOf(data.messages) : null;
+      if (lastRead && data.more && data.messages.length && data.messages[0].id > lastRead + 1) {
+        // 未读的比最近 100 条还多：从读到的位置开始加载
+        const around = await call("GET", withGroup(state, `channel/${state.id}`, `around=${lastRead}`));
+        const first = unreadOf(around.messages);
+        if (first) {
+          for (const m of around.messages) place(m);
+          older = around.older; newer = around.newer; latest.hidden = !newer; since = around.now;
+          mark = first;
+          data = null;
+        }
+      }
+      if (data) {
+        older = data.more;
+        apply(data);
+        if (!data.messages.length) list.append(el("p", { class: "muted small social-empty", text: "还没有消息。" }));
+      }
       edgeText();
-      if (!data.messages.length) list.append(el("p", { class: "muted small social-empty", text: "还没有消息。" }));
-      list.scrollTop = list.scrollHeight;
+      const node = mark ? byId.get(mark.id) : null;
+      if (node) {
+        const divider = el("div", { class: "social-new-mark", role: "separator", text: "以下是新消息" });
+        list.insertBefore(divider, node);
+        list.scrollTop = Math.max(0, divider.offsetTop - list.offsetTop - 8);
+        if (!newer) markRead();
+      } else list.scrollTop = list.scrollHeight;
     } catch (error) { list.replaceChildren(el("p", { class: "error", text: error.message })); return; }
     timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); stopped = true; return; } poll(); }, 3000);
   };

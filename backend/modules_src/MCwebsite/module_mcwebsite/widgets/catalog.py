@@ -16,6 +16,9 @@ class Widget:
     tier: str               # guest / player / op / owner: lowest role that may see it
     requires: str = ""      # plugin that must be installed (integrations), if any
     description: str = ""
+    # Management parts inside a widget for roles above its tier ("op" / "owner"),
+    # shown as the tag on its title bar (含OP功能 / 仅OP可见-含Owner功能 …).
+    extras: tuple[str, ...] = ()
     # Size on the page grid (cells; 10 per row): minimum and default.
     min_w: int = 3
     min_h: int = 2
@@ -26,11 +29,11 @@ class Widget:
 WIDGETS: tuple[Widget, ...] = (
     Widget("server", "服务器概况", "guest", description="在线人数、版本", min_w=3, min_h=2, w=4, h=3),
     Widget("sessions", "会话管理", "guest", description="退出当前账号、其它设备的登录、owner 提权",
-           min_w=3, min_h=2, w=4, h=4),
+           extras=("owner",), min_w=3, min_h=2, w=4, h=4),
     Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量",
            min_w=3, min_h=3, w=4, h=5),
     Widget("skin", "皮肤", "player", requires="SkinsRestorer",
-           description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", min_w=3, min_h=4, w=4, h=5),
+           description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", extras=("op",), min_w=3, min_h=4, w=4, h=5),
     Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱、潜影盒与 Slimefun 背包内容",
            min_w=4, min_h=4, w=5, h=5),
     Widget("export", "数据导出", "player", description="打包下载自己的游戏数据（加密 zip）",
@@ -38,26 +41,26 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("security", "账号安全", "player", requires="AuthMe", description="修改 AuthMe 密码、我的敏感操作记录",
            min_w=3, min_h=3, w=4, h=4),
     Widget("css", "自定义 CSS", "player", description="我的 CSS、公共 CSS 库（浅色 / 深色 / 其它）",
-           min_w=3, min_h=3, w=5, h=5),
+           extras=("op",), min_w=3, min_h=3, w=5, h=5),
     Widget("feedback", "用户反馈", "player", description="后台与插件版本、前往 GitHub 反馈问题",
-           min_w=3, min_h=2, w=4, h=3),
-    Widget("map", "地图", "player", requires="dynmap", description="嵌入 dynmap 网页地图（可拖动缩放），按服务器切换；Residence 领地列表，点“传送”定位到领地",
-           min_w=3, min_h=3, w=6, h=5),
-    Widget("leaderboard", "排行榜", "guest", requires="ajLeaderboards",
-           description="ajLeaderboards 的各个排行榜：前几名和我的名次", min_w=3, min_h=3, w=5, h=5),
+           extras=("op",), min_w=3, min_h=2, w=4, h=3),
+    Widget("map", "地图", "player", description="嵌入 dynmap 网页地图（可拖动缩放），按服务器切换；Residence 领地列表，点“传送”定位到领地",
+           extras=("op",), min_w=3, min_h=3, w=6, h=5),
+    Widget("leaderboard", "排行榜", "guest",
+           description="网页排行（代币等）、各服务器 ajLeaderboards 和跑酷的排行榜：前几名、我的名次、完整榜单", extras=("op",), min_w=3, min_h=3, w=5, h=5),
     Widget("birthday", "生日", "player", description="设置自己的生日；生日当天网页特效和游戏内祝福，最近过生日的玩家",
-           min_w=3, min_h=3, w=4, h=4),
+           extras=("op",), min_w=3, min_h=3, w=4, h=4),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
     Widget("admin", "管理员", "owner", requires="AuthMe", description="不需要旧密码，直接修改玩家的 AuthMe 密码（只有已提权的 owner）",
            min_w=3, min_h=3, w=4, h=4),
     Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
-           min_w=4, min_h=3, w=6, h=5),
+           extras=("owner",), min_w=4, min_h=3, w=6, h=5),
     Widget("birthdays", "生日管理", "op", description="修改所有玩家的生日、设置生日礼物（当天上线时在指定服务器执行命令）",
-           min_w=4, min_h=4, w=6, h=6),
+           extras=("owner",), min_w=4, min_h=4, w=6, h=6),
     Widget("plugins", "插件检测", "op", description="全部插件的版本、启用状态、最新版本、与网页的关系",
-           min_w=4, min_h=3, w=6, h=6),
+           extras=("owner",), min_w=4, min_h=3, w=6, h=6),
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
@@ -76,8 +79,8 @@ DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
     "security": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "AuthMe")},
     "css": {"modules": ("MCwebsite",)},
     "feedback": {"modules": ("MCwebsite",)},
-    "map": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "dynmap"), "optional": ("Residence",)},
-    "leaderboard": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "ajLeaderboards")},
+    "map": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("dynmap", "Residence")},
+    "leaderboard": {"modules": ("MCwebsite",), "optional": (_BRIDGE, "ajLeaderboards", "Parkour")},
     "birthday": {"modules": ("MCwebsite",), "optional": (_BRIDGE,)},
     "online": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
     "inventories": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
@@ -150,8 +153,6 @@ def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: boo
             continue
         if widget.requires and not integrations.get(widget.requires):
             continue
-        if widget.id == "map" and not dynmap:
-            continue
         if widget.id == "css" and not css:
             continue
         if widget.id in ("birthday", "birthdays") and not birthday:
@@ -186,6 +187,25 @@ def _parkable(*layouts: Any, visible: list[Widget]) -> list[str]:
     return sorted(ids - visible_ids)
 
 
+PREF_KEY = re.compile(r"[a-zA-Z][a-zA-Z0-9_.:-]{0,47}")
+PREF_LIMIT = 64
+
+
+def normalise_prefs(raw: Any) -> dict[str, Any]:
+    """Small remembered choices of widgets (the server tab last opened, …): short strings / bools / ints."""
+    result: dict[str, Any] = {}
+    if not isinstance(raw, dict):
+        return result
+    for key, value in raw.items():
+        if len(result) >= PREF_LIMIT or not isinstance(key, str) or not PREF_KEY.fullmatch(key):
+            continue
+        if isinstance(value, bool) or (isinstance(value, int) and abs(value) < 2**31):
+            result[key] = value
+        elif isinstance(value, str) and len(value) <= 200:
+            result[key] = value
+    return result
+
+
 def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
     """The settings the browser gets: theme, 3D viewer, page layout (only
     widgets this role may see), which CSS is in use."""
@@ -197,7 +217,7 @@ def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
     _place_sessions(raw, layout, visible)
     # 2.0.0-alpha.2: the theme is chosen with the built-in looks of the CSS library
     return {"theme": "auto", "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
-            "css": _css_choice(raw.get("css"))}
+            "css": _css_choice(raw.get("css")), "prefs": normalise_prefs(raw.get("prefs"))}
 
 
 def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, Any]:
@@ -234,7 +254,7 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
         "viewer": normalise_viewer(update.get("viewer", previous.get("viewer"))),
         "layout": normalise_layout(layout, sizes(visible), keep_hidden=hidden),
         "css": _css_choice(previous.get("css")),
-        **({key: previous[key] for key in ("feedbackSeen", "cssSlots", "leaderboardFollow") if key in previous}),
+        **({key: previous[key] for key in ("feedbackSeen", "cssSlots", "leaderboardFollow", "prefs") if key in previous}),
         # the 会话管理 widget was offered once (2.1.0); removing it afterwards is the player's choice
         "sessionsPlaced": True,
     }

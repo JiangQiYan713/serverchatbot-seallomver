@@ -6,14 +6,20 @@ import { api, el, kv, me, time } from "../core.js";
 export function renderFeedback(data) {
   const box = el("div", { class: "feedback" });
   const v = data.versions;
-  box.append(kv([
-    ["后台外壳", v.shell || "—"], ["网页模块", v.website || "—"], ["MCserver 模块", v.mcserver || "—"],
-    ...data.servers.map((s) => [s.name, `插件 ${s.plugin || "?"} · ${s.platform || "?"}${s.minecraft ? " · MC " + s.minecraft : ""}`]),
-  ]));
+  const STATE = { running: "", failed: "（启动失败）", stopped: "（已停止）", loaded: "（未启动）" };
+  const modules = data.modules || [{ name: "MCwebsite", version: v.website }, { name: "MCserver", version: v.mcserver }];
+  const plugin = (s) => `${s.plugin || "?"} · ${s.platform || "?"}${s.minecraft ? " · MC " + s.minecraft : ""}`;
+  box.append(el("h3", { text: "后台外壳" }), kv([["版本", v.shell || "—"]]));
+  box.append(el("h3", { text: "后台模块" }), modules.length
+    ? kv(modules.map((m) => [m.name, (m.version || "?") + (STATE[m.state] || "")]))
+    : el("p", { class: "muted small", text: "没有加载模块。" }));
+  box.append(el("h3", { text: "前端插件" }), data.servers.length
+    ? kv(data.servers.map((s) => [s.name, plugin(s)]))
+    : el("p", { class: "muted small", text: "没有已连接的服务器。" }));
   if (data.links.newIssue) {
     const copy = el("button", { type: "button", class: "ghost small", text: "复制版本信息", onclick: async () => {
-      const text = [`后台外壳 ${v.shell}`, `网页模块 ${v.website}`, `MCserver 模块 ${v.mcserver}`,
-        ...data.servers.map((s) => `${s.name}: 插件 ${s.plugin} / ${s.platform} / MC ${s.minecraft || "?"}`)].join("\n");
+      const text = [`后台外壳 ${v.shell}`, "后台模块：", ...modules.map((m) => `  ${m.name} ${m.version}${STATE[m.state] || ""}`),
+        "前端插件：", ...data.servers.map((s) => `  ${s.name}: ${plugin(s)}`)].join("\n");
       try { await navigator.clipboard.writeText(text); copy.textContent = "已复制"; } catch { copy.textContent = "复制失败"; }
     } });
     box.append(el("div", { class: "row gap" },

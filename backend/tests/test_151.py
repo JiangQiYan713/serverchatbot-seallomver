@@ -55,7 +55,8 @@ class OptionsTest(unittest.TestCase):
         self.assertNotIn("leaderboard", ids("guest", "player"))
         self.assertIn("leaderboard", ids("player", "player"))
         self.assertNotIn("leaderboard", ids("owner", None))
-        self.assertNotIn("leaderboard", {w.id for w in available("owner", {}, False)})
+        # 2.8.0: no ajLeaderboards anywhere no longer hides it (web rankings, Parkour; a note inside)
+        self.assertIn("leaderboard", {w.id for w in available("owner", {}, False)})
 
 
 class Leaderboard151Minecraft(FakeMinecraft):

@@ -211,8 +211,9 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
+        # 2.8.0: the map and the leaderboard are there without dynmap / ajLeaderboards (they say so inside)
         self.assertEqual(["server", "sessions", "account", "skin", "inventory", "export", "security", "css", "feedback",
-                          "birthday"], ids)  # no dynmap
+                          "map", "leaderboard", "birthday"], ids)
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)
@@ -270,7 +271,7 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         status, _, _ = await self.call("POST", "/api/guest")
         self.assertEqual(200, status)
         _, me, _ = await self.call("GET", "/api/me")
-        self.assertEqual(["server", "sessions"], [w["id"] for w in me["widgets"]])
+        self.assertEqual(["server", "sessions", "leaderboard"], [w["id"] for w in me["widgets"]])
         self.assertFalse(me["canSync"])
         self.assertEqual(403, (await self.call("PUT", "/api/settings", {"widgets": []}))[0])
         self.assertEqual(403, (await self.call("PUT", "/api/css/slots/1", {"css": "body{}"}))[0])

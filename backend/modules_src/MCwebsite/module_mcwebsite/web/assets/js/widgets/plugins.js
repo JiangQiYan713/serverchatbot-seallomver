@@ -173,11 +173,10 @@ function serverSection(server, data, reload, item) {
     box.append(el("h4", { text: "可选插件分析" }),
       el("p", { class: "muted small", text: KIND[server.kind] ? `按${server.kind === "proxy" ? "代理" : server.kind === "server" ? "独立服务器" : "子服"}判断：这台服务器没有装下面的可选插件，对应的网页功能会受影响。` : "" }),
       el("table", { class: "plugin-table plugin-analysis" }, el("tr", {}, el("th", { text: "缺少" }), el("th", { text: "影响" }), el("th", { text: "说明" })),
-        ...missing.map((m) => el("tr", { class: m.covered ? "covered" : "" },
+        ...missing.map((m) => el("tr", {},
           el("td", { text: m.plugins.join(" / ") }), el("td", { text: m.feature }),
-          el("td", {}, m.covered
-            ? el("span", { class: "status yes", text: `${m.elsewhere.join("、")} 已装，网页功能不受影响` })
-            : el("span", { class: "status muted", text: m.network ? "所有服务器都没有装：网页上没有这项功能" : "这台服务器上的这项功能不可用" }))))));
+          // 只说这台服务器自己（2.8.0）：网页组件不再硬依赖插件，其它服务器装没装由各自的分析说明
+          el("td", {}, el("span", { class: "status muted", text: "这台服务器上的这项功能不可用" }))))));
   }
   return box;
 }

@@ -1,7 +1,7 @@
 // 背包组件：我的背包（玩家）与玩家背包（OP），图标来自原版材质 + 服务器资源包（含插件生成的资源包）。
 // 头颅显示它自己的皮肤；点潜影盒 / 收纳袋 / Slimefun 背包可以查看里面的物品。
 "use strict";
-import { api, el, openDialog, serverPicker } from "../core.js";
+import { api, el, me, openDialog, serverTabs } from "../core.js";
 
 // -------------------------------------------------------------- inventory
 
@@ -308,31 +308,46 @@ export async function loadInventory(box, name, server, attempt = 0) {
   }
 }
 
+// 服务器标签：列出全部服务器，没装 OpenInv 的变灰、不能选，也不会被默认选中；记住上次选的服务器。
+// 为什么变灰只告诉这台服务器的 OP（运维提示），玩家只看到“暂不支持”。
+function inventoryTabs(servers, onSelect, prefKey) {
+  const ops = new Set(((me && me.opServers) || []).map((s) => s.id));
+  const tabs = servers.map((s) => ({ ...s, disabled: s.openInv ? "" : ops.has(s.id)
+    ? "这台服务器没有安装 OpenInv，不能读取背包" : "这台服务器暂不支持在网页查看背包" }));
+  if (!tabs.some((s) => !s.disabled)) {
+    const opHint = tabs.some((s) => ops.has(s.id));
+    return { node: opHint
+      ? el("p", { class: "error ops-warning", text: servers.length ? "已连接的服务器都没有安装 OpenInv，网页上读不到背包。" : "没有已连接的服务器。" })
+      : el("p", { class: "muted", text: "暂时无法在网页查看背包。" }), current: () => null, select: () => {} };
+  }
+  return serverTabs(tabs, onSelect, { prefKey, label: "背包服务器" });
+}
+
 export function renderOwnInventory(data) {
   const result = el("div");
-  let server = data.servers.length ? data.servers[0].id : "";
-  const picker = serverPicker(data.servers, (value) => { server = value; loadInventory(result, data.name, server); }, server);
-  loadInventory(result, data.name, server);
-  return el("div", {}, picker ? el("div", { class: "row" }, el("span", { class: "muted", text: "服务器" }), picker) : null, result);
+  const tabs = inventoryTabs(data.servers, (server) => loadInventory(result, data.name, server.id), "inventory.server");
+  return el("div", {}, tabs.node, result);
 }
 
 export function renderInventories(data) {
   const result = el("div");
-  let server = data.servers.length ? data.servers[0].id : "";
   const input = el("input", { placeholder: "玩家名", maxlength: "32", list: "inv-online" });
   const datalist = el("datalist", { id: "inv-online" }, ...data.online.map((p) => el("option", { value: p.name })));
-  const go = () => { if (input.value.trim()) loadInventory(result, input.value.trim(), server); };
+  let tabs = null;
+  const go = () => { const server = tabs.current(); if (input.value.trim() && server) loadInventory(result, input.value.trim(), server.id); };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-  const picker = serverPicker(data.servers, (value) => { server = value; go(); }, server);
-  const current = data.servers.find((s) => s.id === server);
+  tabs = inventoryTabs(data.servers, () => go(), "inventories.server");
+  const usable = new Set(data.servers.filter((s) => s.openInv).map((s) => s.id));
+  const serverName = (id) => (data.servers.find((s) => s.id === id) || {}).name || id;
   return el("div", {},
-    el("div", { class: "row" }, input, datalist, picker, el("button", { type: "button", class: "nowrap", text: "查看", onclick: go })),
+    tabs.node,
+    el("div", { class: "row" }, input, datalist, el("button", { type: "button", class: "nowrap", text: "查看", onclick: go })),
     data.online.length
       ? el("div", { class: "chips" }, ...data.online.map((p) => el("button", {
-        type: "button", class: "chip", text: data.servers.length > 1 ? `${p.name} · ${(data.servers.find((s) => s.id === p.server) || {}).name || p.server}` : p.name,
-        onclick: () => { input.value = p.name; server = p.server; if (picker) picker.value = p.server; go(); },
+        type: "button", class: "chip" + (usable.has(p.server) ? "" : " unavailable"), disabled: usable.has(p.server) ? null : "",
+        text: data.servers.length > 1 ? `${p.name} · ${serverName(p.server)}` : p.name,
+        onclick: () => { input.value = p.name; if (tabs.current() && tabs.current().id === p.server) go(); else tabs.select(p.server); },
       })))
       : el("p", { class: "muted", text: "当前没有玩家在线；可以直接输入玩家名。" }),
-    current && !current.openInv ? el("p", { class: "muted", text: `${current.name} 没有安装 OpenInv，只能查看在线玩家的背包。` }) : null,
     result);
 }

@@ -12,7 +12,8 @@ The extension is any object with:
 ``name``
     ``[a-z][a-z0-9_]{1,15}``; its API is ``/api/ext/<name>/…`` and its files ``/ext/<name>/…``.
 ``widgets``
-    list of dicts ``{id, title, tier, description, min_w, min_h, w, h, dependencies}``;
+    list of dicts ``{id, title, tier, description, min_w, min_h, w, h, dependencies, extras}``
+    (``extras``: "op" / "owner" when the widget has management parts for that role, for its tag);
     ``id`` must start with ``<name>_``; ``tier`` is guest / player / op / owner;
     ``dependencies`` is ``{modules: [...], plugins: [...], optional: [...]}``.
 ``static_dir``
@@ -31,6 +32,10 @@ The extension is any object with:
     a file / image instead of JSON (2.1.0+).
 ``async account_rows(viewer) -> list[(label, value)]`` (optional)
     extra lines for the 账号信息 widget.
+``async leaderboards(viewer) -> list[dict]`` (optional, 2.8.0+)
+    web rankings for the 排行榜 widget's “网页排行”: ``{board, label, description, rows}``, rows
+    already sorted ``{position, name, score, value, excluded}`` (excluded: listed, not ranked, e.g.
+    admins with score -1 and value "不参与"). The widget shows the top, the viewer's row and pages of 10.
 ``visible(widget_id, role) -> bool`` (optional)
     hides a widget (e.g. a feature turned off).
 """

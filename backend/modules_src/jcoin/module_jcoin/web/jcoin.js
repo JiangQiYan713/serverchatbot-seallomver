@@ -53,7 +53,8 @@ function renderCoins(data, { reload } = {}) {
   updatePreview();
   box.append(
     el("div", { class: "jcoin-balance" }, el("span", { class: "big", text: String(data.balance) }), el("span", { text: ` ${data.coin}` })),
-    el("p", { class: "muted small", text: data.admin ? "管理员不参与排名。" : data.rank ? `排名第 ${data.rank} / ${data.ranked}` : "还没有排名（有代币后才会上榜）。" }),
+    el("p", { class: "muted small", text: (data.admin ? "管理员不参与排名。" : data.rank ? `排名第 ${data.rank} / ${data.ranked}。` : "还没有排名（有代币后才会上榜）。")
+      + "完整的代币排行在排行榜组件的“网页排行”里。" }),
     el("h3", { text: "转账" }),
     el("div", { class: "row gap wrap" }, to, amount, el("button", { type: "button", text: "转账", onclick: async () => {
       const n = Math.floor(Number(amount.value));
@@ -66,11 +67,7 @@ function renderCoins(data, { reload } = {}) {
       } catch (error) { message.textContent = error.message; }
     } })),
     preview, message);
-  if (data.top.length) {
-    box.append(el("h3", { text: "排行榜" }), el("ol", { class: "jcoin-top" },
-      ...data.top.map((p) => el("li", { class: p.name.toLowerCase() === data.name.toLowerCase() ? "mine" : "" },
-        el("span", { text: p.name }), el("strong", { text: String(p.balance) })))));
-  }
+  // 2.0（module_MCwebsite 2.8.0+）：代币排行在排行榜组件的“网页排行”里，可以关注、查看完整榜单
   box.append(el("h3", { text: "收支记录" }), ledgerTable(data.ledger, false),
     moreButton(data.ledgerTotal, data.ledger.length, () => pagedDialog("收支记录", {
       load: (page, size) => call("GET", `myledger?page=${page}&size=${size}`), render: (rows) => ledgerTable(rows, false) })) || "");

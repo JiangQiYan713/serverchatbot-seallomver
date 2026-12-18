@@ -317,9 +317,11 @@ class ChannelRoutes:
 
         now = time.time()
         after, before, since = int(number("after")), int(number("before")), number("since") / 1000
-        _group, routes = self.public_group(channel, query)
+        group, routes = self.public_group(channel, query)
         rows = store.messages(channel["id"], after=after, before=before, since=since, limit=MAX_PAGE,
                               until=until, from_time=from_time, routes=routes)
+        # the first load also says where the viewer had read to (1.8.0: the "新消息" marker)
+        last_read = self.last_read(channel, viewer, group) if not (after or before or since) else None
         power = self.power(channel, viewer)
         blocked = store.blocked_keys(viewer.name)
         powers: dict[str, int] = {}
@@ -330,8 +332,11 @@ class ChannelRoutes:
                 views.append(view)
             elif since:   # changed since the last poll and hidden from this viewer now: the browser removes it
                 gone.append(message["id"])
-        return {"messages": views, "removed": gone, "now": int(now * 1000), "more": len(rows) == MAX_PAGE and not since,
-                "channel": self.channel_state(channel, viewer)}
+        result = {"messages": views, "removed": gone, "now": int(now * 1000), "more": len(rows) == MAX_PAGE and not since,
+                  "channel": self.channel_state(channel, viewer)}
+        if last_read is not None:
+            result["lastRead"] = last_read
+        return result
 
     def _views(self, channel: dict[str, Any], viewer: Any, rows: list[dict[str, Any]], *, blocked: bool = True) -> list[dict]:
         power = self.power(channel, viewer)

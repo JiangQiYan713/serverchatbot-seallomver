@@ -296,3 +296,9 @@ dialog.social-profile-view { width: min(1180px, calc(100vw - 24px)); }
   .social-profile-nav .social-md-pages { flex-direction: row; flex-wrap: wrap; }
   .social-profile-nav .social-md-pages button { width: auto; }
 }
+
+/* 1.8.0: 公共频道的互通组标签、未读位置标注 */
+.social-group-tabs { margin: 0; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+.social-group-tabs .chip { display: inline-flex; align-items: center; gap: 4px; }
+.social-new-mark { display: flex; align-items: center; gap: 8px; color: var(--danger, #dc2626); font-size: 12px; margin: 6px 0; }
+.social-new-mark::before, .social-new-mark::after { content: ""; flex: 1; border-top: 1px solid currentColor; opacity: .5; }

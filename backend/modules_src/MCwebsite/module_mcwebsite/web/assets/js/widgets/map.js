@@ -2,9 +2,7 @@
 // 上方列出所有服务器，点击切换到那台服务器的地图；下方固定一栏是这台服务器上我能看到的
 // Residence 领地（OP 看到全部），点“传送”让地图按领地的维度、位置和大小定位过去并选合适的缩放。
 "use strict";
-import { api, el } from "../core.js";
-
-let lastServer = "";
+import { api, el, serverTabs } from "../core.js";
 
 // dynmap 的配置（每个世界的地图、缩放级数），经本站转发读取；读不到时用 dynmap 的默认值
 const configs = new Map();
@@ -47,7 +45,6 @@ const DIMENSIONS = { normal: "主世界", nether: "下界", the_end: "末地", c
 
 export function renderMap(data) {
   const box = el("div", { class: "map-widget" });
-  const bar = el("div", { class: "chips map-servers", role: "tablist" });
   const frame = el("div", { class: "map-frame" });
   const notes = el("div", { class: "muted small" });
   const residences = el("div", { class: "map-residences" });
@@ -102,15 +99,11 @@ export function renderMap(data) {
     }
   }
 
-  function show(id) {
-    const server = data.servers.find((s) => s.id === id) || data.servers[0];
-    current = server || null;
-    lastServer = server ? server.id : "";
-    bar.replaceChildren(...data.servers.map((s) => el("button", { type: "button", role: "tab", "aria-selected": String(s === server),
-      class: "chip" + (s === server ? " active" : ""), text: s.name, onclick: () => show(s.id) })));
+  function show(server) {
+    current = server;
     notes.replaceChildren();
-    if (!server) { frame.replaceChildren(el("p", { class: "muted", text: "没有安装 dynmap 的服务器。" })); residences.hidden = true; return; }
     if (server.problem) frame.replaceChildren(el("p", { class: "error", text: server.problem }));
+    else if (server.unavailable) frame.replaceChildren(el("p", { class: "muted", text: "这台服务器的地图暂时不可用。" }));
     else if (server.embed) load(server);
     else if (data.link) frame.replaceChildren(el("a", { href: data.link, target: "_blank", rel: "noopener noreferrer", text: "打开 dynmap 地图 ↗" }));
     if (server.addons.length) {
@@ -118,7 +111,15 @@ export function renderMap(data) {
     }
     listResidences(server);
   }
-  box.append(bar, frame, notes, residences);
-  show(data.servers.some((s) => s.id === lastServer) ? lastServer : data.servers.length ? data.servers[0].id : "");
+  if (!data.servers.length) {
+    // 没有服务器装 dynmap：组件照常显示；原因只告诉 OP（运维提示），玩家只看到暂时没有地图
+    box.append(data.opsHints
+      ? el("p", { class: "error ops-warning", text: "没有已连接的服务器安装 dynmap：在要显示地图的服务器上安装 dynmap 后，这里会自动出现地图。" })
+      : el("p", { class: "muted", text: "暂时没有可以查看的地图。" }));
+    return box;
+  }
+  const tabs = serverTabs(data.servers, show, { prefKey: "map.server", label: "地图服务器" });
+  tabs.node.classList.add("map-servers");
+  box.append(tabs.node, frame, notes, residences);
   return box;
 }

@@ -576,7 +576,19 @@ table.audit td, table.audit th { font-size: 13px; }
 
 /* 1.5：排行榜（ajLeaderboards） */
 .leaderboard .row { margin-bottom: 6px; }
-.lb-types { display: flex; gap: 4px; flex-wrap: wrap; }
+.lb-types { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+/* 2.8.0: 周期按钮在左（放不下时横向滚动），“|”，设置和刷新靠右 */
+.lb-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.lb-sep { color: var(--muted); flex: none; }
+.lb-actions { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.lb-card-tools { flex: none; }
+.lb-row.excluded .lb-pos, .lb-row.excluded .lb-name { color: var(--muted); }
+.lb-detail { min-width: min(24em, 80vw); }
+.lb-pager { justify-content: center; align-items: center; width: 100%; }
+.lb-tree { display: grid; gap: 6px; max-height: 55vh; overflow: auto; }
+.lb-tree-group > summary { font-weight: 600; cursor: pointer; padding: 2px 0; }
+.lb-tree-group .lb-follow-list { max-height: none; margin: 4px 0 4px 1em; }
+.lb-follow-groups h4 { margin: 8px 0 4px; }
 .lb-search { width: 10em; }
 /* 每个排行榜的宽度至少能放下 16 个字符的玩家名和数值，所有排行榜一样宽；组件太窄时左右滚动 */
 .lb-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(20em, 1fr)); gap: 10px; }
@@ -704,6 +716,9 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .jcoin .chips { margin-bottom: 6px; }
 /* 地图：上方服务器、下方固定的领地列表 */
 .map-servers { flex: none; }
+.server-tabs { flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; padding-bottom: 2px; }
+.chip.unavailable, .chip.unavailable:hover { opacity: .45; cursor: not-allowed; border-style: dashed; }
+.ops-warning { color: var(--danger, #c0392b); }
 .map-residences { flex: none; max-height: 42%; overflow: auto; border-top: 1px solid var(--border); padding-top: 4px; }
 .res-head { margin: 0 0 4px; }
 .res-table td, .res-table th { padding: 3px 6px; vertical-align: top; }

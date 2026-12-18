@@ -104,6 +104,11 @@ public final class WebRequestHandler {
             case "web.skin.of" -> skins.of(requestId, data);
             case "web.authme.names" -> async(requestId, () -> AuthMeAccess.names(data));
             case "web.leaderboards" -> leaderboards(requestId, data);
+            case "web.leaderboard.page" -> async(requestId, () -> AjLeaderboards.page(Players.string(data, "board"),
+                    Players.string(data, "type"), number(data, "offset", 0), number(data, "limit", 10)));
+            case "web.parkour" -> async(requestId, () -> dev.serverchatbot.matrixbridge.web.leaderboard.ParkourBoards.read(
+                    Players.string(data, "player"), Players.string(data, "course"), number(data, "top", 10),
+                    number(data, "offset", 0), number(data, "limit", 10)));
             case "web.birthday" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.player.Birthday.greet(plugin, data));
             case "web.residences" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.residence.Residences.list(data));
             case "jcoin.sync" -> sync(requestId, () -> jcoin.sync(data));
@@ -190,6 +195,14 @@ public final class WebRequestHandler {
             int top = data.has("top") && data.get("top").isJsonPrimitive() ? data.get("top").getAsInt() : 10;
             async(requestId, () -> AjLeaderboards.read(player, type, top));
         });
+    }
+
+    private static int number(JsonObject data, String key, int fallback) {
+        try {
+            return data.has(key) && data.get(key).isJsonPrimitive() ? data.get(key).getAsInt() : fallback;
+        } catch (NumberFormatException | UnsupportedOperationException error) {
+            return fallback;
+        }
     }
 
     public void respond(String requestId, Action action) {

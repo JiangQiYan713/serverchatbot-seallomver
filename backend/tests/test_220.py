@@ -118,12 +118,12 @@ class Website220Test(social_tests.Website210Test):
         # leaderboards: nothing until followed; the order is kept per account
         follow = [{"server": "survival", "board": "b"}, {"server": "survival", "board": "a"}]
         saved = await self.api(boss, "PUT", "/api/leaderboards/follow", {"follow": follow + [follow[0]]})
-        self.assertEqual(follow, saved["follow"])
+        self.assertEqual([{"source": "ajlb", **f} for f in follow], saved["follow"])
         steve = await self.as_player("steve")
         await self.api(steve, "PUT", "/api/leaderboards/follow", {"follow": [{"server": "s", "board": "x"}] * 2})
         layout = (await self.api(boss, "GET", "/api/me"))["settings"]["layout"]
         await self.api(boss, "PUT", "/api/settings", {"layout": layout})   # saving the layout keeps them
-        self.assertEqual(follow, self.web.store.settings("boss")["leaderboardFollow"])
+        self.assertEqual([{"source": "ajlb", **f} for f in follow], self.web.store.settings("boss")["leaderboardFollow"])
 
     async def test_red_packets_pay_the_transfer_tax(self) -> None:
         S = "/api/ext/social/"

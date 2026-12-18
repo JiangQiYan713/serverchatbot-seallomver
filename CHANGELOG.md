@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.8.0 - 2026-12-18
+
+Stable release. Shell and plugin 2.8.0 (Paper edition; the proxy edition is unchanged since 2.7.3),
+module_MCwebsite 2.8.0, module_social 1.8.0, module_jcoin 1.4.0.
+
+- Shell 2.8.0: `ModuleContext.modules()`, every loaded module with its version and state.
+- Plugin 2.8.0 (Paper): `web.parkour` (Parkour by A5H73Y: courses and each player's best time, paged)
+  and `web.leaderboard.page` (one page of an ajLeaderboards board), both off the server thread.
+- module_MCwebsite 2.8.0:
+  - 用户反馈: three groups, 后台外壳 / 后台模块 (every loaded module, from the shell) / 前端插件.
+  - Leaderboards: tabs for 网页排行 and each server (remembered); periods on the left (scrolling),
+    `|`, then 设置排行榜查看 and 刷新 on the right; boards from other modules (jcoin), ajLeaderboards
+    and Parkour; 详细 pages through a whole board 10 at a time; the follow dialog is a tree
+    (web rankings / each server → boards) with the followed boards grouped by server. Follows now
+    carry a source (`ajlb` / `parkour` / `web`); old ones are read as ajLeaderboards.
+  - Map and leaderboard widgets no longer need dynmap / ajLeaderboards to be on the page; what is
+    missing is said inside, in red, only to OPs of the server concerned.
+  - Inventory widgets: horizontal server tabs listing every server; servers without OpenInv are
+    grey and cannot be picked. Map, inventory and leaderboard tabs are remembered per account
+    (`PUT /api/prefs`; guests: the browser).
+  - Account info: no 网页身份 row (the OP badges per server say it).
+  - Widget tags: 含OP功能 / 含Owner功能 / 仅OP可见 / 仅OP可见-含Owner功能 / 仅Owner可见 instead of
+    “OP 组件” (`extras` on widgets, also for extensions).
+  - Plugin check: the optional-plugin analysis speaks only about the server itself; refreshing after
+    检查最新版本 keeps the scroll position (any widget refreshing itself does).
+  - Extensions may give web rankings: `async leaderboards(viewer)`.
+- module_social 1.8.0: the public channel's relay groups are horizontal tabs in the top bar with
+  unread counts (the choice is remembered); opening a channel marks and scrolls to the first unread
+  message (以下是新消息), switchable separately for the public channel, direct messages and team
+  channels (on by default).
+- module_jcoin 1.4.0: the coin ranking moved to the leaderboard widget (网页排行), admins listed as
+  “不参与”.
+
 ## 2.7.3 - 2026-12-16
 
 Stable release. Shell and plugin 2.7.3, module_social 1.7.3.
