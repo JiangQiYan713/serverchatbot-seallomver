@@ -498,6 +498,8 @@ papi %player_level% >= 15
 # papi %vault_eco_balance% between 100 500
 # ajlb 排行榜名 [周期] 比较符 数   ajLeaderboards 里这个玩家的分数，周期 alltime/hourly/daily/weekly/monthly/yearly
 # ajlb statistic_time_played daily >= 36000        （tick：今天在线 30 分钟）
+# combo 编号或名称 [周期] 比较符 数   多服运算排行榜（排行榜组件“多服运算”标签，需要 module_MCwebsite 2.10.0）里这个玩家的结果
+# combo 3 weekly >= 100
 # parkour finish 跑酷名|any [次数]   本周期内完成跑酷的次数（Parkour 插件）
 # parkour finish any 1
 # parkour best 跑酷名 <= 分:秒      Parkour 的个人最好成绩（%parkour_player_personal_best_<跑酷名>_milliseconds%）

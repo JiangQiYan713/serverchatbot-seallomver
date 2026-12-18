@@ -11,6 +11,7 @@ must hold at the same check for the task to complete::
     parkour finish course1 3                   # finished course1 three times in this period
     parkour best course1 <= 1:30               # personal best on course1 at most 1 min 30 s
     team contribute >= 500                     # module_social: coins given to one's team in this period
+    combo 3 weekly >= 100                      # module_MCwebsite 2.10.0: 多服运算排行榜 (id or name), period, result
     server survival lobby                      # checked only on these servers (default: all)
     start 0                                    # where the progress bar starts (default 0)
     start period                               # count from the value at the first check of the period
@@ -40,12 +41,12 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Condition:
-    kind: str                  # papi / ajlb / parkour_finish / parkour_best / team_contribute
+    kind: str                  # papi / ajlb / parkour_finish / parkour_best / team_contribute / combo
     op: str
     values: tuple[Any, ...]    # floats, or one string for text comparisons
     placeholder: str = ""      # papi, parkour_best
-    board: str = ""            # ajlb
-    period: str = ""           # ajlb
+    board: str = ""            # ajlb, combo (the 多服运算排行榜's id or name)
+    period: str = ""           # ajlb, combo
     course: str = ""           # parkour
     line: int = 0
 
@@ -61,7 +62,7 @@ class Condition:
     def describe(self) -> str:
         what = {"papi": self.placeholder, "ajlb": f"ajlb {self.board} {self.period}",
                 "parkour_finish": f"跑酷 {self.course} 完成次数", "parkour_best": f"跑酷 {self.course} 最好成绩(ms)",
-                "team_contribute": "团队贡献"}[self.kind]
+                "team_contribute": "团队贡献", "combo": f"多服运算排行 {self.board} {self.period}"}[self.kind]
         return f"{what} {self.op} {' '.join(_fmt(v) for v in self.values)}"
 
 
@@ -162,6 +163,17 @@ def parse(text: str) -> Rules:
             if not all(isinstance(v, float) for v in values):
                 raise ConditionError(f"第 {n} 行：ajlb 只能和数比较")
             rules.conditions.append(Condition("ajlb", rest[0], values, board=words[1], period=period, line=n))
+        elif head == "combo":
+            period = "alltime"
+            rest = words[2:]
+            if rest and rest[0].lower() in AJLB_TYPES:
+                period, rest = rest[0].lower(), rest[1:]
+            if len(words) < 2 or len(words[1]) > 40 or not rest or rest[0] not in OPERATORS:
+                raise ConditionError(f"第 {n} 行：写法是 combo 排行榜编号或名称 [周期] 比较符 值，周期可以是 {' '.join(AJLB_TYPES)}")
+            values = _compare_values(rest[0], rest[1:], n)
+            if not all(isinstance(v, float) for v in values):
+                raise ConditionError(f"第 {n} 行：combo 只能和数比较")
+            rules.conditions.append(Condition("combo", rest[0], values, board=words[1].lstrip("#"), period=period, line=n))
         elif head == "parkour":
             if len(words) >= 3 and words[1].lower() == "finish" and (_NAME.fullmatch(words[2])):
                 count = words[3] if len(words) > 3 else "1"
@@ -201,9 +213,9 @@ def parse(text: str) -> Rules:
                 raise ConditionError(f"第 {n} 行：写法是 progress hidden / progress auto / progress 条件序号")
             rules.progress = int(words[1]) if words[1].isdigit() else words[1].lower()
         else:
-            raise ConditionError(f"第 {n} 行：不认识“{words[0]}”（可以用 papi、ajlb、parkour、team、server、start、progress）")
+            raise ConditionError(f"第 {n} 行：不认识“{words[0]}”（可以用 papi、ajlb、combo、parkour、team、server、start、progress）")
     if not rules.conditions:
-        raise ConditionError("至少要写一个条件（papi、ajlb、parkour 或 team）")
+        raise ConditionError("至少要写一个条件（papi、ajlb、combo、parkour 或 team）")
     if isinstance(rules.progress, int) and not (1 <= rules.progress <= len(rules.conditions)):
         raise ConditionError(f"progress {rules.progress}：没有第 {rules.progress} 个条件")
     return rules

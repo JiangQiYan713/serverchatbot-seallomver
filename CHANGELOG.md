@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.11.0 - 2026-12-18
+
+Stable release. Shell and plugin 2.11.0 (Paper code changed; proxy code as in 2.7.3), module_MCwebsite 2.10.0,
+module_jcoin 1.6.0.
+
+- Plugin: `web.perf` (TPS, MSPT, process / machine CPU, heap, entities, loaded chunks, players and their
+  average / highest ping, disk use, world folder size measured off the server thread every 30 minutes);
+  `web.leaderboard.page` returns up to 500 rows per request. Feature `web_perf`.
+- module_MCwebsite 2.10.0 (`config_version` 13):
+  - 多服运算排行榜: formulas over several servers' ajLeaderboards boards (`[server:board]`, + - * / ^ !,
+    functions, constants, named lines, negative values, 0–6 decimals), worked out and sorted by the
+    website from every server's whole board, players merged by name, read-only. Results per board and
+    period, refreshed in the background after `leaderboards.combo_refresh_seconds` with a progress bar;
+    unreadable servers lend their last rows. Created / changed / deleted by owners or OPs of every server
+    used; formulas public on request, `[server:board]` names only to that server's OPs. Followable like
+    other boards (source `combo`); website service `combo_score()` / `combo_boards()`.
+  - 服务器性能历史 widget (OP): server tabs (greyed where not OP), metric list, SVG charts over
+    1 h – 30 days; samples every `performance.interval_seconds`, kept `performance.keep_days`. Latency:
+    players' ping, backend ↔ plugin round trip, proxy → sub-server ping.
+  - Appearance variables `--chart-1`…`--chart-4`, `--chart-grid`, `--chart-bg`, `--progress-fill`
+    (built-in looks revision 3).
+- module_jcoin 1.6.0: task condition `combo <id-or-name> [period] <op> <value>` (needs module_MCwebsite
+  2.10.0; shown in the dependency table), `start period` works with it.
+
 ## 2.10.0 - 2026-12-18
 
 Stable release. Shell and plugin 2.10.0 (Paper code changed; proxy code as in 2.7.3), module_MCserver 1.10.0.

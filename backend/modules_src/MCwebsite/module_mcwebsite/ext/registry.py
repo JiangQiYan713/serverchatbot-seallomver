@@ -160,6 +160,23 @@ class WebsiteAPI:
         self._owners = owners
         self._app = app
 
+    # ------------------------------------------------------------ 多服运算排行榜 (2.10.0)
+
+    def combo_score(self, board: str, period: str, player: str) -> float | None:
+        """The player's result on a 多服运算排行榜 (its id or name) for an ajLeaderboards period, as last
+        worked out (an old result is worked out again in the background); None when there is none."""
+        app = self._app
+        if app is None or not hasattr(app, "combo_score"):
+            return None
+        return app.combo_score(board, period, player)
+
+    def combo_boards(self) -> list[dict[str, Any]]:
+        """[{id, label}] of every 多服运算排行榜."""
+        app = self._app
+        if app is None or getattr(app, "store", None) is None:
+            return []
+        return [{"id": b["id"], "label": b["label"]} for b in app.store.combo_boards()]
+
     # ------------------------------------------------------------ more helpers (2.1.0)
 
     def avatar_url(self, name: str) -> str:

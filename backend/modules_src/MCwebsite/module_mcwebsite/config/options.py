@@ -102,6 +102,12 @@ class WebsiteOptions:
     leaderboards_hidden: tuple[str, ...] = ()
     leaderboards_names: tuple[tuple[str, str], ...] = ()
     leaderboards_cache_seconds: int = 30
+    # 2.10.0: 多服运算排行榜 are worked out again when older than this
+    combo_refresh_seconds: int = 300
+    # 2.10.0: 服务器性能历史
+    perf_enabled: bool = True
+    perf_interval_seconds: int = 60
+    perf_keep_days: int = 30
     birthdays_enabled: bool = True
     birthdays_upcoming_days: int = 30
     birthdays_past_days: int = 5
@@ -132,6 +138,7 @@ class WebsiteOptions:
         feedback = _section(raw, "feedback")
         boards = _section(raw, "leaderboards")
         birthdays = _section(raw, "birthdays")
+        performance = _section(raw, "performance")
         hidden = boards.get("hidden") or []
         if not isinstance(hidden, list):
             raise ValueError("leaderboards.hidden 必须是排行榜名称列表")
@@ -241,6 +248,10 @@ class WebsiteOptions:
             leaderboards_hidden=tuple(str(b).strip() for b in hidden[:200] if str(b).strip()),
             leaderboards_names=tuple((str(k)[:100], str(v)[:40]) for k, v in list(board_names.items())[:200]),
             leaderboards_cache_seconds=_int(boards, "cache_seconds", 30, "leaderboards", low=0),
+            combo_refresh_seconds=_int(boards, "combo_refresh_seconds", 300, "leaderboards", low=30),
+            perf_enabled=_bool(performance, "enabled", True, "performance"),
+            perf_interval_seconds=_int(performance, "interval_seconds", 60, "performance", low=15),
+            perf_keep_days=min(_int(performance, "keep_days", 30, "performance"), 365),
             birthdays_enabled=_bool(birthdays, "enabled", True, "birthdays"),
             birthdays_upcoming_days=min(_int(birthdays, "upcoming_days", 30, "birthdays", low=0), 366),
             birthdays_past_days=min(_int(birthdays, "past_days", 5, "birthdays", low=0), 60),

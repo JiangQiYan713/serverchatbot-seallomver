@@ -16,8 +16,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-REVISION = 2
-UPDATED = 1797292800   # 2026-12-14, when revision 2 was written (shown with the update offer)
+REVISION = 3
+UPDATED = 1797638400   # 2026-12-18, when revision 3 was written (shown with the update offer)
 
 # (group, variable, light, dark, explanation); dark None = same as light.
 # A dark value is either one of the base colours (--bg --card --text --muted --border, the
@@ -72,6 +72,13 @@ VARIABLES: list[tuple[str, str, str, str | None, str]] = [
     ("排行榜与生日", "--birthday-banner-text", "#3b1f2b", None, "生日横幅的文字"),
     ("排行榜与生日", "--pin", "#b45309", "#fbbf24", "“置顶”标记的文字"),
     ("排行榜与生日", "--pin-border", "#f59e0b", "#d97706", "“置顶”标记的边框"),
+    ("图表", "--chart-1", "#3b82f6", "#60a5fa", "图表第 1 条曲线（服务器性能历史等）"),
+    ("图表", "--chart-2", "#f97316", "#fb923c", "第 2 条曲线"),
+    ("图表", "--chart-3", "#16a34a", "#4ade80", "第 3 条曲线"),
+    ("图表", "--chart-4", "#a855f7", "#c084fc", "第 4 条曲线"),
+    ("图表", "--chart-grid", "color-mix(in srgb, var(--border) 70%, transparent)", None, "图表的网格线"),
+    ("图表", "--chart-bg", "transparent", None, "图表背景"),
+    ("图表", "--progress-fill", "var(--accent)", None, "运算进度条（多服运算排行榜）"),
     ("CSS 编辑区", "--code-bg", "var(--card)", None, "编辑区背景"),
     ("CSS 编辑区", "--code-text", "var(--text)", None, "编辑区文字"),
     ("CSS 编辑区", "--code-gutter-bg", "var(--bg)", None, "行号栏背景"),
@@ -123,6 +130,7 @@ ADDED: dict[str, tuple[str, ...]] = {
         "--bronze", "--medal-text", "--birthday", "--birthday-banner", "--birthday-banner-text", "--pin",
         "--pin-border", "--social-web-name", "--social-game-name", "--social-packet-text", "--social-unread",
         "--social-unread-text", "--social-toolbar-text"),
+    "2.10.0": ("--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-grid", "--chart-bg", "--progress-fill"),
 }
 
 

@@ -15,7 +15,7 @@
 #         ajLeaderboards（排行榜组件）、
 #         ViaVersion / ViaBackwards / ViaRewind 等跨版本插件（服务器概况里的兼容客户端版本范围）
 
-config_version: 12
+config_version: 13
 
 site:
   # 网页标题
@@ -222,6 +222,18 @@ leaderboards:
   names: {}
   # 结果缓存多少秒（同一台服务器、同一周期；“我的名次”按玩家分别缓存）
   cache_seconds: 30
+  # 多服运算排行榜（2.10.0）的结果多少秒后重新运算（打开排行榜或代币任务检测时发现过期才算；最少 30）
+  combo_refresh_seconds: 300
+
+performance:
+  # “服务器性能历史”组件（2.10.0，只有 OP 能看，且只能看自己有 OP 的服务器）：
+  # 定时向每台服务器取一次 TPS、MSPT、CPU、内存、实体数、区块、在线人数、延迟、磁盘和世界大小。
+  # 需要 2.11.0 或更新的 MC 插件。false：不采样（已有的记录仍可查看）
+  enabled: true
+  # 采样间隔（秒，最少 15）
+  interval_seconds: 60
+  # 记录保留多少天（1–365）
+  keep_days: 30
 
 birthdays:
   # “生日”组件：玩家在网页上设置自己的生日（月、日，绑定游戏名）。每人只能设置一次，

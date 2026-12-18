@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.10.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.11.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -478,6 +478,13 @@ server-names:                 # 消息里显示的子服名
 - 每个排行榜显示前 10 名（`leaderboards.top`，最多 20）和**我的名次、数值**；点“详细”在弹窗里翻看完整榜单（每页 10 名，一直到最后一名）。完整榜单和跑酷排行需要 2.8.0 或更新的插件。
 - 排行榜的名称按这个顺序决定：OP / owner 在网页上点排行榜右上角“改名”起的名字（保存在 website.db，留空恢复自动名称）> `leaderboards.names` 里写的 > 常见变量的中文名（击杀、死亡、在线时长、余额、等级等）> ajLeaderboards 里的原名（`/ajlb add` 时的变量名，ajLeaderboards 自己没有“显示名称”设置）。`leaderboards.hidden` 里的排行榜不在网页上显示。
 - 每个排行榜卡片一样宽，至少能完整放下 16 个字符的玩家名和数值；组件太窄时可以左右滚动。
+- **多服运算排行榜（MCwebsite 2.10.0）**：顶栏“多服运算”标签。用公式把几台服务器 ajLeaderboards 排行榜的分数算成一个新排行，例如
+  `total = [survival:statistic_time_played] + [skyblock:statistic_time_played]`、`2 ^ level / time`。
+  - 写法：每行一个算式，可以 `名字 = 算式` 先起名，最后一行是结果；`[服务器ID:排行榜名]` 是这个玩家在那台服务器那个排行榜上的分数（没上榜算 0）；`+ - * / ^`、`n!`、括号，函数 `sqrt abs min max floor ceil round log ln exp`，常量 `pi e`；可以是负数，可以设置保留 0–6 位小数。算不出结果的玩家（例如除以 0）不上榜。
+  - 各服务器的插件读取本服 ajLeaderboards 的整张排行榜（包括离线玩家，2.11.0 插件每次 500 行），网页按游戏名合并玩家、算出每个人的结果、自己排序得出前几名和“我的名次”，不取某台服务器的前几名，也不往服务器写任何东西。参与的每台服务器都要装 ajLeaderboards、有对应排行榜，而且重置时间（时区、每周第一天）一致；周期跟着组件选的周期。
+  - 结果超过 `leaderboards.combo_refresh_seconds`（默认 300 秒）后，有人查看（或代币任务检测）时在后台重新运算，期间显示上次的结果和进度条（读取数据源 x / y、已运算 x / y 人）。读不到的服务器沿用上次读到的数据并标注。
+  - 新建、修改、删除：owner，或在公式用到的**每一台**服务器上都是 OP 的人（修改时新旧公式都算）。所有能看排行榜的人都能看结果；“向玩家公开计算方式”打开时也能看公式，其中 `[服务器ID:排行榜名]` 只对那台服务器的 OP 原样显示，其他人看到“服务器名·排行榜名称”。
+  - 代币任务条件 `combo 编号或名称 [周期] 比较符 值`（jcoin 1.6.0），例如 `combo 3 weekly >= 100`。
 - 游客也能看（看不到自己的名次），`leaderboards.guests: false` 时只有登录的玩家能看。结果缓存 `leaderboards.cache_seconds` 秒（默认 30），“刷新”按钮立即重新读取。
 - 插件直接读取 ajLeaderboards 的数据库（不在服务器主线程），不需要 Vault。
 
@@ -490,6 +497,8 @@ server-names:                 # 消息里显示的子服名
 **排行榜** 组件只显示自己关注的排行榜：点“设置排行榜查看”，左边是全部排行榜（一级：网页排行 / 每台服务器；二级：各个排行榜），右边是我关注的，按服务器分组、组内调整顺序；顶栏选哪个标签就显示哪一组。随账号同步（游客保存在浏览器里）。没装 ajLeaderboards / Parkour 之类的运维提示只有那台服务器的 OP 看得到。
 
 **记住的选择（2.8.0）**：地图、我的背包、玩家背包、排行榜的服务器标签，公共频道的互通组，未读标注开关，都随账号记住（游客记在浏览器里）。背包组件列出全部服务器，没装 OpenInv 的变灰、不能选（为什么变灰只告诉那台服务器的 OP）。地图组件在没有服务器装 dynmap 时也显示，只对 OP 用红字说明原因。
+
+**服务器性能历史（MCwebsite 2.10.0，OP 组件）**：顶栏是服务器标签（自己没有 OP 的服务器灰色、不能点），左边是查询列表：TPS、MSPT、CPU（服务端进程 / 整台机器）、内存、实体数、已加载区块、在线人数、延迟、存储（磁盘已用 / 总量、世界文件夹大小）；右边是曲线图（1 小时 / 6 小时 / 24 小时 / 7 天 / 30 天，鼠标移上去看每个点的数值）。网页每 `performance.interval_seconds`（默认 60 秒）向每台服务器取一次，保留 `performance.keep_days`（默认 30 天）。延迟不需要填地址，有三种：玩家自己的延迟（服务器看到的平均 / 最高 ping）、后台 ↔ 插件的往返时间、群组服里代理到这台子服的 ping。需要 2.11.0 或更新的插件。图表颜色可以在自定义 CSS 里改（`--chart-1`～`--chart-4`、`--chart-grid`、`--chart-bg`）。
 
 **组件标签（2.8.0）**：组件右上角的标签说明谁能看、里面有没有更高权限的功能：普通玩家组件不显示；“含OP功能”（如排行榜改名、反馈列表）、“含Owner功能”（如会话管理里的提权）、“仅OP可见”、“仅OP可见-含Owner功能”、“仅Owner可见”。
 

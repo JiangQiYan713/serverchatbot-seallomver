@@ -23,7 +23,7 @@ COMMANDS_FEATURE = "jcoin_commands"
 PLUGINS = {"papi": ("PlaceholderAPI",), "ajlb": ("ajLeaderboards",), "parkour_finish": ("Parkour",),
            "parkour_best": ("Parkour", "PlaceholderAPI")}
 #: condition kind → backend modules (services) it needs
-MODULES = {"team_contribute": ("social", "module_social")}
+MODULES = {"team_contribute": ("social", "module_social"), "combo": ("combo", "module_MCwebsite 2.10.0+")}
 
 
 def needs(rules: cond.Rules) -> list[dict[str, Any]]:
@@ -71,7 +71,8 @@ def report(task: dict[str, Any], rules: cond.Rules | None, error: str, chosen: t
     if not services.get("minecraft"):
         issue("jcoin", "error", "后台没有加载 module_MCserver：任务不会被检测")
     for row in table:
-        if row["kind"] == "module" and not services.get("social"):
+        service = next((key for key, name in MODULES.values() if name == row["need"]), "")
+        if row["kind"] == "module" and not services.get(service):
             issue("jcoin", "error", f"条件需要后台模组 {row['need']}，它没有运行（{'；'.join(row['for'])}）")
     servers: list[dict[str, Any]] = []
     ticked = tuple(s for s in chosen if s != "\0none")

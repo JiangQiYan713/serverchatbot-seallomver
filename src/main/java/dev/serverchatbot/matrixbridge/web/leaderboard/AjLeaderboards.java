@@ -30,6 +30,7 @@ public final class AjLeaderboards {
     public static final List<String> TYPES = List.of("alltime", "hourly", "daily", "weekly", "monthly", "yearly");
     private static final int MAX_TOP = 20;
     private static final int MAX_BOARDS = 50;
+    private static final int MAX_PAGE = 500;
 
     private AjLeaderboards() {
     }
@@ -123,7 +124,7 @@ public final class AjLeaderboards {
         }
         Method getStat = cache.getClass().getMethod("getStat", int.class, String.class, timedClass);
         int from = Math.max(0, offset);
-        int count = Math.max(1, Math.min(50, limit));
+        int count = Math.max(1, Math.min(MAX_PAGE, limit));   // 2.11.0: 500 for module_MCwebsite's 多服运算
         JsonArray rows = new JsonArray();
         boolean more = false;
         for (int position = from + 1; position <= from + count + 1; position++) {

@@ -54,6 +54,14 @@
   --birthday-banner-text: #3b1f2b;  /* 生日横幅的文字 */
   --pin: #b45309;  /* “置顶”标记的文字 */
   --pin-border: #f59e0b;  /* “置顶”标记的边框 */
+  /* 图表 */
+  --chart-1: #3b82f6;  /* 图表第 1 条曲线（服务器性能历史等） */
+  --chart-2: #f97316;  /* 第 2 条曲线 */
+  --chart-3: #16a34a;  /* 第 3 条曲线 */
+  --chart-4: #a855f7;  /* 第 4 条曲线 */
+  --chart-grid: color-mix(in srgb, var(--border) 70%, transparent);  /* 图表的网格线 */
+  --chart-bg: transparent;  /* 图表背景 */
+  --progress-fill: var(--accent);  /* 运算进度条（多服运算排行榜） */
   /* CSS 编辑区 */
   --code-bg: var(--card);  /* 编辑区背景 */
   --code-text: var(--text);  /* 编辑区文字 */
@@ -101,6 +109,11 @@
     --birthday: #d4a72c;
     --pin: #fbbf24;
     --pin-border: #d97706;
+    /* 图表 */
+    --chart-1: #60a5fa;
+    --chart-2: #fb923c;
+    --chart-3: #4ade80;
+    --chart-4: #c084fc;
     /* CSS 编辑区 */
     --code-comment: #6a9955;
     --code-selector: #d7ba7d;
@@ -142,6 +155,11 @@
   --birthday: #d4a72c;
   --pin: #fbbf24;
   --pin-border: #d97706;
+  /* 图表 */
+  --chart-1: #60a5fa;
+  --chart-2: #fb923c;
+  --chart-3: #4ade80;
+  --chart-4: #c084fc;
   /* CSS 编辑区 */
   --code-comment: #6a9955;
   --code-selector: #d7ba7d;
@@ -758,6 +776,45 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .lb-follow-row code { margin-left: 6px; color: var(--muted); }
 .lb-follow-order { display: grid; gap: 4px; padding-left: 1.6em; }
 .lb-empty { text-align: center; margin: 12px auto; }
+/* 多服运算排行榜（2.10.0） */
+.lb-combo { display: grid; gap: 4px; margin: 4px 0 6px; }
+.lb-combo .lb-progress { position: static; transform: none; width: 100%; color: var(--muted); font-size: 12px; }
+.lb-combo .lb-progress .progress-track { background: var(--border); }
+.lb-combo .lb-progress .progress-bar { background: var(--progress-fill); }
+.lb-formula summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.lb-formula pre { margin: 4px 0 0; padding: 6px 8px; background: var(--inline-code-bg); border-radius: 6px;
+  white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--code-font); }
+.lb-formula-input { width: 100%; font: 13px/1.5 var(--code-font); }
+.lb-insert { margin: 4px 0; align-items: center; }
+.lb-check-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.lb-check-table th, .lb-check-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }
+/* 服务器性能历史（2.10.0） */
+.perf { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.perf-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.perf-body { display: flex; flex-wrap: wrap; gap: 12px; min-height: 0; }
+.perf-metrics { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; flex: 0 1 190px; }
+.perf-metric { width: 100%; display: flex; justify-content: space-between; gap: 6px; text-align: left;
+  background: transparent; color: var(--text); border-color: var(--border); }
+.perf-metric.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.perf-metric.active .muted { color: inherit; opacity: .85; }
+.perf-right { min-width: 0; flex: 1 1 320px; }
+.perf-right h4 { margin: 0 0 4px; }
+.perf-chart { position: relative; }
+.perf-plot { position: relative; background: var(--chart-bg); }
+.perf-svg { width: 100%; height: auto; display: block; touch-action: none; }
+.perf-grid line { stroke: var(--chart-grid); stroke-width: 1; }
+.perf-axis { fill: var(--muted); font-size: 11px; }
+.perf-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.perf-line.s1, .perf-dot.s1 { stroke: var(--chart-1); background: var(--chart-1); }
+.perf-line.s2, .perf-dot.s2 { stroke: var(--chart-2); background: var(--chart-2); }
+.perf-line.s3, .perf-dot.s3 { stroke: var(--chart-3); background: var(--chart-3); }
+.perf-line.s4, .perf-dot.s4 { stroke: var(--chart-4); background: var(--chart-4); }
+.perf-cursor { stroke: var(--muted); stroke-dasharray: 3 3; }
+.perf-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.perf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.perf-tip { position: absolute; top: 4px; right: 4px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px; box-shadow: var(--popup-shadow); pointer-events: none; }
+.perf-empty { padding: 24px 0; text-align: center; }
 .pager { align-items: center; }
 .page-jump { width: 5em; }
 

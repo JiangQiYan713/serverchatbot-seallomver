@@ -397,6 +397,8 @@ public final class MatrixBridgePlugin extends JavaPlugin implements dev.serverch
         features.add("proxied");
         // 2.10.0: behind the proxy, still sends its own chat (message-format) when bridge_policy serverChat is true
         features.add("proxied_chat");
+        // 2.11.0: web.perf (服务器性能历史) and web.leaderboard.page up to 500 rows (多服运算排行)
+        features.add("web_perf");
         hello.add("features", features);
         social().reset();
         hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());

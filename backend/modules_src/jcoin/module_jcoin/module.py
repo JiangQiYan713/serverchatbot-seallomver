@@ -316,7 +316,8 @@ class JcoinModule(BridgeModule):
         minecraft = self.minecraft()
         connected = minecraft.servers() if minecraft is not None else []
         return task_health.report(task, rules, error, self.task_servers(task, rules), connected, self.known_servers(),
-                                  {"minecraft": minecraft is not None, "social": self.context.service("social") is not None},
+                                  {"minecraft": minecraft is not None, "social": self.context.service("social") is not None,
+                                   "combo": hasattr(self.context.service("website"), "combo_score")},
                                   rules.servers if rules is not None else ())
 
     def window(self, task: dict[str, Any], now: datetime) -> tuple[Any, Any] | None | bool:
@@ -417,11 +418,15 @@ class JcoinModule(BridgeModule):
                 raw = social.contributed(name, since) if social is not None else None
             elif condition.kind == "ajlb":
                 raw = scores.get(f"{condition.board}|{condition.period}")
+            elif condition.kind == "combo":
+                website = self.context.service("website")
+                raw = website.combo_score(condition.board, condition.period, name) \
+                    if hasattr(website, "combo_score") else None
             else:
                 raw = values.get(condition.placeholder)
                 if raw is None or str(raw) == condition.placeholder:   # PlaceholderAPI could not answer
                     raw = None
-            if rules.start == "period" and condition.kind in ("papi", "ajlb") and condition.numeric:
+            if rules.start == "period" and condition.kind in ("papi", "ajlb", "combo") and condition.numeric:
                 current = cond.number(raw)
                 raw = None if current is None else current - store.baseline(task["id"], name, key, index, current)
             effective.append(raw)

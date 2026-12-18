@@ -47,8 +47,10 @@ public final class WebRequestHandler {
     private final SkinRequests skins;
     private final ResourcePacks packs;
     private final dev.serverchatbot.matrixbridge.jcoin.Jcoin jcoin;
+    private final dev.serverchatbot.matrixbridge.web.perf.Performance performance;
 
     public WebRequestHandler(MatrixBridgePlugin plugin) {
+        this.performance = new dev.serverchatbot.matrixbridge.web.perf.Performance(plugin);
         this.plugin = plugin;
         this.players = new PlayerInfo(plugin);
         this.inventories = new InventoryReader(plugin);
@@ -106,6 +108,7 @@ public final class WebRequestHandler {
             case "web.leaderboards" -> leaderboards(requestId, data);
             case "web.leaderboard.page" -> async(requestId, () -> AjLeaderboards.page(Players.string(data, "board"),
                     Players.string(data, "type"), number(data, "offset", 0), number(data, "limit", 10)));
+            case "web.perf" -> sync(requestId, performance::sample);
             case "web.parkour" -> async(requestId, () -> dev.serverchatbot.matrixbridge.web.leaderboard.ParkourBoards.read(
                     Players.string(data, "player"), Players.string(data, "course"), number(data, "top", 10),
                     number(data, "offset", 0), number(data, "limit", 10)));

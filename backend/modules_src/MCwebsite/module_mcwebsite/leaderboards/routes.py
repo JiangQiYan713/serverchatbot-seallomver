@@ -14,7 +14,7 @@ from ..core.records import Session, rank
 
 PLUGIN = "ajLeaderboards"
 PARKOUR = "Parkour"
-SOURCES = ("ajlb", "parkour", "web")
+SOURCES = ("ajlb", "parkour", "web", "combo")   # combo: 多服运算排行榜 (2.10.0)
 PAGE_SIZE = 10
 TYPES = {"alltime": "总榜", "hourly": "本小时", "daily": "今天", "weekly": "本周", "monthly": "本月", "yearly": "今年"}
 CACHE_LIMIT = 256
@@ -80,7 +80,7 @@ class LeaderboardRoutes:
         for item in raw if isinstance(raw, list) else []:
             if isinstance(item, dict) and item.get("board"):
                 source = item.get("source") if item.get("source") in SOURCES else "ajlb"
-                follow.append({"source": source, "server": "" if source == "web" else str(item.get("server", "")),
+                follow.append({"source": source, "server": "" if source in ("web", "combo") else str(item.get("server", "")),
                                "board": str(item["board"])})
         return follow
 
@@ -89,7 +89,10 @@ class LeaderboardRoutes:
         follow = [] if session.guest else self._follow_entries(self.store.settings(session.name).get("leaderboardFollow"))
         web_boards = [{"board": b["board"], "label": b["label"], "description": b.get("description", "")}
                       for b in await self._web_boards(session)]
+        combo = [{"board": str(b["id"]), "label": b["label"], "description": b["description"]}
+                 for b in self.store.combo_boards()]
         return {"servers": servers, "web": web_boards, "types": TYPES, "top": self.options.leaderboards_top,
+                "combo": combo, "comboCreate": session.owner or bool(session.ops and not session.guest),
                 "follow": follow, "pageSize": PAGE_SIZE,
                 "signedIn": rank(session.role) >= rank("player"), "name": session.name,
                 # labels are per board on each server: OPs of that server rename them
@@ -181,6 +184,10 @@ class LeaderboardRoutes:
             return web.json_response({"rows": rows[offset:offset + PAGE_SIZE], "hasMore": len(rows) > offset + PAGE_SIZE,
                                       "page": page, "total": len(rows)})
         board_type = request.query.get("type", "alltime")
+        if source == "combo":
+            if board_type not in TYPES or not board.isdigit():
+                raise ApiError(400, "排行榜无效")
+            return web.json_response(await self.combo_page(int(board), board_type, page))
         if source == "ajlb" and board_type not in TYPES:
             raise ApiError(400, "排行榜周期无效")
         server = self.server_for(request.query.get("server"), PLUGIN if source == "ajlb" else PARKOUR)
@@ -231,9 +238,9 @@ class LeaderboardRoutes:
             if source not in SOURCES:
                 raise ApiError(400, "排行榜来源无效")
             server, board = str(item.get("server", ""))[:64], str(item.get("board", ""))[:100]
-            if source == "web":
+            if source in ("web", "combo"):
                 server = ""
-            if (not server and source != "web") or not board or (source, server, board) in seen:
+            if (not server and source not in ("web", "combo")) or not board or (source, server, board) in seen:
                 continue
             seen.add((source, server, board))
             follow.append({"source": source, "server": server, "board": board})

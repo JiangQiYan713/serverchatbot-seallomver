@@ -32,7 +32,9 @@ from ..i18n.routes import LanguageRoutes
 from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
+from ..leaderboards.combo import ComboRoutes
 from ..leaderboards.routes import LeaderboardRoutes
+from ..perf.routes import PerfRoutes
 from ..map.routes import MapRoutes
 from ..plugins.latest import LatestVersions
 from ..plugins.routes import PluginRoutes
@@ -54,7 +56,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
              LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes, BirthdayRoutes, ExtensionRoutes):
+             LeaderboardRoutes, ComboRoutes, PerfRoutes, BirthdayRoutes, ExtensionRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -157,6 +159,12 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/leaderboards/page", self.leaderboard_page)
         app.router.add_put("/api/leaderboards/names", self.rename_leaderboard)
         app.router.add_put("/api/leaderboards/follow", self.follow_leaderboards)
+        app.router.add_get("/api/leaderboards/combo", self.combo_list)
+        app.router.add_post("/api/leaderboards/combo", self.combo_create)
+        app.router.add_post("/api/leaderboards/combo/check", self.combo_check)
+        app.router.add_put(r"/api/leaderboards/combo/{id:\d+}", self.combo_update)
+        app.router.add_delete(r"/api/leaderboards/combo/{id:\d+}", self.combo_delete)
+        app.router.add_get("/api/perf", self.perf_history)
         app.router.add_put("/api/birthday", self.set_birthday)
         app.router.add_delete("/api/birthday", self.delete_birthday)
         app.router.add_put("/api/admin/birthdays", self.admin_set_birthday)

@@ -21,9 +21,11 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "modules_src" / "MCwebsite" / "c
 class PureTest(unittest.TestCase):
     def test_example_config(self) -> None:
         raw = load_yaml(EXAMPLE)
-        self.assertEqual(12, raw["config_version"])
+        self.assertEqual(13, raw["config_version"])
         options = WebsiteOptions.from_config(raw, Path("/tmp/d"), Path("/tmp"))
         self.assertTrue(options.css_library_review)
+        self.assertEqual((True, 60, 30, 300), (options.perf_enabled, options.perf_interval_seconds,
+                                               options.perf_keep_days, options.combo_refresh_seconds))
         self.assertTrue(options.birthdays_enabled)
         self.assertEqual(30, options.birthdays_upcoming_days)
         self.assertIn("{player}", options.birthdays_message)
