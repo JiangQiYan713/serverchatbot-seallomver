@@ -3,7 +3,7 @@
 # 本模块的数据：DataAndConfig/data_MCserver/（mcid_bind.db 绑定与服务器登记，avatar/ 头像缓存）
 
 # 配置版本。新版模块会把旧配置备份到 DataAndConfig/config-backups/ 后补齐缺少的字段。
-config_version: 4
+config_version: 5
 
 matrix:
   # Matrix → 游戏单条消息最大长度
@@ -17,6 +17,10 @@ matrix:
     death: ""           # 死亡公告
     advancement: ""     # 进度公告
     server_status: ""   # 开服报告、关服通知、连接异常 / 恢复
+  # 忽略的 Matrix 账号（例如房间里的其他机器人）：不提醒它们绑定，它们在房间里的消息也不转发到游戏，
+  # 即使已经绑定了 MC 账号。它们发的 #list、#bind 等命令照常响应；绑定的 MC 玩家在游戏里说的话照常转发。
+  ignored_users: []
+  #  - "@otherbot:example.org"
 
 # 未绑定 Matrix 账号的 MC 玩家的桥接范围（后台按绑定数据决定，插件照此执行）
 unbound_players:
@@ -38,7 +42,9 @@ binding:
   mode: "scoped"
   # #bind 验证码有效期（秒）
   token_ttl_seconds: 600
-  # 未绑定用户在聊天室发言时，提醒绑定的最小间隔（秒）
+  # 未绑定的 Matrix 用户在房间发言时，机器人是否提醒他绑定 MC 账号
+  unbound_reminder: true
+  # 上面的提醒对同一个人的最小间隔（秒）
   unbound_reminder_cooldown_seconds: 300
 
 formatting:

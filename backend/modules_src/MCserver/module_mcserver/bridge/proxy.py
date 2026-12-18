@@ -24,6 +24,8 @@ from app.database import Server
 from ..core.shared import LOGGER
 
 # Sub-server events the proxy reports itself (so linked sub-servers' copies are dropped).
+# 2.10.0: the sub-server plugin sends chat itself behind the proxy (keeps its message-format).
+SERVER_CHAT_FEATURE = "proxied_chat"
 PROXY_OWNED_EVENTS = frozenset({"player_chat", "player_join", "player_quit", "social_chat", "social_join"})
 MAX_SUB_SERVERS = 200
 MAX_PLAYERS = 2000
@@ -151,7 +153,18 @@ class ProxyNetwork:
         if proxy_id is None:
             return {"proxied": False}
         proxy = self.database.get_server(proxy_id)
-        return {"proxied": True, "proxy": proxy.display_name if proxy else proxy_id}
+        # 2.10.0: a sub-server plugin with "proxied_chat" keeps sending its own chat (its
+        # message-format / PlaceholderAPI layout); the proxy still owns join / quit.
+        return {"proxied": True, "proxy": proxy.display_name if proxy else proxy_id,
+                "serverChat": SERVER_CHAT_FEATURE in self._features(server_id)}
+
+    def _sub_owns_chat(self, proxy_id: str, name: str) -> bool:
+        """The proxy's chat line for sub-server ``name`` is left to that sub-server's own plugin."""
+        linked = self._link_for(proxy_id, name) if name else None
+        if linked is None or linked not in self.servers:
+            return False
+        server = self.database.get_server(linked)
+        return bool(server and server.enabled) and SERVER_CHAT_FEATURE in self._features(linked)
 
     def _sub_label(self, proxy_id: str, name: str) -> str:
         """The registered server's display name, else the proxy's server-names, else the name."""
@@ -173,6 +186,8 @@ class ProxyNetwork:
 
     def _drop_proxied_event(self, server_id: str, message_type: str) -> bool:
         if message_type not in PROXY_OWNED_EVENTS:
+            return False
+        if message_type == "player_chat" and SERVER_CHAT_FEATURE in self._features(server_id):
             return False
         proxy_id = self._proxied_by(server_id)
         if proxy_id is None:

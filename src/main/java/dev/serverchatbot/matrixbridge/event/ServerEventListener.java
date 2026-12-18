@@ -69,10 +69,14 @@ public final class ServerEventListener {
 
     /** {@code async}: called from the async chat thread. */
     public void chat(Player player, Component message, boolean async) {
-        if (plugin.proxied()) {
+        // 2.10.0: behind the proxy, this server still sends chat to Matrix with its own
+        // message-format when the backend asks for it; the website's public channel stays the proxy's.
+        if (!plugin.sendsOwnChat()) {
             return;
         }
-        socialChat(player, message, async);
+        if (!plugin.proxied()) {
+            socialChat(player, message, async);
+        }
         if (!plugin.bridgeConfig().events().playerChat()) {
             return;
         }

@@ -26,4 +26,15 @@ class BridgePolicyTest {
         assertEquals(false, BridgePolicy.from(JsonParser.parseString(
                 "{\"proxied\":false,\"proxy\":\"x\"}").getAsJsonObject()).proxied());
     }
+
+    @Test
+    void serverChatBehindTheProxy() {
+        BridgePolicy old = BridgePolicy.from(JsonParser.parseString(
+                "{\"proxied\":true,\"proxy\":\"p\"}").getAsJsonObject());
+        assertEquals(false, old.sendsOwnChat());
+        BridgePolicy own = BridgePolicy.from(JsonParser.parseString(
+                "{\"proxied\":true,\"proxy\":\"p\",\"serverChat\":true}").getAsJsonObject());
+        assertEquals(true, own.sendsOwnChat());
+        assertEquals(true, BridgePolicy.ALLOW_ALL.sendsOwnChat());
+    }
 }

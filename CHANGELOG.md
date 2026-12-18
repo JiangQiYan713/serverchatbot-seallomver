@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.10.0 - 2026-12-18
+
+Stable release. Shell and plugin 2.10.0 (Paper code changed; proxy code as in 2.7.3), module_MCserver 1.10.0.
+
+- Behind the proxy, sub-servers send their own chat to Matrix again. Since 2.6.0 the proxy reported
+  all chat, without the sub-server's `message-format` layout, so Matrix showed the backend default
+  `[server]<player> message` (and ignored the sub-server's `events.player-chat`). A 2.10.0 plugin
+  announces `proxied_chat`; the backend answers `serverChat: true` in `bridge_policy`, takes that
+  server's chat and drops the proxy's copy (relayed to standalone servers only, not back into the
+  proxy's network). Joins / quits and the website's public channel stay the proxy's. Older plugins,
+  or a sub-server whose plugin is not connected, keep the proxy's line. A binding made through the
+  proxy counts for the sub-server's own chat.
+- Plugin: `binding.unbound-chat-hint-enabled` switches the in-game hint for unbound players (new
+  installs: off). `config-version` 6: an old file gets `true` if its hint text was set (or left at the
+  default) and `false` if it was emptied; an emptied text gets the default text back.
+  `plugin_settings` may set it too.
+- module_MCserver 1.10.0 (`config_version` 5):
+  - `binding.unbound_reminder` (default `true`): the Matrix-side “你还没有绑定 Minecraft 玩家 ID” notice.
+  - `matrix.ignored_users`: Matrix accounts (other bots) that are never reminded and whose room
+    messages and media are not forwarded to the game, even when bound. Their `#` commands still work;
+    their bound players' game chat is forwarded as usual.
+
 ## 2.9.0 - 2026-12-18
 
 Stable release. Shell 2.9.0 (the plugin is only renumbered: Paper code as in 2.8.0, proxy code as in

@@ -357,6 +357,7 @@
   "勾选的服务器后台已没有注册记录：": "Diese angehakten Server sind im Backend nicht mehr registriert: ",
   "勾选的服务器和条件里的 server {0} 没有交集": "Die angehakten Server und „server {0}“ in den Bedingungen haben keine Schnittmenge",
   "勾选的服务器现在没有连接，连上后继续检测：": "Diese angehakten Server sind nicht verbunden; die Prüfung läuft weiter, sobald sie es sind: ",
+  "勾选的服务器都没有连接，连上后开始检测：": "Keiner der ausgewählten Server ist verbunden; die Prüfung beginnt, sobald sie es sind: ",
   "升级": "Aufwerten",
   "升级团队": "Team aufstufen",
   "协管": "Moderator",

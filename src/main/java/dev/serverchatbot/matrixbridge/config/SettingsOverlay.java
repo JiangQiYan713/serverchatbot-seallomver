@@ -26,7 +26,7 @@ public final class SettingsOverlay {
     public static final Set<String> SECTIONS = Set.of(
             "events", "inbound", "relay", "message-format", "placeholderapi", "formatting", "rooms", "binding");
     private static final Set<String> BINDING_KEYS = Set.of(
-            "placeholder-unbound", "placeholder-loading", "unbound-chat-hint");
+            "placeholder-unbound", "placeholder-loading", "unbound-chat-hint", "unbound-chat-hint-enabled");
 
     private SettingsOverlay() {
     }

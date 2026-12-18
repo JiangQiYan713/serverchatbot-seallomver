@@ -36,8 +36,14 @@ class PlayerEvents:
     ) -> None:
         # A proxy's event for one of its sub-servers (1.7.0): labelled with the sub-server, and a
         # binding made on that sub-server counts too.
-        linked = self._link_for(server.server_id, str(payload.get("server", ""))) \
-            if payload.get("server") and self._is_proxy(server.server_id) else None
+        from_proxy = bool(payload.get("server")) and self._is_proxy(server.server_id)
+        linked = self._link_for(server.server_id, str(payload.get("server", ""))) if from_proxy else None
+        if from_proxy and message_type == "player_chat" \
+                and self._sub_owns_chat(server.server_id, str(payload.get("server", ""))):
+            # 2.10.0: that sub-server's plugin sends this line itself, with its own message-format.
+            return
+        # A sub-server's own chat behind a proxy: a binding made through the proxy counts too.
+        proxy_id = None if from_proxy else self._proxied_by(server.server_id)
         server = self._as_sub_server(server, payload)
         player_name = extract_player_name(payload)
         plain_text = extract_plain_text(payload)
@@ -47,6 +53,7 @@ class PlayerEvents:
             and not getattr(self.settings, switch[0], False)
             and self.database.get_binding_by_player(player_name, server.server_id) is None
             and (linked is None or self.database.get_binding_by_player(player_name, linked) is None)
+            and (proxy_id is None or self.database.get_binding_by_player(player_name, proxy_id) is None)
         ):
             LOGGER.debug(
                 "未绑定玩家 %s 的 %s 未转发（unbound_players.%s=false）",

@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.9.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.10.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -230,7 +230,7 @@ Docker 部署仍使用 `.env` 与 `compose.yaml`，详见 [backend/README.md](ba
 2. 把 jar 放进代理的 `plugins`，启动一次生成 `plugins/MatrixChatBridge/config.yml`，填 `bridge.url`、`bridge.server-id`（与上一步的 `--id` 相同）和 `bridge.token`，执行 `/matrixproxy reload`（`/matrixproxy` 查看状态）。
 3. 需要子服数据的子服照常安装 Paper 版插件，**`bridge.server-id` 写成该子服在代理 `config.yml` 里 `servers:` 下的名字**（或者后台登记的显示名称与它相同），后台就会把它与代理的子服关联起来。
 
-**代理在线时**，关联的子服收到后台的通知（日志：“本服在 BungeeCord 代理 … 之后”），不再自己发送聊天和上下线，Matrix / 网页消息、`#list` 也只走代理，所以不会重复；死亡、成就和网页请求仍由子服处理。代理断开后，子服自动恢复独立工作。
+**代理在线时**，关联的子服收到后台的通知（日志：“本服在 BungeeCord 代理 … 之后”），上下线和网页公共频道改由代理发送，Matrix / 网页消息、`#list` 也只走代理，所以不会重复。聊天：2.10.0 起子服插件仍自己把聊天发到 Matrix（按本服的 `message-format` / PAPI 排版，和接代理前一样，`events.player-chat` 也照常生效），后台丢弃代理那一份；子服插件旧于 2.10.0 或没有连接时，才用代理那一份（后台默认格式 `[子服]<玩家> 消息`）。死亡、成就和网页请求仍由子服处理。代理断开后，子服自动恢复独立工作。
 
 **跨服聊天**：BungeeCord 本身不转发不同子服之间的聊天。代理版不拦截聊天（原服照常按自己的格式显示），只给同组其他子服的玩家发一行转发，格式在代理的 `config.yml`：
 
@@ -684,7 +684,7 @@ plugin_settings:
 #### 绑定与 Matrix 账号申请（插件 config.yml）
 
 - `binding.placeholder-unbound` / `placeholder-loading`：`%matrixbridge_bind_id…%` 在未绑定 / 查询中时显示的文字。
-- **未绑定玩家的桥接范围由后台决定**（`config_MCserver.yml` 的 `unbound_players`，默认都是 `false`）：`send_chat` 控制未绑定玩家的聊天（含游戏内 `#game` 等命令）是否转发到 Matrix 和其他服务器；`receive_messages` 控制他们能否在游戏里看到 Matrix 和跨服消息。后台直接按绑定数据过滤，并在握手后把设置告诉插件；插件 `binding.unbound-chat-hint` 是未绑定玩家第一次聊天时收到的提示。`send_join_quit`、`send_death`、`send_advancement` 分别控制未绑定玩家的上线 / 下线、死亡、进度消息是否发到 Matrix（默认也都不发）。
+- **未绑定玩家的桥接范围由后台决定**（`config_MCserver.yml` 的 `unbound_players`，默认都是 `false`）：`send_chat` 控制未绑定玩家的聊天（含游戏内 `#game` 等命令）是否转发到 Matrix 和其他服务器；`receive_messages` 控制他们能否在游戏里看到 Matrix 和跨服消息。后台直接按绑定数据过滤，并在握手后把设置告诉插件；插件 `binding.unbound-chat-hint-enabled`（2.10.0，新装默认 `false`；从旧版升级时原来的提示文字不为空就是 `true`）决定未绑定玩家第一次聊天时是否收到提示，`binding.unbound-chat-hint` 是提示文字。Matrix 那边，未绑定的人在房间说话时机器人提醒他绑定，后台 `config_MCserver.yml` 的 `binding.unbound_reminder: false` 可关掉；`matrix.ignored_users` 里的账号（例如房间里的其他机器人）不会被提醒，它们的消息也不转发到游戏（即使已绑定），但 `#list`、`#bind` 等命令照常响应。`send_join_quit`、`send_death`、`send_advancement` 分别控制未绑定玩家的上线 / 下线、死亡、进度消息是否发到 Matrix（默认也都不发）。
 - PlaceholderAPI 变量逐个解析：写错、扩展没装或扩展出错的变量**原样保留**，同一行里其他变量照常替换。
 - `registration`：`/matrixreg` 的开关、申请条件（PlaceholderAPI 表达式，如 `"%player_level% >= 50 and not %player_gamemode% == CREATIVE"`，支持 `and or not`、括号、`> >= < <= == !=`）、冷却天数（默认 7 天一次）与提示文字。申请记录保存在 `plugins/MatrixChatBridge/registrations.yml`。目前通过检查后只记录申请并提示联系 owner；对接 Matrix 注册管理端的设置先以注释形式放在配置的“开发区”。
 

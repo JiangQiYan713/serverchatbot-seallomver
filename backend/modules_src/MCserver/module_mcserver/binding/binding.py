@@ -170,7 +170,13 @@ class Bindings:
             )
         )
 
+    def _matrix_ignored(self, matrix_id: str) -> bool:
+        """matrix.ignored_users (2.10.0): other bots in the room; never reminded or forwarded."""
+        return matrix_id in getattr(self.settings, "matrix_ignored_users", ())
+
     async def _maybe_remind_unbound(self, matrix_id: str) -> None:
+        if not getattr(self.settings, "unbound_reminder_enabled", True) or self._matrix_ignored(matrix_id):
+            return
         if self.database.get_binding_by_matrix(matrix_id) is not None:
             return
         now = time.monotonic()

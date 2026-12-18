@@ -24,6 +24,10 @@ class ChatRelay:
     ) -> None:
         targets = self._connected_servers_in_group(source_server.relay_group)
         targets.pop(source_server.server_id, None)
+        # A sub-server's own chat (2.10.0): its proxy already relays it between the sub-servers.
+        proxy_id = self._proxied_by(source_server.server_id)
+        if proxy_id is not None:
+            targets.pop(proxy_id, None)
         if not targets:
             return
         relay_payload = {

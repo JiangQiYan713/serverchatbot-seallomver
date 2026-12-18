@@ -9,6 +9,7 @@ from typing import Any
 ROOM_KINDS = ("chat", "join_quit", "death", "advancement", "server_status")
 # Internal room ID (!opaque:server) or room alias (#name:server).
 ROOM_ID_PATTERN = re.compile(r"[!#][^\s:]+:\S+")
+MATRIX_USER_PATTERN = re.compile(r"@[^\s:]+:\S+")
 
 
 def _secret(name: str, default: str = "") -> str:
@@ -104,6 +105,10 @@ class Settings:
     # Module updates from the module-<name>-v<version> GitHub releases.
     module_update_check_enabled: bool = True
     module_update_interval_seconds: int = 86_400
+    # 2.10.0: Matrix-side "please bind" notice on/off, and Matrix accounts (other bots) the bridge
+    # never reminds and never forwards to the game; their # commands still work.
+    unbound_reminder_enabled: bool = True
+    matrix_ignored_users: tuple[str, ...] = ()
 
     def room_for(self, kind: str) -> str:
         return self.rooms.get(kind) or self.room_id
@@ -179,6 +184,21 @@ class Settings:
                     raise ValueError(f"matrix.rooms.{kind} 必须是 ! 开头的房间 ID 或 # 开头的房间别名")
                 rooms[kind] = value
 
+        ignored_raw = matrix.get("ignored_users", []) or []
+        if isinstance(ignored_raw, str):
+            ignored_raw = [ignored_raw]
+        if not isinstance(ignored_raw, list):
+            raise ValueError("matrix.ignored_users 必须是列表")
+        ignored: list[str] = []
+        for item in ignored_raw:
+            value = str(item or "").strip()
+            if not value:
+                continue
+            if not MATRIX_USER_PATTERN.fullmatch(value):
+                raise ValueError(f"matrix.ignored_users 里的 {value} 不是 Matrix 账号（应为 @名字:服务器）")
+            if value not in ignored:
+                ignored.append(value)
+
         windows = health.get("quiet_windows", []) or []
         if isinstance(windows, str):
             windows = [windows]
@@ -252,6 +272,8 @@ class Settings:
             module_update_interval_seconds=parse_duration(
                 module_updates.get("interval", "1d"), "module_updates.interval"
             ),
+            unbound_reminder_enabled=binding.boolean("unbound_reminder", True),
+            matrix_ignored_users=tuple(ignored),
         )
         settings.validate()
         return settings

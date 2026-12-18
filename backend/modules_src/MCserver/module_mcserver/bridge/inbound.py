@@ -20,6 +20,9 @@ class MatrixInbound:
     """Matrix room messages → game."""
 
     async def _on_room_text(self, room: MatrixRoom, event: Any, text: str) -> None:
+        if self._matrix_ignored(event.sender):
+            LOGGER.debug("忽略 %s 的消息（matrix.ignored_users）", event.sender)
+            return
         await self._maybe_remind_unbound(event.sender)
         if len(text) > self.settings.max_matrix_message_length:
             await self._send_user_notice(
@@ -32,6 +35,9 @@ class MatrixInbound:
         await self._push_to_minecraft(room.room_id, event, text)
 
     async def _on_room_media(self, room: MatrixRoom, event: Any, label: str) -> None:
+        if self._matrix_ignored(event.sender):
+            LOGGER.debug("忽略 %s 发送的 %s（matrix.ignored_users）", event.sender, label)
+            return
         await self._maybe_remind_unbound(event.sender)
         LOGGER.info("[Matrix -> MC] %s 发送了 %s", event.sender, label)
         await self._push_to_minecraft(room.room_id, event, label)

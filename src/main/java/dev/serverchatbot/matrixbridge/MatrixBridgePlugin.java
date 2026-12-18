@@ -395,6 +395,8 @@ public final class MatrixBridgePlugin extends JavaPlugin implements dev.serverch
         // 2.6.0: behind a BungeeCord proxy with our proxy plugin, chat / join / quit come from the proxy
         // when the backend says so (bridge_policy proxied)
         features.add("proxied");
+        // 2.10.0: behind the proxy, still sends its own chat (message-format) when bridge_policy serverChat is true
+        features.add("proxied_chat");
         hello.add("features", features);
         social().reset();
         hello.add("integrations", dev.serverchatbot.matrixbridge.web.WebRequestHandler.integrations());
@@ -410,6 +412,11 @@ public final class MatrixBridgePlugin extends JavaPlugin implements dev.serverch
     /** 2.6.0: chat / join / quit are reported by the BungeeCord proxy (see BridgePolicy). */
     public boolean proxied() {
         return policy.proxied();
+    }
+
+    /** 2.10.0: chat goes to the backend from this server (not proxied, or the backend asks for it). */
+    public boolean sendsOwnChat() {
+        return policy.sendsOwnChat();
     }
 
     public boolean consumeStartupFlag() {
@@ -555,7 +562,8 @@ public final class MatrixBridgePlugin extends JavaPlugin implements dev.serverch
             return true;
         }
         String hint = bridgeConfig.binding().unboundChatHint();
-        if (hint != null && !hint.isBlank() && unboundHinted.add(player.getUniqueId())) {
+        if (bridgeConfig.binding().unboundChatHintEnabled() && hint != null && !hint.isBlank()
+                && unboundHinted.add(player.getUniqueId())) {
             getServer().getScheduler().runTask(this, () -> {
                 if (player.isOnline()) {
                     tell(player, Component.text(hint, NamedTextColor.GRAY));

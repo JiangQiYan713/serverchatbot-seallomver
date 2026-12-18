@@ -654,6 +654,7 @@
   "勾选的服务器后台已没有注册记录：": "The backend no longer has these ticked servers registered: ",
   "勾选的服务器和条件里的 server {0} 没有交集": "The ticked servers and “server {0}” in the conditions have nothing in common",
   "勾选的服务器现在没有连接，连上后继续检测：": "These ticked servers are not connected; checking continues once they are: ",
+  "勾选的服务器都没有连接，连上后开始检测：": "None of the ticked servers is connected; checking starts once they are: ",
   "升到 {0} 级（{1} {2}）": "Upgrade to level {0} ({1} {2})",
   "升级": "Upgrade",
   "升级团队": "Upgrade the team",

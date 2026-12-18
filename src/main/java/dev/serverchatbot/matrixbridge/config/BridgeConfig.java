@@ -123,7 +123,8 @@ public record BridgeConfig(
                 new BindingSettings(
                         config.getString("binding.placeholder-unbound", "未绑定"),
                         config.getString("binding.placeholder-loading", ""),
-                        config.getString("binding.unbound-chat-hint", DEFAULT_UNBOUND_HINT)
+                        config.getString("binding.unbound-chat-hint", DEFAULT_UNBOUND_HINT),
+                        config.getBoolean("binding.unbound-chat-hint-enabled", false)
                 ),
                 registrationSettings(config),
                 new WebsiteSettings(config.getBoolean("website.enabled", true),
@@ -176,7 +177,8 @@ public record BridgeConfig(
     }
 
     /** Text for %matrixbridge_bind_id…% when unbound / not yet known. */
-    public record BindingSettings(String unboundText, String loadingText, String unboundChatHint) {
+    public record BindingSettings(String unboundText, String loadingText, String unboundChatHint,
+                                  boolean unboundChatHintEnabled) {
     }
 
     /**
