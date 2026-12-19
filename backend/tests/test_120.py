@@ -1,7 +1,6 @@
 """1.2.0: three-target route choice, GitHub rate-limit fallback, per-module
 releases (check / update / install), min_shell, nested config upgrades,
 unbound join/death/advancement scope, item icons from resource packs."""
-import asyncio
 import hashlib
 import io
 import json

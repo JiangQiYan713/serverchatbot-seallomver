@@ -222,17 +222,6 @@ class JcoinStore:
         with self._db:
             self._db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
 
-    def tag_subtree(self, tag_id: int) -> set[int]:
-        tags = self.tags()
-        result, frontier = {tag_id}, [tag_id]
-        while frontier:
-            current = frontier.pop()
-            for tag in tags:
-                if tag["parent_id"] == current and tag["id"] not in result:
-                    result.add(tag["id"])
-                    frontier.append(tag["id"])
-        return result
-
     # ------------------------------------------------------------ tasks
 
     def tasks(self, enabled_only: bool = False) -> list[dict[str, Any]]:

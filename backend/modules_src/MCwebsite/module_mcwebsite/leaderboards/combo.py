@@ -280,6 +280,9 @@ class ComboRoutes:
         decimals = int(board["decimals"])
         rows = [{"position": position, "name": name, "score": value, "value": fm.format_value(value, decimals)}
                 for position, (value, name) in enumerate(results, start=1)]
+        current = self.store.combo_board(board["id"])
+        if current is None or current["updatedAt"] != board["updatedAt"]:
+            return    # changed or deleted while this ran: the result belongs to the old formula
         self.store.save_combo_result(board["id"], board_type, {"rows": rows, "sources": sources, "failed": failed,
                                                                "players": len(players)})
 
@@ -348,10 +351,15 @@ class ComboRoutes:
         return {"rows": rows[offset:offset + PAGE_SIZE], "hasMore": len(rows) > offset + PAGE_SIZE, "page": page,
                 "total": len(rows)}
 
-    def _combo_values(self, session: Session, data: dict[str, Any]) -> tuple[dict[str, Any], fm.Formula]:
+    def _combo_values(self, session: Session, data: dict[str, Any],
+                      board_id: int | None = None) -> tuple[dict[str, Any], fm.Formula]:
         label = " ".join(str(data.get("label", "")).split())[:40]
         if not label:
             raise ApiError(400, "请填写排行榜名称")
+        if label.lstrip("#").isdigit():
+            raise ApiError(400, "排行榜名称不能只是数字（代币任务里的数字表示编号）")
+        if any(b["label"].casefold() == label.casefold() and b["id"] != board_id for b in self.store.combo_boards()):
+            raise ApiError(400, f"已经有叫“{label}”的多服运算排行榜了（代币任务按名称找排行榜，名称不能重复）")
         try:
             parsed = fm.parse(str(data.get("formula", "")))
         except fm.FormulaError as error:
@@ -413,7 +421,7 @@ class ComboRoutes:
     async def combo_update(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))
         board = self._combo_existing(session, request)
-        values, _parsed = self._combo_values(session, await self._json(request))
+        values, _parsed = self._combo_values(session, await self._json(request), board["id"])
         self.store.save_combo_board(board["id"], values, session.name)
         self.store.audit(session.name, session.role, "leaderboard.combo.update", ip=self.client_ip(request),
                          detail={"id": board["id"], "label": values["label"], "formula": values["formula"]})

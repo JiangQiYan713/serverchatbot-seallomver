@@ -1,7 +1,6 @@
 """2.7.0: join order and AuthMe auth servers reported by the proxy, the plugin check by role,
 relay groups with names and one public-channel view per group."""
 # ruff: noqa: I001
-import asyncio
 import tempfile
 import unittest
 from pathlib import Path

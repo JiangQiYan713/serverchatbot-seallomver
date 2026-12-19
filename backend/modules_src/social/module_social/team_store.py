@@ -28,10 +28,6 @@ class TeamStore:
         return self._one("SELECT id, name, name_key, level, pool, notice, join_mode, join_condition, approval, channel_id, created, "
                          "thumb IS NOT NULL AS has_avatar FROM teams WHERE id = ?", (team_id,))
 
-    def team_by_channel(self, channel_id: int) -> dict[str, Any] | None:
-        row = self.db.execute("SELECT id FROM teams WHERE channel_id = ?", (channel_id,)).fetchone()
-        return self.team(int(row[0])) if row else None
-
     def team_name_taken(self, name: str, skip: int = 0) -> bool:
         return self.db.execute("SELECT 1 FROM teams WHERE name_key = ? AND id != ?", (name.casefold(), skip)).fetchone() is not None
 

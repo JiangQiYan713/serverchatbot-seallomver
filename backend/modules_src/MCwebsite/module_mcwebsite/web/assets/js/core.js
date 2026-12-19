@@ -91,15 +91,6 @@ export function size(bytes) {
   return `${value < 10 && unit ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
-export function serverPicker(servers, onChange, selected) {
-  if (!servers || servers.length < 2) return null;
-  const select = el("select", { class: "server-picker", "aria-label": "服务器",
-    onchange: (event) => onChange(event.target.value) },
-  ...servers.map((s) => el("option", { value: s.id, text: s.name })));
-  if (selected) select.value = selected;
-  return select;
-}
-
 // ------------------------------------------------------------------ remembered choices
 
 // Small choices a widget remembers (the server tab last opened, …): with the account when
@@ -271,10 +262,6 @@ export function promptDialog(title, label, { value = "", ok = "确定", placehol
     input.focus();
     input.select();
   });
-}
-
-export function roman(level) {
-  return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][level] || String(level);
 }
 
 // 长记录列表的“查看更多”：弹窗分页，可以设每页条数（最多 100）和跳到第几页。

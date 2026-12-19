@@ -9,8 +9,8 @@ from typing import Any
 
 from app.modapi import BridgeModule, ModuleContext, ModuleError
 
-PLUGIN_VERSION = "2.9.0"
-FEATURES = ["bridge_policy", "module_request", "jcoin", "jcoin_commands", "social", "web_register"]
+PLUGIN_VERSION = "2.11.0"
+FEATURES = ["bridge_policy", "module_request", "jcoin", "jcoin_commands", "social", "web_register", "web_perf"]
 
 
 class FakeRequestError(Exception):
@@ -139,6 +139,12 @@ class FakeMinecraft:
             me = next((r for r in rows if r["name"].casefold() == name.casefold()), None)
             return {"type": data.get("type", "alltime"), "plugin": plugins["ajLeaderboards"], "boards": [
                 {"board": "statistic_time_played", "top": rows[:int(data.get("top", 10))], "me": me}]}
+        if action == "web.perf":
+            wave = (time.time() // 60) % 10
+            return {"tps": 20 - wave * 0.1, "mspt": 20 + wave, "cpuProcess": 10 + wave * 2, "cpuSystem": 30 + wave,
+                    "cores": 4, "memUsedMb": 2048 + wave * 64, "memMaxMb": 4096, "entities": 300 + wave * 10,
+                    "chunks": 600, "players": len(server["online"]), "pingAvg": 30 + wave, "pingMax": 60 + wave * 3,
+                    "diskUsedGb": 50.0, "diskTotalGb": 200.0, "worldsGb": 3.5}
         if action == "web.parkour":
             if not plugins.get("Parkour"):
                 raise FakeRequestError("服务器没有安装 Parkour")

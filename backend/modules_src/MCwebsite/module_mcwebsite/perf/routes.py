@@ -77,11 +77,10 @@ class PerfRoutes:
         last_purge = 0.0
         while True:
             await asyncio.sleep(self.options.perf_interval_seconds)
-            if not self.options.perf_enabled:
-                continue
             try:
-                await self.sample_performance()
-                if time.time() - last_purge > 3600:
+                if self.options.perf_enabled:
+                    await self.sample_performance()
+                if time.time() - last_purge > 3600:    # also while sampling is off: old samples still expire
                     last_purge = time.time()
                     self.store.purge_perf(time.time() - self.options.perf_keep_days * 86400)
             except asyncio.CancelledError:

@@ -61,12 +61,6 @@ class CssStore:
         row = self._connection.execute("SELECT * FROM css_library WHERE id = ?", (entry_id,)).fetchone()
         return dict(row) if row is not None else None
 
-    def css_count_by(self, author: str) -> int:
-        row = self._connection.execute(
-            "SELECT COUNT(*) FROM css_library WHERE author = ?", (author.casefold(),)
-        ).fetchone()
-        return int(row[0])
-
     def css_pending_by(self, author: str) -> int:
         """Entries (or changes) of this author still waiting for review."""
         row = self._connection.execute(

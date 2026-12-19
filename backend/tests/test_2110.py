@@ -113,7 +113,7 @@ class Website2110Test(social_tests.Website210Test):
         self.fail("运算没有结束")
 
     async def boards(self, session, board_type="alltime"):
-        data = await self.api(session, "GET", f"/api/leaderboards/combo?type={board_type}")
+        await self.api(session, "GET", f"/api/leaderboards/combo?type={board_type}")
         await self.settle()
         return {b["label"]: b for b in (await self.api(session, "GET", f"/api/leaderboards/combo?type={board_type}"))["boards"]}
 
@@ -132,6 +132,18 @@ class Website2110Test(social_tests.Website210Test):
         created = await self.api(boss, "POST", "/api/leaderboards/combo",
                                  {"label": "全服在线", "formula": formula, "decimals": 1, "description": "两台服务器"})
         board_id = created["id"]
+        # names are unique and not a bare number (module_jcoin finds boards by number or name)
+        await self.api(boss, "POST", "/api/leaderboards/combo", {"label": "全服在线", "formula": formula}, expect=400)
+        await self.api(boss, "POST", "/api/leaderboards/combo", {"label": "2025", "formula": formula}, expect=400)
+        # changed while it was being worked out: the result of the old formula is thrown away
+        store = self.web.store
+        self.assertTrue(self.web.app.combo_refresh(board_id, "weekly", force=True))
+        old = store.combo_board(board_id)
+        store.save_combo_board(board_id, {"label": "全服在线", "description": "两台服务器", "formula": formula,
+                                          "decimals": 1, "public": False}, "boss")
+        self.assertNotEqual(old["updatedAt"], store.combo_board(board_id)["updatedAt"])
+        await self.settle()
+        self.assertIsNone(store.combo_result(board_id, "weekly"))
         # worked out by the website: players merged by name, sorted, every page read (1203 rows on survival)
         mine = (await self.boards(boss))["全服在线"]
         self.assertEqual([("Steve", 128.0, "128.0"), ("Alex", 48.0, "48.0"), ("Zed", 8.0, "8.0")],

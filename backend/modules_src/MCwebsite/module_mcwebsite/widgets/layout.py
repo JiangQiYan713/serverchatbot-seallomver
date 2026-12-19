@@ -114,6 +114,3 @@ def normalise_layout(raw: Any, sizes: dict[str, tuple[int, int, int, int]],
     share = raw.get("share") if isinstance(raw.get("share"), dict) else {}
     return {"tabs": tabs, "gap": raw.get("gap") is not False, "share": {"hidden": share.get("hidden") is True}}
 
-
-def placed_ids(layout: dict[str, Any]) -> set[str]:
-    return {item["id"] for tab in layout.get("tabs", []) for item in tab.get("widgets", [])}

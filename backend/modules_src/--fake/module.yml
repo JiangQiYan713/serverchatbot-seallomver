@@ -2,7 +2,7 @@
 # 文件夹名以 -- 开头，所以外壳（2.9.0+）不会启用它，只在 module list 的“未启用列表”里列出。
 # 调试时：复制到后台的 module/ 目录并改名为 fake（去掉 --），确保没有 module_MCserver，然后 reload。
 name: fake
-version: 1.0.0
+version: 1.1.0
 api: 1
 min_shell: 2.9.0
 package: module_fake

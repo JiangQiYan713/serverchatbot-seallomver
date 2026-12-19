@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
-from tests.support import MODULES_SRC, build_core, module
+from tests.support import MODULES_SRC, build_core
 from tests.test_alpha110 import settings
 from app.modules.loader import discover, disabled
 from module_jcoin import conditions as cond
@@ -63,13 +63,13 @@ class DisabledModuleTest(unittest.TestCase):
             shutil.copytree(MODULES_SRC / "--fake", modules / "--fake")
             sources, problems = discover(modules)
             self.assertEqual(([], []), (sources, problems))
-            self.assertEqual([("--fake", "fake", "1.0.0")], [(d["origin"], d["name"], d["version"]) for d in disabled(modules)])
+            self.assertEqual([("--fake", "fake", "1.1.0")], [(d["origin"], d["name"], d["version"]) for d in disabled(modules)])
             shutil.copytree(MODULES_SRC / "--fake", modules / "fake")      # enabled copy: no MCserver here
             core = build_core(settings(root), root, modules)
             self.assertEqual(["fake"], [m.source.name for m in core.modules])
             lines = core.module_summary_lines()
             self.assertTrue(any("未启用列表" in line for line in lines))
-            self.assertTrue(any("--fake（fake 1.0.0）" in line for line in lines))
+            self.assertTrue(any("--fake（fake 1.1.0）" in line for line in lines))
             from app.modapi import ModuleContext  # noqa: F401
             self.assertEqual("--fake", core.modules[0].context.disabled_modules()[0]["origin"])
             fake = core.services["minecraft"]
@@ -83,9 +83,12 @@ class DisabledModuleTest(unittest.TestCase):
                     await fake.request("lobby", "web.parkour", {"player": "steve"})
                 with self.assertRaises(fake.RequestError):
                     await fake.request("creative", "web.player", {"player": "steve"})
-                return auth, check
-            auth, check = asyncio.run(ask())
+                perf = await fake.request("survival", "web.perf", {})
+                return auth, check, perf
+            auth, check, perf = asyncio.run(ask())
             self.assertTrue(auth["valid"])
+            self.assertIn("web_perf", fake.servers()[0]["features"])
+            self.assertLessEqual(perf["tps"], 20)
             self.assertEqual("20", check["players"][0]["placeholders"]["%player_level%"])
 
 

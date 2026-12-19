@@ -50,10 +50,6 @@ export function unassigned(layout) {
   return me.widgets.filter((w) => !used.has(w.id));
 }
 
-export function tabOf(layout, widgetId) {
-  return layout.tabs.find((tab) => tab.widgets.some((w) => w.id === widgetId));
-}
-
 export function newTabId(layout) {
   for (let i = 1; ; i++) {
     const id = "t" + i;

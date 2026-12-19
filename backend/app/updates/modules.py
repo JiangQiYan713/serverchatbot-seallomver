@@ -89,10 +89,6 @@ class CheckResult:
     updatable: list[str] = field(default_factory=list)
 
 
-def release_tag(name: str, version: str) -> str:
-    return f"module-{name}-v{version}"
-
-
 def min_shell_from_notes(notes: str) -> str:
     match = MIN_SHELL_LINE.search(notes or "")
     return match.group(1) if match else ""

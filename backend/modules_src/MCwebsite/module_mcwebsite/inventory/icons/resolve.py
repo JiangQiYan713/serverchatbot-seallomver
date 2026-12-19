@@ -6,12 +6,6 @@ from typing import Any
 MAX_MODEL_DEPTH = 16
 
 
-def _pick_definition(node: Any, cmd: float | None, depth: int = 0) -> str | None:
-    """The model reference an items/*.json "model" node shows."""
-    found = pick_model(node, cmd, depth)
-    return found[0] if found else None
-
-
 def pick_model(node: Any, cmd: float | None, depth: int = 0) -> tuple[str, list[Any]] | None:
     """(model reference, tint sources) an items/*.json "model" node shows by
     default, choosing custom_model_data ranges by ``cmd``."""

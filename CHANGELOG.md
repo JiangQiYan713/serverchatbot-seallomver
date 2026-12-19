@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- module_MCwebsite 2.10.1:
+  - 多服运算排行榜: a board changed or deleted while it was being worked out no longer gets the old formula's
+    result saved; names must be unique and not a bare number (jcoin's `combo` condition finds boards by id or name).
+  - 服务器性能历史: old samples expire after `performance.keep_days` also while sampling is turned off.
+  - Removed code nothing called any more (the 1.4 server skin records, the old server drop-down, …).
+  - `lan_proxy` reserved for forwarding LAN panels (not implemented; see docs/lan-proxy-plan.md).
+- `--fake` module 1.1.0: answers `web.perf`.
+- docs/ARCHITECTURE.md: where everything lives and what to change for common additions.
+
 ## 2.11.0 - 2026-12-18
 
 Stable release. Shell and plugin 2.11.0 (Paper code changed; proxy code as in 2.7.3), module_MCwebsite 2.10.0,
