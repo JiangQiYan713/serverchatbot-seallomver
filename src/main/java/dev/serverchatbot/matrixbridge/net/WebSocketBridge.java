@@ -159,9 +159,42 @@ public final class WebSocketBridge implements AutoCloseable {
         if (current == null) {
             return null;
         }
-        BridgeMessage message = codec.create(type, config.serverId(), payload);
+        BridgeMessage message = fitted(codec, config.serverId(), type, payload,
+                warning -> plugin.getLogger().warning(warning));
+        if (message == null) {
+            return null;
+        }
         transmit(current, codec.encode(message));
         return message.id();
+    }
+
+    /**
+     * 2.12.0-beta.2: the message to send, small enough for the bot. The bot closes the whole
+     * connection (1009) on a message over 64 KB, so a too-big module reply becomes an error
+     * reply and anything else is dropped (null) with a warning.
+     */
+    static BridgeMessage fitted(ProtocolCodec codec, String serverId, String type, JsonObject payload,
+                                Consumer<String> warn) {
+        BridgeMessage message = codec.create(type, serverId, payload);
+        int bytes = utf8Length(codec.encode(message));
+        if (bytes <= MAX_PROTOCOL_MESSAGE_LENGTH) {
+            return message;
+        }
+        int kilobytes = (bytes + 1023) / 1024;
+        if (!"module_response".equals(type) || !payload.has("requestId")) {
+            warn.accept("没有发送 " + type + "：消息有 " + kilobytes + " KB，超过机器人后台的 64 KB 上限");
+            return null;
+        }
+        JsonObject error = new JsonObject();
+        error.add("requestId", payload.get("requestId"));
+        error.addProperty("ok", false);
+        error.addProperty("error", "回复有 " + kilobytes + " KB，超过机器人后台的 64 KB 上限");
+        return codec.create(type, serverId, error);
+    }
+
+    /** Bytes on the wire: the bot's 64 KB limit counts UTF-8 bytes, not Java chars. */
+    static int utf8Length(String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
     }
 
     public boolean isConnected() {

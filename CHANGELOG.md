@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.12.0-beta.2 - 2026-12-19
+
+Pre-release. Shell and plugin 2.12.0-beta.2 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.2.
+
+- module_MCwebsite: 多服运算排行榜 显示格式. 检查并预运算 works the formula out over the top 100 of each board
+  and lists how each source server shows its scores; the creator can show the results the same way, e.g.
+  play time as "3天 2小时" or "3d 2h" (weeks … seconds in Chinese / English / German / Japanese, `h:mm:ss`;
+  scores in seconds, ticks or milliseconds). A new board is worked out in advance on the first 保存.
+  New column `combo_boards.display`, added on start.
+- Fix: 多服运算排行榜 got no rows from a server with a long ajLeaderboards board, and that server's
+  plugin was disconnected ("与机器人后台断开: 关闭码 1009"). A page of 500 rows is about 100 KB, over the
+  bot's 64 KB limit for one message.
+  - module_MCwebsite asks for 100 rows at a time (works with every plugin version).
+  - The plugin ends a `web.leaderboard.page` page at about 40 KB (`hasMore`, the caller goes on).
+  - Paper and proxy plugin: a reply over 64 KB is sent as an error reply ("回复有 … KB，超过机器人后台的
+    64 KB 上限") and any other too-big message is dropped with a warning, so the connection stays up.
+
 ## 2.12.0-beta.1 - 2026-12-19
 
 Pre-release. Shell and plugin 2.12.0-beta.1 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.1.

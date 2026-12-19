@@ -10,6 +10,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +32,7 @@ public final class AjLeaderboards {
     private static final int MAX_TOP = 20;
     private static final int MAX_BOARDS = 50;
     private static final int MAX_PAGE = 500;
+    private static final int PAGE_BYTES = 40_000;
 
     private AjLeaderboards() {
     }
@@ -127,17 +129,21 @@ public final class AjLeaderboards {
         int count = Math.max(1, Math.min(MAX_PAGE, limit));   // 2.11.0: 500 for module_MCwebsite's 多服运算
         JsonArray rows = new JsonArray();
         boolean more = false;
+        int bytes = 0;
         for (int position = from + 1; position <= from + count + 1; position++) {
             Object stat = getStat.invoke(cache, position, board, type);
             JsonObject row = stat == null ? null : row(stat);
             if (row == null) {
                 break;
             }
-            if (position > from + count) {
+            row.addProperty("position", position);
+            bytes += row.toString().getBytes(StandardCharsets.UTF_8).length + 1;
+            // 2.12.0-beta.2: the page also ends at PAGE_BYTES, so the reply stays under the
+            // bot's 64 KB message limit; the caller goes on from where it ended (hasMore).
+            if (position > from + count || (bytes > PAGE_BYTES && !rows.isEmpty())) {
                 more = true;
                 break;
             }
-            row.addProperty("position", position);
             rows.add(row);
         }
         JsonObject result = new JsonObject();

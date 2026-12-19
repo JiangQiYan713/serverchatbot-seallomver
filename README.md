@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.1**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.2**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -481,7 +481,8 @@ server-names:                 # 消息里显示的子服名
 - **多服运算排行榜（MCwebsite 2.10.0）**：顶栏“多服运算”标签。用公式把几台服务器 ajLeaderboards 排行榜的分数算成一个新排行，例如
   `total = [survival:statistic_time_played] + [skyblock:statistic_time_played]`、`2 ^ level / time`。
   - 写法：每行一个算式，可以 `名字 = 算式` 先起名，最后一行是结果；`[服务器ID:排行榜名]` 是这个玩家在那台服务器那个排行榜上的分数（没上榜算 0）；`+ - * / ^`、`n!`、括号，函数 `sqrt abs min max floor ceil round log ln exp`，常量 `pi e`；可以是负数，可以设置保留 0–6 位小数。算不出结果的玩家（例如除以 0）不上榜。
-  - 各服务器的插件读取本服 ajLeaderboards 的整张排行榜（包括离线玩家，2.11.0 插件每次 500 行），网页按游戏名合并玩家、算出每个人的结果、自己排序得出前几名和“我的名次”，不取某台服务器的前几名，也不往服务器写任何东西。参与的每台服务器都要装 ajLeaderboards、有对应排行榜，而且重置时间（时区、每周第一天）一致；周期跟着组件选的周期。
+  - 显示格式（MCwebsite 2.11.0-beta.2）：“检查并预运算”会用每个排行榜的前 100 名先算一遍，并列出每台服务器自己怎么显示分数；可以选“和某台服务器一样”，例如在线时长显示成“3天 2小时”或“3d 2h”（支持周 / 天 / 时 / 分 / 秒，中英德日的单位名和 `h:mm:ss`，也认得分数是秒、tick 还是毫秒）。新建时第一次点“保存”会先预运算。
+  - 各服务器的插件读取本服 ajLeaderboards 的整张排行榜（包括离线玩家，MCwebsite 2.11.0-beta.2 起每次 100 行，避免超过后台 64 KB 的单条消息上限），网页按游戏名合并玩家、算出每个人的结果、自己排序得出前几名和“我的名次”，不取某台服务器的前几名，也不往服务器写任何东西。参与的每台服务器都要装 ajLeaderboards、有对应排行榜，而且重置时间（时区、每周第一天）一致；周期跟着组件选的周期。
   - 结果超过 `leaderboards.combo_refresh_seconds`（默认 300 秒）后，有人查看（或代币任务检测）时在后台重新运算，期间显示上次的结果和进度条（读取数据源 x / y、已运算 x / y 人）。读不到的服务器沿用上次读到的数据并标注。
   - 新建、修改、删除：owner，或在公式用到的**每一台**服务器上都是 OP 的人（修改时新旧公式都算）。名称不能重复，也不能只是数字（代币任务里的数字表示编号）。所有能看排行榜的人都能看结果；“向玩家公开计算方式”打开时也能看公式，其中 `[服务器ID:排行榜名]` 只对那台服务器的 OP 原样显示，其他人看到“服务器名·排行榜名称”。
   - 代币任务条件 `combo 编号或名称 [周期] 比较符 值`（jcoin 1.6.0），例如 `combo 3 weekly >= 100`。

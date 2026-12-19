@@ -3,6 +3,7 @@ ajLeaderboards, worked out and sorted by the website), the jcoin ``combo`` condi
 服务器性能历史 widget."""
 # ruff: noqa: I001
 import asyncio
+import json
 import time
 import unittest
 
@@ -10,6 +11,7 @@ import tests.support  # noqa: F401 - puts the module sources on sys.path
 from module_jcoin import conditions as jcond
 from module_jcoin import health as jhealth
 from module_mcwebsite.leaderboards import formula as fm
+from module_mcwebsite.leaderboards import display as fmt
 from module_mcwebsite.perf.routes import downsample
 
 import tests.test_web_roles_owner_social as social_tests
@@ -21,7 +23,44 @@ BOARDS = {
 }
 
 
+def zh_time(seconds: float) -> str:
+    """How ajLeaderboards on a Chinese server shows a time score (``time``)."""
+    seconds, parts = int(seconds), []
+    for size, name in ((86_400, "天"), (3_600, "小时"), (60, "分"), (1, "秒")):
+        count, seconds = divmod(seconds, size)
+        if count:
+            parts.append(f"{count}{name}")
+    return " ".join(parts[:3]) or "0秒"
+
+
 class FormulaTest(unittest.TestCase):
+    def test_display_formats(self) -> None:
+        """2.11.0-beta.2: a server's way of showing durations, learned from its rows."""
+        ticks = fmt.learn([(694_800 * 20, "§a1w 1d 1h"), (90_061 * 20, "1d 1h 1m 1s"), (59 * 20, "59s")])
+        self.assertEqual((20.0, "duration", 4), (ticks["scale"], ticks["kind"], ticks["parts"]))
+        self.assertEqual("3w 3d 3h 3m", fmt.render((3 * 694_800 + 3 * 60) * 20, ticks, 0))
+        self.assertEqual("0s", fmt.render(0, ticks, 0))
+        self.assertEqual("-1h", fmt.render(-3_600 * 20, ticks, 0))
+        zh = fmt.learn([(93_600, "1天 2小时"), (120, "2分")])
+        self.assertEqual("3天 6小时", fmt.render(3 * 93_600, zh, 0))
+        words = fmt.learn([(93_600, "1 day, 2 hours"), (180_000, "2 days, 2 hours"), (60, "1 minute")])
+        self.assertEqual(["1 hour", "0 minutes", "2 days, 1 hour"],
+                         [fmt.render(v, words, 0) for v in (3_600, 0, 176_400)])
+        clock = fmt.learn([(3_723, "1:02:03"), (61, "0:01:01")])
+        self.assertEqual("27:00:00", fmt.render(97_200, clock, 0))
+        for text in (["1,234", "5"], ["1.2k", "5"], ["Steve", "x"], ["1h 2h", "1h"]):
+            self.assertIsNone(fmt.learn([(1_234, text[0]), (5, text[1])]), text)
+        self.assertIsNone(fmt.learn([(5, "1h")]))            # 5 is not an hour in any unit
+        self.assertEqual(words, fmt.clean(words))
+        self.assertIsNone(fmt.clean(None))
+        for bad in ({"kind": "duration", "scale": 3, "units": [[1, "s", "s"]]},
+                    {"kind": "duration", "scale": 1, "units": [[7, "s", "s"]]},
+                    {"kind": "duration", "scale": 1, "units": [[1, "s", "s"], [60, "m", "m"]]},
+                    {"kind": "duration", "scale": 1, "units": [[1, "x" * 20, "s"]]}, {"kind": "html"}, "1h"):
+            with self.assertRaises(ValueError, msg=bad):
+                fmt.clean(bad)
+        self.assertEqual("1,234.5", fmt.render(1_234.5, None, 1))
+
     def test_operators_names_and_errors(self) -> None:
         f = fm.parse("level = [survival:level]\ntime = [survival:time] + [lobby:time]  # 两台服务器\n2 ^ level / time")
         self.assertEqual((("survival", "level"), ("survival", "time"), ("lobby", "time")), f.refs)
@@ -85,9 +124,17 @@ class ComboMinecraft(social_tests.SocialMinecraft):
             if rows is None:
                 raise self.RequestError("没有这个排行榜：" + data["board"])
             offset, limit = data["offset"], min(500, data["limit"])
-            page = [{"position": offset + i + 1, "name": n, "score": s}
+            # rows as a plugin before 2.12.0-beta.2 sends them (no size cap of its own)
+            page = [{"position": offset + i + 1, "name": n, "uuid": "0" * 8 + "-0000-0000-0000-" + "0" * 12,
+                     "score": float(s), "pretty": f"{s:,}", "formatted": f"{s:,}", "time": zh_time(s)}
                     for i, (n, s) in enumerate(rows[offset:offset + limit])]
-            return {"rows": page, "hasMore": len(rows) > offset + limit}
+            reply = {"rows": page, "hasMore": len(rows) > offset + limit}
+            # the bot closes the connection on a message over 64 KB (close code 1009)
+            message = json.dumps({"type": "module_response", "payload": {"requestId": "x" * 32, "ok": True,
+                                                                          "data": reply}}, ensure_ascii=False)
+            if len(message.encode()) > 65_536:
+                raise self.RequestError("与机器人后台断开: 关闭码 1009")
+            return reply
         if action == "web.perf":
             return {"tps": 19.5 if server_id == "survival" else 20.0, "entities": 300, "cpuProcess": 12.5,
                     "memUsedMb": 2048, "memMaxMb": 4096, "players": 2, "pingAvg": 40, "bogus": "x"}
@@ -196,6 +243,43 @@ class Website2110Test(social_tests.Website210Test):
         await self.api(opal, "DELETE", f"/api/leaderboards/combo/{board_id}", expect=403)
         await self.api(boss, "DELETE", f"/api/leaderboards/combo/{board_id}")
         self.assertEqual({}, await self.boards(boss))
+
+    async def test_combo_display_preview(self) -> None:
+        """2.11.0-beta.2: 检查并预运算 works the formula out over the first rows and offers the source
+        servers' way of showing scores; the chosen one is used for the results."""
+        boss = await self.as_player("boss", elevate=False)
+        opal = await self.as_player("opal", elevate=False)
+        formula = "[survival:time] + [lobby:time]"
+        check = await self.api(boss, "POST", "/api/leaderboards/combo/check", {"formula": formula, "preview": True})
+        preview = check["preview"]
+        self.assertEqual([("Steve", 130.0), ("Alex", 50.0), ("Zed", 10.0)],
+                         [(r["name"], r["score"]) for r in preview["rows"][:3]])
+        self.assertEqual(100, preview["limit"])
+        self.assertEqual(["Steve", "Alex", "Zed"], [r["name"] for r in preview["sources"][0]["samples"]])
+        timed = next(f for f in preview["formats"] if f["field"] == "time")
+        self.assertEqual(("survival", "1分 40秒"), (timed["server"], timed["example"]))
+        self.assertEqual(["2分 10秒", "50秒", "10秒"], timed["values"][:3])
+        self.assertFalse(any(f["field"] in ("formatted", "pretty") for f in preview["formats"]))  # plain numbers
+        # an OP of only some of the servers gets the check, not the preview
+        self.assertNotIn("preview", await self.api(opal, "POST", "/api/leaderboards/combo/check",
+                                                   {"formula": formula, "preview": True}))
+        # a broken format is refused; the chosen one shows the results
+        await self.api(boss, "POST", "/api/leaderboards/combo",
+                       {"label": "在线", "formula": formula, "display": {"kind": "duration", "scale": 7}}, expect=400)
+        created = await self.api(boss, "POST", "/api/leaderboards/combo",
+                                 {"label": "在线", "formula": formula, "display": timed["format"]})
+        board = (await self.boards(boss))["在线"]
+        self.assertEqual([("Steve", 130.0, "2分 10秒"), ("Alex", 50.0, "50秒")],
+                         [(r["name"], r["score"], r["value"]) for r in board["top"][:2]])
+        self.assertEqual(timed["format"], board["display"])
+        # editing: the current format is offered first
+        again = await self.api(boss, "POST", "/api/leaderboards/combo/check",
+                               {"formula": formula, "preview": True, "display": board["display"]})
+        self.assertEqual("current", again["preview"]["formats"][0]["field"])
+        # back to plain numbers
+        await self.api(boss, "PUT", f"/api/leaderboards/combo/{created['id']}",
+                       {"label": "在线", "formula": formula, "display": None})
+        self.assertEqual("130", (await self.boards(boss))["在线"]["top"][0]["value"])
 
     async def test_combo_condition_completes_a_task(self) -> None:
         from datetime import datetime

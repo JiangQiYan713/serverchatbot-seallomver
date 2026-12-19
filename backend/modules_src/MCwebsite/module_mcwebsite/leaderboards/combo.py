@@ -27,13 +27,28 @@ from aiohttp import web
 
 from ..core.http import LOGGER, ApiError
 from ..core.records import Session, rank
+from . import display as fmt
 from . import formula as fm
 
 TYPES = ("alltime", "hourly", "daily", "weekly", "monthly", "yearly")
-FETCH_LIMIT = 500
+# 2.11.0-beta.2: 100, not 500: 500 rows of a plugin before 2.12.0-beta.2 can be over 64 KB, the bot's limit
+# for one message, and the bot then closes that server's connection (1009).
+FETCH_LIMIT = 100
 MAX_ROWS = 50_000
 MAX_BOARDS = 50
 PAGE_SIZE = 10
+PREVIEW_ROWS = 10
+
+
+def _display(text: str) -> dict[str, Any] | None:
+    try:
+        return fmt.clean(json.loads(text)) if text else None
+    except ValueError:
+        return None
+
+
+def _display_text(display: dict[str, Any] | None) -> str:
+    return json.dumps(display, ensure_ascii=False, separators=(",", ":")) if display else ""
 
 
 class ComboStore:
@@ -65,13 +80,16 @@ class ComboStore:
         PRIMARY KEY (server_id, board, type)
     );
     """
+    # 2.11.0-beta.2: how the results are shown (JSON, see display.py; '' = a plain number)
+    COLUMNS = (("combo_boards", "display", "TEXT NOT NULL DEFAULT ''"),)
 
     def combo_boards(self) -> list[dict[str, Any]]:
         rows = self._connection.execute(
-            "SELECT id, label, description, formula, decimals, public, created_by, updated_by, updated_at "
+            "SELECT id, label, description, formula, decimals, public, created_by, updated_by, updated_at, display "
             "FROM combo_boards ORDER BY id").fetchall()
         return [{"id": r[0], "label": r[1], "description": r[2], "formula": r[3], "decimals": r[4],
-                 "public": bool(r[5]), "createdBy": r[6], "updatedBy": r[7], "updatedAt": r[8]} for r in rows]
+                 "public": bool(r[5]), "createdBy": r[6], "updatedBy": r[7], "updatedAt": r[8],
+                 "display": _display(r[9])} for r in rows]
 
     def combo_board(self, board_id: int) -> dict[str, Any] | None:
         return next((b for b in self.combo_boards() if b["id"] == board_id), None)
@@ -81,15 +99,15 @@ class ComboStore:
             if board_id is None:
                 cursor = self._connection.execute(
                     "INSERT INTO combo_boards (label, description, formula, decimals, public, created_by, updated_by, "
-                    "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "updated_at, display) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (values["label"], values["description"], values["formula"], values["decimals"],
-                     int(values["public"]), who, who, time.time()))
+                     int(values["public"]), who, who, time.time(), _display_text(values.get("display"))))
                 return int(cursor.lastrowid)
             self._connection.execute(
                 "UPDATE combo_boards SET label = ?, description = ?, formula = ?, decimals = ?, public = ?, "
-                "updated_by = ?, updated_at = ? WHERE id = ?",
+                "updated_by = ?, updated_at = ?, display = ? WHERE id = ?",
                 (values["label"], values["description"], values["formula"], values["decimals"], int(values["public"]),
-                 who, time.time(), board_id))
+                 who, time.time(), _display_text(values.get("display")), board_id))
             self._connection.execute("DELETE FROM combo_results WHERE board_id = ?", (board_id,))
             return board_id
 
@@ -169,7 +187,7 @@ class ComboRoutes:
             parsed, servers, error = None, (), str(problem)
         editor = self.combo_can_edit(session, servers) if parsed else session.owner
         view = {"id": board["id"], "board": str(board["id"]), "label": board["label"], "description": board["description"],
-                "decimals": board["decimals"], "public": board["public"], "servers": [names.get(s, s) for s in servers],
+                "decimals": board["decimals"], "display": board["display"], "public": board["public"], "servers": [names.get(s, s) for s in servers],
                 "canEdit": editor}
         if editor:
             view["formula"] = board["formula"]
@@ -278,7 +296,7 @@ class ComboRoutes:
         progress["done"] = len(players)
         results.sort(key=lambda item: (-item[0], item[1].casefold()))
         decimals = int(board["decimals"])
-        rows = [{"position": position, "name": name, "score": value, "value": fm.format_value(value, decimals)}
+        rows = [{"position": position, "name": name, "score": value, "value": fmt.render(value, board["display"], decimals)}
                 for position, (value, name) in enumerate(results, start=1)]
         current = self.store.combo_board(board["id"])
         if current is None or current["updatedAt"] != board["updatedAt"]:
@@ -367,11 +385,15 @@ class ComboRoutes:
         decimals = data.get("decimals", 0)
         if isinstance(decimals, bool) or not isinstance(decimals, int) or not 0 <= decimals <= 6:
             raise ApiError(400, "保留小数位数是 0–6")
+        try:
+            display = fmt.clean(data.get("display"))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from error
         if not self.combo_can_edit(session, parsed.servers):
             missing = [s for s in parsed.servers if not session.server_op(s)]
             raise ApiError(403, "公式用到的每台服务器你都要有 OP 才能保存" + (f"（没有：{'、'.join(missing)}）" if missing else ""))
         return {"label": label, "description": " ".join(str(data.get("description", "")).split())[:200],
-                "formula": parsed.text, "decimals": decimals, "public": bool(data.get("public"))}, parsed
+                "formula": parsed.text, "decimals": decimals, "public": bool(data.get("public")), "display": display}, parsed
 
     async def combo_check(self, request: web.Request) -> web.StreamResponse:
         """POST {formula}: whether it parses, the servers and boards it uses and whether they are there."""
@@ -390,7 +412,67 @@ class ComboRoutes:
                 "offline" if server in names else "unknown"
             refs.append({"server": server, "serverName": names.get(server, server), "board": board, "state": state,
                          "op": session.server_op(server)})
-        return web.json_response({"ok": True, "refs": refs, "canSave": self.combo_can_edit(session, parsed.servers)})
+        can_save = self.combo_can_edit(session, parsed.servers)
+        result: dict[str, Any] = {"ok": True, "refs": refs, "canSave": can_save}
+        if data.get("preview") and can_save:
+            try:
+                current = fmt.clean(data.get("display"))
+            except ValueError:
+                current = None
+            result["preview"] = await self._combo_preview(parsed, names, current)
+        return web.json_response(result)
+
+    async def _combo_preview(self, parsed: fm.Formula, names: dict[str, str],
+                             current: dict[str, Any] | None) -> dict[str, Any]:
+        """2.11.0-beta.2: the formula worked out over the first FETCH_LIMIT rows of each board, with the
+        ways the source servers show their scores (for the 显示格式 choice)."""
+        with_ajlb = {s["serverId"] for s in self.data_servers("ajLeaderboards")}
+        scores: dict[str, dict[tuple[str, str], float]] = {}
+        names_seen: dict[str, str] = {}
+        sources, formats = [], []
+        if current:
+            formats.append({"server": "", "board": "", "field": "current", "format": current, "example": ""})
+        for server_id, board in parsed.refs:
+            entry: dict[str, Any] = {"server": server_id, "serverName": names.get(server_id, server_id), "board": board}
+            sources.append(entry)
+            if server_id not in with_ajlb:
+                entry["error"] = "服务器没有连接或没有安装 ajLeaderboards"
+                continue
+            try:
+                data = await self._request(server_id, "web.leaderboard.page",
+                                           {"board": board, "type": "alltime", "offset": 0, "limit": FETCH_LIMIT},
+                                           timeout=20)
+            except ApiError as error:
+                entry["error"] = str(error)
+                continue
+            rows = [r for r in data.get("rows") or [] if isinstance(r, dict) and r.get("name")
+                    and isinstance(r.get("score"), (int, float)) and not isinstance(r.get("score"), bool)]
+            for row in rows:
+                key = str(row["name"]).casefold()
+                names_seen.setdefault(key, str(row["name"])[:32])
+                scores.setdefault(key, {})[(server_id, board)] = float(row["score"])
+            entry["samples"] = [{"name": str(r["name"])[:32], "score": r["score"],
+                                 **{f: str(r.get(f) or "")[:60] for f in ("pretty", "formatted", "time")}}
+                                for r in rows[:3]]
+            for field in ("formatted", "pretty", "time"):
+                learned = fmt.learn([(r["score"], str(r.get(field) or "")) for r in rows[:50]])
+                if learned and all(learned != f["format"] for f in formats):
+                    formats.append({"server": server_id, "serverName": entry["serverName"], "board": board,
+                                    "field": field, "format": learned, "example": str(rows[0].get(field) or "")[:60]})
+        results, failed = [], 0
+        for key, values in scores.items():
+            value = parsed.evaluate(values)
+            if value is None:
+                failed += 1
+            else:
+                results.append((value, names_seen[key]))
+        results.sort(key=lambda item: (-item[0], item[1].casefold()))
+        top = results[:PREVIEW_ROWS]
+        for option in formats:
+            option["values"] = [fmt.render(value, option["format"], 0) for value, _ in top]
+        return {"rows": [{"position": i, "name": name, "score": value} for i, (value, name) in enumerate(top, start=1)],
+                "players": len(results), "failed": failed, "sources": sources, "formats": formats,
+                "limit": FETCH_LIMIT}
 
     async def combo_create(self, request: web.Request) -> web.StreamResponse:
         session = await self._refresh_role(self._require(request, player=True))

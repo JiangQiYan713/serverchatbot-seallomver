@@ -843,3 +843,6 @@ p.ok { color: var(--ok); }
 .links-admin { flex: 1 1 auto; overflow-wrap: anywhere; }
 .links-target .field { flex: 1 1 6em; }
 .links-editor .field > select { display: block; width: 100%; }
+.lb-preview { margin-top: 8px; }
+.lb-preview .lb-list { margin-top: 6px; }
+.lb-samples summary { cursor: pointer; font-size: 13px; }

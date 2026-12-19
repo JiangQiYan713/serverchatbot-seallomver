@@ -124,6 +124,46 @@ function comboEditor(board, servers, done) {
   const decimals = el("input", { type: "number", min: "0", max: "6", step: "1", value: String(board ? board.decimals : 0) });
   const shown = el("input", { type: "checkbox" });
   shown.checked = board ? !!board.public : false;
+  // 2.11.0-beta.2：显示格式。预运算时读各服务器排行榜的显示方式（例如在线时长的“1周 2天 3小时”），选一个
+  let formats = board && board.display ? [{ field: "current", format: board.display, values: [] }] : [];
+  let preview = null;
+  const display = el("select", {});
+  const previewBox = el("div", { class: "lb-preview" });
+  const FIELDS = { formatted: "格式化", pretty: "简写", time: "时间" };
+  const numberText = (value) => Number(value).toLocaleString("en-US",
+    { minimumFractionDigits: Number.parseInt(decimals.value, 10) || 0, maximumFractionDigits: Number.parseInt(decimals.value, 10) || 0 });
+  let picked = board && board.display ? JSON.stringify(board.display) : "";   // 选中的格式（按内容记，不按位置）
+  function fillDisplay() {
+    display.replaceChildren(el("option", { value: "", text: "数字（按保留小数位数）" }),
+      ...formats.map((f, i) => el("option", { value: String(i),
+        text: f.field === "current" ? "保持现在的格式" : `和 ${f.serverName}·${f.board} 的${FIELDS[f.field] || f.field}显示一样（例：${f.example}）` })));
+    const index = formats.findIndex((f) => JSON.stringify(f.format) === picked);
+    display.value = index < 0 ? "" : String(index);
+  }
+  function drawPreview() {
+    if (!preview) { previewBox.replaceChildren(); return; }
+    const chosen = display.value === "" ? null : formats[Number(display.value)];
+    const parts = [el("p", { class: "muted small",
+      text: `预运算：只用每个排行榜的前 ${preview.limit} 名（全部周期），共 ${preview.players} 人有结果` + (preview.failed ? `，${preview.failed} 人算不出结果` : "") + "。保存后会用完整排行榜重新运算。" })];
+    for (const source of preview.sources) {
+      if (source.error) parts.push(el("p", { class: "error small", text: `${source.serverName}·${source.board}：${source.error}` }));
+      else if (source.samples && source.samples.length) {
+        parts.push(el("details", { class: "lb-samples" }, el("summary", { text: `${source.serverName}·${source.board} 的显示方式` }),
+          el("table", { class: "lb-check-table" },
+            el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "分数" }), ...Object.values(FIELDS).map((t) => el("th", { text: t }))),
+            ...source.samples.map((r) => el("tr", {}, el("td", { text: r.name }), el("td", { text: String(r.score) }),
+              ...Object.keys(FIELDS).map((k) => el("td", { text: r[k] || "—" })))))));
+      }
+    }
+    parts.push(preview.rows.length
+      ? el("ol", { class: "lb-list" }, ...preview.rows.map((row, i) => rankRow({ position: row.position, name: row.name,
+        value: chosen && chosen.values[i] !== undefined ? chosen.values[i] : numberText(row.score) }, false)))
+      : el("p", { class: "muted small", text: "预运算没有结果（读不到数据，或者每个人都算不出结果）。" }));
+    previewBox.replaceChildren(...parts);
+  }
+  display.onchange = () => { picked = display.value === "" ? "" : JSON.stringify(formats[Number(display.value)].format); drawPreview(); };
+  decimals.oninput = drawPreview;
+  fillDisplay();
   const check = el("div", { class: "lb-check" });
   const message = el("p", { class: "small", role: "status" });
   const insert = (text) => {
@@ -134,8 +174,15 @@ function comboEditor(board, servers, done) {
   const STATES = { ok: "可以读取", no_ajlb: "没有安装 ajLeaderboards", offline: "服务器没有连接（会用之前读到的数据）", unknown: "后台没有这台服务器" };
   async function runCheck() {
     try {
-      const result = await api("POST", "/api/leaderboards/combo/check", { formula: formula.value });
+      check.replaceChildren(el("p", { class: "muted small", text: "检查并预运算…" }));
+      const result = await api("POST", "/api/leaderboards/combo/check", { formula: formula.value, preview: true, display: board ? board.display : null });
       if (!result.ok) { check.replaceChildren(el("p", { class: "error small", text: result.error })); return false; }
+      if (result.preview) {
+        preview = result.preview;
+        formats = preview.formats;
+        fillDisplay();
+        drawPreview();
+      }
       check.replaceChildren(...[el("table", { class: "lb-check-table" },
         el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "排行榜" }), el("th", { text: "状态" }), el("th", { text: "我的 OP" })),
         ...result.refs.map((r) => el("tr", {}, el("td", { text: `${r.serverName}（${r.server}）` }), el("td", { text: r.board }),
@@ -155,17 +202,23 @@ function comboEditor(board, servers, done) {
     el("div", { class: "row gap" },
       el("label", { class: "field" }, el("span", { text: "保留小数位数（0–6）" }), decimals),
       el("label", { class: "check" }, shown, " 向玩家公开计算方式（变量名只有对应服务器的 OP 看得到，其他人看到“服务器·排行榜名称”）")),
-    check, message);
+    el("label", { class: "field" }, el("span", { text: "显示格式（先点“检查并预运算”，可以选和某台服务器一样的显示，例如在线时长显示成几天几小时）" }), display),
+    check, previewBox, message);
   view.foot.append(
-    el("button", { type: "button", class: "ghost", text: "检查公式", onclick: runCheck }),
+    el("button", { type: "button", class: "ghost", text: "检查并预运算", onclick: runCheck }),
     board ? el("button", { type: "button", class: "danger", text: "删除", onclick: async () => {
       if (!(await confirmDialog("删除排行榜", `删除“${board.label}”？关注它的人也会看不到；用它做条件的代币任务会无法完成。`, { ok: "删除", danger: true }))) return;
       try { await api("DELETE", `/api/leaderboards/combo/${board.id}`); view.close(); done(null); } catch (error) { message.textContent = error.message; }
     } }) : null,
     el("button", { type: "button", text: "保存", onclick: async () => {
       message.textContent = "";
+      if (!board && !preview) {   // 新建：先预运算一遍，确认显示格式后再保存
+        if (await runCheck() && preview) { message.className = "small"; message.textContent = "已预运算，确认显示格式后再点一次“保存”。"; }
+        return;
+      }
       const body = { label: label.value, description: description.value, formula: formula.value,
-        decimals: Number.parseInt(decimals.value, 10) || 0, public: shown.checked };
+        decimals: Number.parseInt(decimals.value, 10) || 0, public: shown.checked,
+        display: display.value === "" ? null : formats[Number(display.value)].format };
       try {
         const result = await api(board ? "PUT" : "POST", board ? `/api/leaderboards/combo/${board.id}` : "/api/leaderboards/combo", body);
         view.close();
