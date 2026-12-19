@@ -66,11 +66,6 @@ final class ProxyRequests {
         Action work = switch (action) {
             case "web.plugins" -> this::plugins;
             case "web.groups" -> () -> dev.serverchatbot.matrixbridge.web.player.LuckPermsGroups.of(installed("LuckPerms"), data);
-            case "proxy.servers" -> () -> {
-                JsonObject result = new JsonObject();
-                result.add("servers", plugin.subServers());
-                return result;
-            };
             case "web.player" -> () -> player(data);
             case "web.skin.current" -> () -> {
                 Target target = target(data);
@@ -78,11 +73,6 @@ final class ProxyRequests {
             };
             case "web.skin.of" -> () -> skinsOf(data);
             case "web.skin.apply" -> () -> apply(data);
-            case "web.skin.library.list" -> () -> library(SkinsRestorerSkins::library, false);
-            case "web.skin.library.add" -> () -> library(() -> SkinsRestorerSkins.addToLibrary(
-                    string(data, "name").trim(), png(data), "slim".equals(string(data, "variant"))), true);
-            case "web.skin.library.remove" -> () -> library(() -> SkinsRestorerSkins.removeFromLibrary(
-                    string(data, "name").trim()), true);
             case "social.enable" -> () -> socialEnable(data);
             case "social.say" -> () -> socialSay(data);
             case "social.tell" -> () -> socialTell(data);
@@ -265,23 +255,6 @@ final class ProxyRequests {
         return result;
     }
 
-    private JsonObject library(Action work, boolean writing) throws Exception {
-        requireSkinsRestorer();
-        ProxyConfig config = plugin.config();
-        if (writing && config != null && !config.skinLibrary()) {
-            throw new IllegalArgumentException("代理的插件设置不允许网页修改皮肤库（website.skin-library: false）");
-        }
-        try {
-            return work.run();
-        } catch (ReflectiveOperationException | ClassCastException | LinkageError unsupported) {
-            throw new IllegalArgumentException("这个版本的 SkinsRestorer 不支持读取皮肤库（需要 15.x）");
-        } catch (IllegalArgumentException rethrown) {
-            throw rethrown;
-        } catch (Exception error) {
-            String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
-            throw new IllegalArgumentException("SkinsRestorer 生成皮肤失败（MineSkin）：" + message);
-        }
-    }
 
     private static byte[] png(JsonObject data) {
         byte[] png;

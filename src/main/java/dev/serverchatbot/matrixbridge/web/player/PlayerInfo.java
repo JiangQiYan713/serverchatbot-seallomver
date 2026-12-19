@@ -66,8 +66,8 @@ public final class PlayerInfo {
             Map<String, String> unresolved = new java.util.LinkedHashMap<>();
             for (Map.Entry<String, String> entry : templates.entrySet()) {
                 String value = online != null
-                        ? plugin.resolvePlayerPlaceholders(online, entry.getValue())
-                        : plugin.resolveOfflinePlaceholders(player, entry.getValue());
+                        ? plugin.placeholders().resolveFor(online, entry.getValue())
+                        : plugin.placeholders().resolveOffline(player, entry.getValue());
                 values.addProperty(entry.getKey(), value);
                 if (online == null && (value.isBlank() || value.equals(entry.getValue()))) {
                     unresolved.put(entry.getKey(), entry.getValue());
@@ -78,7 +78,7 @@ public final class PlayerInfo {
                 JsonObject loaded = OpenInvAccess.withPlayer(player, loadedPlayer -> {
                     JsonObject resolved = new JsonObject();
                     unresolved.forEach((key, template) ->
-                            resolved.addProperty(key, plugin.resolvePlayerPlaceholders(loadedPlayer, template)));
+                            resolved.addProperty(key, plugin.placeholders().resolveFor(loadedPlayer, template)));
                     return resolved;
                 });
                 if (loaded != null) {
@@ -104,7 +104,7 @@ public final class PlayerInfo {
      */
     private String uuidOf(OfflinePlayer player) {
         String own = player.getUniqueId().toString();
-        String papi = plugin.resolveOfflinePlaceholders(player, "%player_uuid%");
+        String papi = plugin.placeholders().resolveOffline(player, "%player_uuid%");
         try {
             return java.util.UUID.fromString(papi.trim()).toString();
         } catch (IllegalArgumentException notResolved) {

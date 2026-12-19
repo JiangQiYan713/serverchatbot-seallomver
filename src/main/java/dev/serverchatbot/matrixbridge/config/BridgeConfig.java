@@ -128,8 +128,7 @@ public record BridgeConfig(
                 ),
                 registrationSettings(config),
                 new WebsiteSettings(config.getBoolean("website.enabled", true),
-                        List.copyOf(config.getStringList("website.resource-packs")),
-                        config.getBoolean("website.skin-library", true))
+                        List.copyOf(config.getStringList("website.resource-packs")))
         );
     }
 
@@ -184,10 +183,10 @@ public record BridgeConfig(
     /**
      * Requests from the backend's module_MCwebsite (AuthMe login, player info).
      * {@code resourcePacks}: extra resource pack zips (paths below the server
-     * folder) the website may read to draw items; {@code skinLibrary}: whether
-     * the website may add / delete SkinsRestorer custom skins.
+     * folder) the website may read to draw items. (website.skin-library, for
+     * the SkinsRestorer server skin library, was dropped in 2.12.0.)
      */
-    public record WebsiteSettings(boolean enabled, List<String> resourcePacks, boolean skinLibrary) {
+    public record WebsiteSettings(boolean enabled, List<String> resourcePacks) {
     }
 
     /** /matrixreg: who may ask for a Matrix invite, and how often. */

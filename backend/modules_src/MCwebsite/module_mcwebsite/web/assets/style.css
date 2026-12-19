@@ -836,3 +836,10 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 p.ok { color: var(--ok); }
 .server-history { margin-top: 10px; }
 .server-history summary { cursor: pointer; font-weight: 600; }
+/* 其他功能（2.11.0） */
+.links-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.links-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.links-open { min-width: 8em; text-align: center; }
+.links-admin { flex: 1 1 auto; overflow-wrap: anywhere; }
+.links-target .field { flex: 1 1 6em; }
+.links-editor .field > select { display: block; width: 100%; }

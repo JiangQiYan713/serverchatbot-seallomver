@@ -33,6 +33,7 @@ from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
 from ..leaderboards.combo import ComboRoutes
+from ..links.routes import LinkRoutes
 from ..leaderboards.routes import LeaderboardRoutes
 from ..perf.routes import PerfRoutes
 from ..map.routes import MapRoutes
@@ -56,7 +57,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
              LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes, ComboRoutes, PerfRoutes, BirthdayRoutes, ExtensionRoutes):
+             LeaderboardRoutes, ComboRoutes, PerfRoutes, LinkRoutes, BirthdayRoutes, ExtensionRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -176,6 +177,11 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/map/residences", self.map_residences)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
+        app.router.add_post("/api/links", self.links_create)
+        app.router.add_put(r"/api/links/{id:\d+}", self.links_update)
+        app.router.add_delete(r"/api/links/{id:\d+}", self.links_delete)
+        app.router.add_route("*", "/lan/{key}/{slug}", self.lan_redirect)
+        app.router.add_route("*", "/lan/{key}/{slug}/{path:.*}", self.lan_proxy)
         app.router.add_get("/api/skin.png", self.skin)
         app.router.add_get("/api/skins", self.list_skins)
         app.router.add_post("/api/skins", self.upload_skin)
@@ -215,6 +221,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
             self._import_task.cancel()
         if self._map_http is not None and not self._map_http.closed:
             await self._map_http.close()
+        await self.close_lan()
         for task in list(self._tasks):
             task.cancel()
 

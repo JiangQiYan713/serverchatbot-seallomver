@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.11.0**（正式版）；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.1**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -499,6 +499,8 @@ server-names:                 # 消息里显示的子服名
 **记住的选择（2.8.0）**：地图、我的背包、玩家背包、排行榜的服务器标签，公共频道的互通组，未读标注开关，都随账号记住（游客记在浏览器里）。背包组件列出全部服务器，没装 OpenInv 的变灰、不能选（为什么变灰只告诉那台服务器的 OP）。地图组件在没有服务器装 dynmap 时也显示，只对 OP 用红字说明原因。
 
 **服务器性能历史（MCwebsite 2.10.0，OP 组件）**：顶栏是服务器标签（自己没有 OP 的服务器灰色、不能点），左边是查询列表：TPS、MSPT、CPU（服务端进程 / 整台机器）、内存、实体数、已加载区块、在线人数、延迟、存储（磁盘已用 / 总量、世界文件夹大小）；右边是曲线图（1 小时 / 6 小时 / 24 小时 / 7 天 / 30 天，鼠标移上去看每个点的数值）。网页每 `performance.interval_seconds`（默认 60 秒）向每台服务器取一次，保留 `performance.keep_days`（默认 30 天）。延迟不需要填地址，有三种：玩家自己的延迟（服务器看到的平均 / 最高 ping）、后台 ↔ 插件的往返时间、群组服里代理到这台子服的 ping。需要 2.11.0 或更新的插件。图表颜色可以在自定义 CSS 里改（`--chart-1`～`--chart-4`、`--chart-grid`、`--chart-bg`）。
+
+**其他功能（MCwebsite 2.11.0）**：已提权的 owner 在组件里添加按钮（名称、局域网 IP、端口、http / https、路径、谁可以使用），玩家点按钮在新标签页打开局域网里的面板（UPS 面板等），网页后台替浏览器访问。网址里只有随机名称和本次登录专用的钥匙，看不到 IP 和端口；只能填局域网地址；https 面板的自签名证书不检查。默认隔离运行（面板的脚本碰不到本网站的登录，但需要登录的面板可能用不了），可以按按钮关闭隔离。详见 [docs/lan-panels.md](docs/lan-panels.md)。
 
 **组件标签（2.8.0）**：组件右上角的标签说明谁能看、里面有没有更高权限的功能：普通玩家组件不显示；“含OP功能”（如排行榜改名、反馈列表）、“含Owner功能”（如会话管理里的提权）、“仅OP可见”、“仅OP可见-含Owner功能”、“仅Owner可见”。
 

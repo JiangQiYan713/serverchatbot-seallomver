@@ -242,7 +242,7 @@ registration:
 #   - 读取玩家信息（UUID、OP、在线状态、皮肤、后台配置的 PlaceholderAPI 变量）；
 #   - 读取在线玩家列表（OP 组件）。
 #   - 读取背包（含潜影盒 / 收纳袋内容、头颅皮肤，装有 Slimefun 时还有 Slimefun 背包）；
-#   - 读取 / 上传 / 删除 SkinsRestorer 的自定义皮肤（网页的“服务器皮肤库”）；
+#   - 读取 SkinsRestorer 里玩家的皮肤、为玩家换皮肤；
 #   - 报告全部插件的版本与启用状态（网页的“插件检测”，只有 OP / owner 可见）。
 # 密码经 WebSocket 发送：后台与 MC 服不在同一台机器时，请让 bridge.url 走 wss://
 # 或内网 / VPN。
@@ -256,5 +256,3 @@ website:
   #   resource-packs:
   #     - "plugins/MyPackPlugin/output/pack.zip"
   resource-packs: []
-  # false：网页不能向 SkinsRestorer 添加或删除自定义皮肤（服务器皮肤库只读）
-  skin-library: true

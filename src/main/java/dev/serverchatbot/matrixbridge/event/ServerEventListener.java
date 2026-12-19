@@ -1,5 +1,6 @@
 package dev.serverchatbot.matrixbridge.event;
 
+import dev.serverchatbot.matrixbridge.format.OutboundText;
 import dev.serverchatbot.matrixbridge.MatrixBridgePlugin;
 import dev.serverchatbot.matrixbridge.net.WebSocketBridge;
 import com.google.gson.JsonObject;
@@ -96,9 +97,9 @@ public final class ServerEventListener {
             JsonObject payload = playerPayload(player);
             String trimmed = plainMessage.stripLeading();
             // Bot commands such as #game must reach the backend unchanged.
-            MatrixBridgePlugin.OutboundText outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
-                    ? plugin.plainOutbound(message)
-                    : plugin.renderOutbound(player, placeholders().chatFormat(), message);
+            OutboundText outbound = trimmed.startsWith("#") || trimmed.startsWith("!")
+                    ? plugin.outbound().plain(message)
+                    : plugin.outbound().render(player, placeholders().chatFormat(), message);
             addMessage(payload, message, outbound);
             addLayout(payload, player, "chat", message);
             addExtraPlaceholders(payload, player);
@@ -120,7 +121,7 @@ public final class ServerEventListener {
         }
         Runnable send = () -> {
             if (plugin.isEnabled()) {
-                plugin.social().chat(player, message, plugin.renderOutbound(player, placeholders().chatFormat(), message));
+                plugin.social().chat(player, message, plugin.outbound().render(player, placeholders().chatFormat(), message));
             }
         };
         if (async) {
@@ -179,7 +180,7 @@ public final class ServerEventListener {
         if (message == null) {
             return;
         }
-        addMessage(payload, message, plugin.renderOutbound(player, template, message));
+        addMessage(payload, message, plugin.outbound().render(player, template, message));
     }
 
     /**
@@ -187,7 +188,7 @@ public final class ServerEventListener {
      * backends ignore it and keep using message.plain with their own prefix.
      */
     private void addLayout(JsonObject payload, Player player, String kind, Component message) {
-        JsonObject layout = plugin.renderLayout(player, kind, message);
+        JsonObject layout = plugin.outbound().layout(player, kind, message);
         if (layout == null) {
             return;
         }
@@ -199,7 +200,7 @@ public final class ServerEventListener {
     }
 
     private void addExtraPlaceholders(JsonObject payload, Player player) {
-        JsonObject extra = plugin.resolveExtraPlaceholders(player);
+        JsonObject extra = plugin.placeholders().resolveExtra(player);
         if (extra != null) {
             payload.add("placeholders", extra);
         }
@@ -207,13 +208,13 @@ public final class ServerEventListener {
 
     private static void addMessage(JsonObject payload, Component message) {
         if (message != null) {
-            addMessage(payload, message, new MatrixBridgePlugin.OutboundText(PLAIN.serialize(message), null));
+            addMessage(payload, message, new OutboundText(PLAIN.serialize(message), null));
         }
     }
 
     // "plain" is what the backend forwards to Matrix; "componentJson" keeps the
     // original game component untouched.
-    private static void addMessage(JsonObject payload, Component message, MatrixBridgePlugin.OutboundText text) {
+    private static void addMessage(JsonObject payload, Component message, OutboundText text) {
         JsonObject serialized = new JsonObject();
         serialized.addProperty("plain", text.plain());
         if (text.html() != null) {

@@ -302,15 +302,3 @@ https:
     # 访问 Cloudflare 走后台“线路检测”（config_console.yml 的 network）选出的代理。
     # 续期命令会收到 HTTPS_PROXY / HTTP_PROXY 环境变量（无可用代理时不设置）。
     use_route_proxy: true
-
-# 预留（尚未实现，目前不读取）：通过网页转发局域网里的面板（UPS 面板等自签名 https / http）。
-# 设计见仓库 docs/lan-proxy-plan.md。
-# lan_proxy:
-#   enabled: false
-#   targets:
-#     - id: ups
-#       name: UPS 面板
-#       url: https://192.168.1.20
-#       tls: fingerprint
-#       fingerprint: ""
-#       access: owner

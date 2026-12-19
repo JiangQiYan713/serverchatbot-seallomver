@@ -69,14 +69,14 @@ public final class RegisterCommand implements CommandExecutor {
         }
         BridgeConfig.RegistrationSettings settings = plugin.bridgeConfig().registration();
         if (!settings.condition().isEmpty()) {
-            if (!plugin.placeholderApiState().equals("已启用")) {
+            if (!plugin.placeholders().state().equals("已启用")) {
                 say(player, "服务器未启用 PlaceholderAPI，无法检查申请条件，请联系服务器 owner。", NamedTextColor.RED);
                 return;
             }
             boolean allowed;
             try {
                 allowed = Condition.parse(settings.condition())
-                        .test(token -> plugin.resolvePlaceholder(player, token));
+                        .test(token -> plugin.placeholders().resolveOne(player, token));
             } catch (RuntimeException error2) {
                 plugin.getLogger().warning("registration.condition 计算失败: " + error2);
                 allowed = false;

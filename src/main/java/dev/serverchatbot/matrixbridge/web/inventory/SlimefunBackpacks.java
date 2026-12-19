@@ -113,7 +113,7 @@ public final class SlimefunBackpacks {
             } catch (NoSuchMethodException noId) {
                 // some forks have no numeric id
             }
-            result.add("contents", ItemJson.slots(inventory.getContents(), plugin::plainLegacy));
+            result.add("contents", ItemJson.slots(inventory.getContents(), dev.serverchatbot.matrixbridge.placeholder.Placeholders::plainLegacy));
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
             result.addProperty("error", "这个 Slimefun 版本无法读取背包内容：" + reason(unsupported));
             plugin.getLogger().warning("读取 Slimefun 背包内容失败：" + reason(unsupported));

@@ -13,6 +13,7 @@ from ..export.store import ExportStore
 from ..heads.store import HeadStore
 from ..leaderboards.combo import ComboStore
 from ..leaderboards.store import LeaderboardStore
+from ..links.store import LinkStore
 from ..perf.store import PerfStore
 from ..settings.accounts import AccountStore
 from ..share.store import ShareStore
@@ -21,7 +22,7 @@ from .records import SCHEMA
 
 
 class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, ExportStore,
-               ShareStore, CssStore, LeaderboardStore, ComboStore, PerfStore,
+               ShareStore, CssStore, LeaderboardStore, ComboStore, PerfStore, LinkStore,
                BirthdayStore, HeadStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

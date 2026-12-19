@@ -29,8 +29,7 @@ public record ProxyConfig(
         Set<String> excluded,
         String matrixFormat,
         String relayFormat,
-        Set<String> inboundServers,
-        boolean skinLibrary
+        Set<String> inboundServers
 ) {
     private static final Pattern SERVER_ID = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
@@ -85,8 +84,7 @@ public record ProxyConfig(
                 groups, cross.getBoolean("default-group", true), lower(cross.getStringList("exclude")),
                 inbound.getString("matrix-format", "&b[Matrix] &f{sender}&7: &r{msg}"),
                 inbound.getString("relay-format", "&7{servername}-{playername}:{msg}"),
-                lower(inbound.getStringList("servers")),
-                root.getSection("website").getBoolean("skin-library", true));
+                lower(inbound.getStringList("servers")));
     }
 
     private static Duration seconds(Configuration section, String key, int fallback) {

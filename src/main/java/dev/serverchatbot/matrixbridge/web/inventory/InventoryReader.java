@@ -68,8 +68,8 @@ public final class InventoryReader {
             JsonObject inventories = new JsonObject();
             ItemStack[] main = loaded.getInventory().getContents();
             ItemStack[] ender = loaded.getEnderChest().getContents();
-            JsonArray mainJson = ItemJson.slots(main, plugin::plainLegacy);
-            JsonArray enderJson = ItemJson.slots(ender, plugin::plainLegacy);
+            JsonArray mainJson = ItemJson.slots(main, dev.serverchatbot.matrixbridge.placeholder.Placeholders::plainLegacy);
+            JsonArray enderJson = ItemJson.slots(ender, dev.serverchatbot.matrixbridge.placeholder.Placeholders::plainLegacy);
             if (backpacks != null && SlimefunBackpacks.available()) {
                 findBackpacks(mainJson, main, backpacks);
                 findBackpacks(enderJson, ender, backpacks);

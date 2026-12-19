@@ -1,15 +1,29 @@
 # Changelog
 
-## Unreleased
+## 2.12.0-beta.1 - 2026-12-19
 
-- module_MCwebsite 2.10.1:
+Pre-release. Shell and plugin 2.12.0-beta.1 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.1.
+
+**Not compatible with module_MCwebsite before 1.5.0** any more: the plugin no longer answers the requests
+only those used (`web.skin.library.list` / `add` / `remove`); `website.skin-library` is gone from both
+plugin configs. The proxy's `proxy.servers` (never used by the backend) is gone too.
+
+- Plugin: `MatrixBridgePlugin` split by job: `placeholder/Placeholders`, `format/OutboundRenderer` (and
+  `format/OutboundText`), `bridge/InboundMessages`, `bridge/ControlMessages`, `bridge/OutageNotices`,
+  `bridge/Features`. No change in behaviour.
+- module_MCwebsite 2.11.0-beta.1:
+  - 其他功能 widget: owner-set buttons that open LAN panels (UPS …) in a new tab through the website
+    (`/lan/<session key>/<random name>/…`; LAN addresses only; self-signed https accepted; sandboxed by
+    default, per button; WebSockets; cookies and redirects kept under the button; audit `links.*`).
   - 多服运算排行榜: a board changed or deleted while it was being worked out no longer gets the old formula's
     result saved; names must be unique and not a bare number (jcoin's `combo` condition finds boards by id or name).
   - 服务器性能历史: old samples expire after `performance.keep_days` also while sampling is turned off.
   - Removed code nothing called any more (the 1.4 server skin records, the old server drop-down, …).
-  - `lan_proxy` reserved for forwarding LAN panels (not implemented; see docs/lan-proxy-plan.md).
 - `--fake` module 1.1.0: answers `web.perf`.
-- docs/ARCHITECTURE.md: where everything lives and what to change for common additions.
+- Backend tests renamed by feature (`test_shell_*`, `test_mcserver_*`, `test_web_*`, `test_jcoin_*`, `test_social_*`).
+- docs: ARCHITECTURE.md (where everything lives, what to change for common additions), lan-panels.md;
+  protocol.zh-CN.md had an old half copy in front of the current text; both protocol documents list the
+  requests added since 2.2.0.
 
 ## 2.11.0 - 2026-12-18
 

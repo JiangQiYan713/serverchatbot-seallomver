@@ -32,7 +32,6 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code plugins/}: web.plugins (every plugin, version, enabled);</li>
  *   <li>{@code pack/}: web.pack.list, web.pack.read (resource packs for item icons);</li>
  *   <li>{@code leaderboard/}: web.leaderboards (ajLeaderboards boards, top entries, the player's rank);</li>
- *   <li>{@code skin/}: also web.skin.library.list / add / remove (SkinsRestorer custom skins).</li>
  * </ul>
  */
 public final class WebRequestHandler {
@@ -98,9 +97,6 @@ public final class WebRequestHandler {
             case "web.plugins" -> sync(requestId, PluginReport::report);
             case "web.pack.list" -> async(requestId, () -> packs.list());
             case "web.pack.read" -> async(requestId, () -> packs.read(data));
-            case "web.skin.library.list" -> skins.library(requestId);
-            case "web.skin.library.add" -> skins.addToLibrary(requestId, data);
-            case "web.skin.library.remove" -> skins.removeFromLibrary(requestId, data);
             case "web.skin.current" -> skins.current(requestId, data);
             case "web.skin.apply" -> skins.apply(requestId, data);
             case "web.skin.of" -> skins.of(requestId, data);

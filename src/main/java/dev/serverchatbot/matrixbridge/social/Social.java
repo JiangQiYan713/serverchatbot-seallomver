@@ -84,7 +84,7 @@ public final class Social implements Listener {
     }
 
     /** Server thread. {@code line}: the chat line as rendered by the bridge's chat format. */
-    public void chat(Player player, Component message, MatrixBridgePlugin.OutboundText line) {
+    public void chat(Player player, Component message, dev.serverchatbot.matrixbridge.format.OutboundText line) {
         if (!chat) {
             return;
         }

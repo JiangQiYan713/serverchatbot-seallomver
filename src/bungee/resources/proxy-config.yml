@@ -63,7 +63,3 @@ inbound:
   relay-format: "&7{servername}-{playername}:{msg}"
   # 只发给这些子服的玩家（空 = 全部子服）
   servers: []
-
-website:
-  # 允许网页修改代理上 SkinsRestorer 的服务器皮肤库
-  skin-library: true

@@ -9,6 +9,7 @@ import { renderExport } from "./export.js";
 import { renderFeedback } from "./feedback.js";
 import { renderInventories, renderOwnInventory } from "./inventory.js";
 import { renderLeaderboard } from "./leaderboard.js";
+import { renderLinks } from "./links.js";
 import { renderMap } from "./map.js";
 import { renderPerf } from "./perf.js";
 import { renderPlugins } from "./plugins.js";
@@ -32,6 +33,7 @@ export const RENDERERS = {
   feedback: renderFeedback,
   leaderboard: renderLeaderboard,
   perf: renderPerf,
+  links: renderLinks,
   birthday: renderBirthday,
   birthdays: renderBirthdayAdmin,
 };

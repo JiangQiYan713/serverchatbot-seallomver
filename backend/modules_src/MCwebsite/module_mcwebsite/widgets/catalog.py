@@ -50,6 +50,8 @@ WIDGETS: tuple[Widget, ...] = (
            description="网页排行（代币等）、各服务器 ajLeaderboards 和跑酷的排行榜：前几名、我的名次、完整榜单", extras=("op",), min_w=3, min_h=3, w=5, h=5),
     Widget("birthday", "生日", "player", description="设置自己的生日；生日当天网页特效和游戏内祝福，最近过生日的玩家",
            extras=("op",), min_w=3, min_h=3, w=4, h=4),
+    Widget("links", "其他功能", "player", description="打开服主设置的局域网面板（UPS 等），在新标签页里打开",
+           extras=("owner",), min_w=3, min_h=2, w=4, h=3),
     Widget("perf", "服务器性能历史", "op", description="TPS、MSPT、CPU、内存、实体、区块、在线人数、延迟、存储的历史曲线（只能看自己有 OP 的服务器）",
            min_w=5, min_h=4, w=7, h=5),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),

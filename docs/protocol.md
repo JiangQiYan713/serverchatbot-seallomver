@@ -247,9 +247,7 @@ The backend filters `player_join` / `player_quit`, `player_death` and `player_ad
 | `web.leaderboards` (1.5.0) | `player` (empty for guests), `type` (`alltime` / `hourly` / `daily` / `weekly` / `monthly` / `yearly`), `top` (≤ 20) | `plugin`, `type`, `total`, `boards`: `{board, top: [{position, name, uuid, score, pretty, formatted, time}], me, error}`: every ajLeaderboards board (read off the server thread) |
 | `web.birthday` (2.0.0-alpha.1) | `player`, `title`, `subtitle`, `message`, `announce` (`&` colours; empty = not sent) | `online`: whether the player was greeted (title, message, particles, sound; `announce` goes to everyone online) |
 | `web.overview` (2.0.0-alpha.1) | — | adds `crossVersion` when a cross-version plugin is installed: `plugins` (name → version), `min`, `max`, `versions` (ViaVersion's supported client versions), `error` |
-| `web.skin.library.list` | — | `skins`: `{name, url, variant}` (SkinsRestorer custom skins; not used by the website since 1.5.0) |
-| `web.skin.library.add` | `name` (`[a-z0-9_-]{2,24}`), `png` (base64), `variant` | `name`, `url`, `variant`; error when the name is taken or the texture equals another custom skin. Refused when `website.skin-library: false` |
-| `web.skin.library.remove` | `name` | `name`, `removed` |
+| ~~`web.skin.library.list` / `add` / `remove`~~ | — | no longer handled since plugin 2.12.0 (unused by the website since 1.5.0, which keeps its own skin library) |
 
 ## 2.0.0-alpha.2 additions
 
@@ -281,3 +279,16 @@ Events from the plugin (envelope types, sent with `sendControl`, no `ack`):
 | `social_join` | `player`, `uuid`, `skinTexture`? |
 
 module_MCserver 1.5.0 passes message types with a registered prefix to other modules: `minecraft.add_event_listener("social_", callback)` → `await callback(server_id, type, payload)`. Plugins that answer `social.*` add `social` to `hello.features`.
+
+## Added 2.2.0 – 2.11.0
+
+| `action` | `data` | Result |
+|---|---|---|
+| `web.groups` (2.7.2; proxy too) | `player` | `installed`, `found`, `primary`, `prefix`?, `groups`: `{name, displayName}` (LuckPerms) |
+| `web.leaderboard.page` (2.8.0) | `board`, `type` (`alltime` / `hourly` / `daily` / `weekly` / `monthly` / `yearly`), `offset`, `limit` (≤ 500 since 2.11.0, ≤ 50 before) | `rows`: `{position, name, score, pretty}`, `hasMore` (ajLeaderboards, offline players included) |
+| `web.parkour` (2.8.0) | `player`, `top`; or `course`, `offset`, `limit` | `boards`: `{board, top, me?}` per course; with `course`: `rows`, `hasMore` (Parkour by A5H73Y, best times) |
+| `web.perf` (2.11.0) | — | `tps`, `mspt`, `cpuProcess`, `cpuSystem`, `cores`, `memUsedMb`, `memMaxMb`, `entities`, `chunks`, `players`, `pingAvg`, `pingMax`, `diskUsedGb`, `diskTotalGb`, `worldsGb` |
+
+Newer `hello.features`: `web_register` (web registration), `bridge_policy` (backend chat settings), `proxied` / `proxied_chat` (a sub-server behind a proxy that sends its own chat, 2.10.0), `web_perf` (2.11.0).
+
+Removed in 2.12.0: `web.skin.library.*` (see above) and the proxy's `proxy.servers` (the backend reads `subServers` from the proxy's `hello` / status messages).

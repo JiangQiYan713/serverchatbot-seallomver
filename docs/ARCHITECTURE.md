@@ -8,7 +8,7 @@
 | 部分 | 位置 | 语言 | 发布方式 |
 |---|---|---|---|
 | MC 插件（Paper 版 + 代理版，同一个 jar） | `src/` | Java 21，Gradle | `vX` 发布里的 `matrix-chat-bridge-X.jar` |
-| 后台外壳 | `backend/app/` | Python 3（Docker 镜像 3.13） | `vX` 发布里的 `matrix-chat-bridge-backend-X.zip` |
+| 后台外壳 | `backend/app/` | Python 3.11+ | `vX` 发布里的 `matrix-chat-bridge-backend-X.zip` |
 | 模块（模组） | `backend/modules_src/<名称>/` | Python + 网页 JS/CSS | 各自的 `module-<名称>-v<版本>` 发布 |
 
 插件和外壳共用版本号；模块各有版本号，`module.yml` 的 `min_shell` 写通过测试的最早外壳版本。
@@ -87,13 +87,16 @@
 **加一个配置项**
 1. 写进 `config_<模块>.example.yml` 并提高 `config_version`：外壳（`app/config/upgrade.py`）会把旧配置缺少的键连同注释从示例复制过去，
    不改用户已有的值；需要根据旧值推算新值的迁移（例如插件的 config-version）要另外写。
-2. MCwebsite 在 `config/options.py` 读取并给默认值；`tests/test_152.py` 检查示例配置能被读取。
+2. MCwebsite 在 `config/options.py` 读取并给默认值；`tests/test_web_birthdays_css_review.py`（`PureTest.test_example_config`）检查示例配置能被读取。
 
 **加一个代币任务条件**：`jcoin/conditions.py`（语法、描述）、`module.py` 的 `evaluate`、`health.py` 的 `MODULES`/插件依赖、`web.py` 的帮助。
 
 ## 6. 测试与发布
 
-- 后台：在 `backend/` 下 `python -m unittest discover -s tests`。测试文件按引入的版本命名（`test_2110.py` = 2.11.0），
+- 后台：在 `backend/` 下 `python -m unittest discover -s tests`。测试文件按功能命名：
+  `test_shell_*`（外壳）、`test_mcserver_*`、`test_web_*`（MCwebsite）、`test_jcoin_*`、`test_social_*`、`test_module_game`；
+  每个文件开头的说明写着它最早是哪个版本加的。网页测试大多继承 `test_web_basics.WebsiteTest`
+  （真实 HTTPS + 假的 Minecraft 服务）或 `test_web_roles_owner_social.Website210Test`（两台服务器、OP / owner / 玩家）。
   公共工具在 `tests/support.py`。
 - 插件：`./gradlew test shadowJar`。
 - 前端：`node --check`（文件复制成 `.mjs`）。
@@ -103,4 +106,4 @@
 ## 7. 预留接口
 
 - 多服运算排行榜写回游戏（跨服变量）：`WebsiteAPI.combo_score()` / `combo_boards()`。
-- 局域网面板转发（UPS 面板等）：设计见 [lan-proxy-plan.md](lan-proxy-plan.md)，配置名 `lan_proxy` 已保留。
+- 局域网面板转发（“其他功能”组件，2.11.0 已实现）：见 [lan-panels.md](lan-panels.md)，代码在 MCwebsite 的 `links/`。

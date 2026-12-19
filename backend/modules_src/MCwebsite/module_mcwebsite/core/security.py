@@ -54,8 +54,11 @@ class WebSecurity:
 
     @web.middleware
     async def _security_middleware(self, request: web.Request, handler: Handler) -> web.StreamResponse:
+        # /lan/…: a LAN panel forwarded as it is (links/routes.py), with its own forms and headers;
+        # it is reached with a per-session key in the URL, and this site's cookie is SameSite=Strict
+        panel = request.path.startswith("/lan/")
         try:
-            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not panel:
                 self._check_csrf(request)
             response = await handler(request)
         except ApiError as error:
@@ -63,6 +66,10 @@ class WebSecurity:
         except web.HTTPException as error:
             response = error
         headers = response.headers
+        if panel:
+            headers.setdefault("X-Content-Type-Options", "nosniff")
+            headers.setdefault("Referrer-Policy", "no-referrer")
+            return response
         headers.setdefault("Content-Security-Policy", CSP)
         headers.setdefault("X-Content-Type-Options", "nosniff")
         headers.setdefault("Referrer-Policy", "no-referrer")
