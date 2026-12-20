@@ -29,7 +29,10 @@ final class ProxyRequests {
 
     private final ProxyBridgePlugin plugin;
 
+    private final ProxyPerformance performance;
+
     ProxyRequests(ProxyBridgePlugin plugin) {
+        this.performance = new ProxyPerformance(plugin);
         this.plugin = plugin;
     }
 
@@ -65,6 +68,7 @@ final class ProxyRequests {
         }
         Action work = switch (action) {
             case "web.plugins" -> this::plugins;
+            case "web.perf" -> performance::sample;
             case "web.groups" -> () -> dev.serverchatbot.matrixbridge.web.player.LuckPermsGroups.of(installed("LuckPerms"), data);
             case "web.player" -> () -> player(data);
             case "web.skin.current" -> () -> {

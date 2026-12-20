@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import re
 from typing import Any, AsyncIterator
 from urllib.parse import urlsplit
@@ -36,11 +37,51 @@ ACCESS_NAMES = {"player": "玩家", "op": "OP", "owner": "owner"}
 MAX_LINKS = 30
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_HTML_BYTES = 8 * 1024 * 1024
+# 2.11.0-beta.3: the CSP is there for its sandbox only; any source (a panel may load its scripts or
+# styles from anywhere, and 'self' does not reliably match inside a sandbox)
 LAN_CSP = (
-    "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src * data: blob:; connect-src * ws: wss:; "
-    "style-src 'self' 'unsafe-inline'; font-src * data:; frame-ancestors 'self'; "
+    "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'; "
     "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 )
+MAX_CSS_BYTES = 4 * 1024 * 1024
+# 2.11.0-beta.3: absolute paths of the panel ("/static/app.css") point at this website's root, so they
+# are moved under the button's prefix: in its HTML and CSS here, and in what its scripts request by
+# PATH_SHIM (fetch, XHR, WebSocket, EventSource, window.open, history, element URLs)
+_HTML_URL = re.compile(rb"""(\s(?:src|href|action|poster|formaction|background|data)\s*=\s*["']?)/(?![/\\])""",
+                       re.IGNORECASE)
+_CSS_URL = re.compile(rb"""(url\(\s*["']?|@import\s+["'])/(?![/\\])""", re.IGNORECASE)
+_HEAD_TAGS = tuple(re.compile(tag, re.IGNORECASE) for tag in
+                   (rb"<head(?:\s[^>]*)?>", rb"<html(?:\s[^>]*)?>", rb"<!doctype[^>]*>"))
+PATH_SHIM = """<script>(function(){var P=%(prefix)s,I=%(isolate)s,H=location.protocol+'//'+location.host,
+WH=(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host;
+function f(u){if(u instanceof URL)u=u.href;if(typeof u!=='string')return u;
+if(u.charAt(0)==='/'&&u.charAt(1)!=='/'&&u.charCodeAt(1)!==92)return u.indexOf(P)===0?u:P+u.slice(1);
+for(var b of[H,WH]){if(u.indexOf(b+'/')===0){var r=u.slice(b.length);return r.indexOf(P)===0?u:b+P+r.slice(1)}}return u}
+function same(u){try{return new URL(u,location.href).host===location.host}catch(e){return false}}
+var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(i);
+else if(i&&i.url){var n=f(i.url);if(n!==i.url)i=new Request(n,i)}
+if(I&&same(typeof i==='string'?i:i.url)){o=Object.assign({},o||{});if(!o.credentials)o.credentials='include'}
+return F.call(this,i,o)};
+var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);a[1]=f(String(u));
+var r=O.apply(this,a);if(I&&same(a[1]))try{this.withCredentials=true}catch(e){}return r};
+function wrap(N,opt){var C=window[N];if(!C)return;var W=function(u,p){var x=f(String(u));
+if(opt&&I&&same(x))p=Object.assign({withCredentials:true},p||{});return p===undefined?new C(x):new C(x,p)};
+W.prototype=C.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){if(k in C)W[k]=C[k]});window[N]=W}
+wrap('WebSocket',false);wrap('EventSource',true);
+var WO=window.open;window.open=function(){var a=[].slice.call(arguments);if(a.length)a[0]=f(a[0]);return WO.apply(this,a)};
+['pushState','replaceState'].forEach(function(k){var h=history[k];history[k]=function(s,t,u){
+return u==null?h.call(this,s,t):h.call(this,s,t,f(String(u)))}});
+var A={src:1,href:1,action:1,poster:1,formaction:1,data:1,background:1},SA=Element.prototype.setAttribute;
+Element.prototype.setAttribute=function(n,v){if(A[String(n).toLowerCase()]&&typeof v==='string')v=f(v);return SA.call(this,n,v)};
+[['HTMLImageElement','src'],['HTMLScriptElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],
+['HTMLFormElement','action'],['HTMLIFrameElement','src'],['HTMLSourceElement','src'],['HTMLMediaElement','src'],
+['HTMLAreaElement','href'],['HTMLInputElement','src'],['HTMLButtonElement','formAction'],['HTMLEmbedElement','src'],
+['HTMLObjectElement','data']].forEach(function(x){try{var p=window[x[0]].prototype,d=Object.getOwnPropertyDescriptor(p,x[1]);
+if(d&&d.set)Object.defineProperty(p,x[1],{get:d.get,set:function(v){d.set.call(this,f(String(v)))},configurable:true,enumerable:d.enumerable})}catch(e){}});
+function fix(e){if(!e.getAttribute)return;for(var n in A){var v=e.getAttribute(n);if(v){var w=f(v);if(w!==v)SA.call(e,n,w)}}}
+new MutationObserver(function(l){l.forEach(function(m){m.addedNodes.forEach(function(e){if(e.nodeType!==1)return;fix(e);
+e.querySelectorAll('[src],[href],[action],[poster],[formaction],[data]').forEach(fix)})})})
+.observe(document.documentElement,{childList:true,subtree:true});})();</script>"""
 _KEY = re.compile(r"[0-9a-f]{32}")
 _SLUG = re.compile(r"[A-Za-z0-9_-]{8,24}")
 _PATH = re.compile(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,200}")
@@ -54,6 +95,7 @@ DROP_RESPONSE = HOP_BY_HOP | {"set-cookie", "location", "content-security-policy
                               "access-control-allow-credentials"}
 _COOKIE_PATH = re.compile(r";\s*path=[^;]*", re.IGNORECASE)
 _COOKIE_DOMAIN = re.compile(r";\s*domain=[^;]*", re.IGNORECASE)
+_COOKIE_SAMESITE = re.compile(r";\s*(?:samesite=[^;]*|secure)\s*(?=;|$)", re.IGNORECASE)
 
 
 def lan_address(host: str) -> str:
@@ -77,27 +119,60 @@ def target_origin(link: dict[str, Any]) -> str:
     return f"{link['scheme']}://{host}:{int(link['port'])}"
 
 
-def rewrite_cookie(value: str, prefix: str) -> str:
-    """A panel cookie kept under the button's prefix (never this site's root), without Domain."""
+def rewrite_cookie(value: str, prefix: str, isolate: bool = False) -> str:
+    """A panel cookie kept under the button's prefix (never this site's root), without Domain. An
+    isolated panel has an opaque origin, so its cookies are SameSite=None (else its requests and its
+    login form would go without them)."""
     path = "/"
     match = re.search(r";\s*path=([^;]*)", value, re.IGNORECASE)
     if match and match.group(1).strip().startswith("/"):
         path = match.group(1).strip()
     value = _COOKIE_DOMAIN.sub("", _COOKIE_PATH.sub("", value))
+    if isolate:
+        value = _COOKIE_SAMESITE.sub("", value) + "; SameSite=None; Secure"
     return f"{value}; Path={prefix.rstrip('/')}{path}"
 
 
-def rewrite_location(value: str, origin: str, base: str, prefix: str) -> str:
-    """Redirects to the panel's own address (or an absolute path on it) stay inside the prefix."""
+def rewrite_location(value: str, origin: str, prefix: str) -> str:
+    """Redirects to the panel's own address (or an absolute path on it) stay inside the prefix
+    (2.11.0-beta.3: /lan/<key>/<slug>/x is the panel's /x)."""
     if value.startswith(origin):
         value = value[len(origin):] or "/"
     elif re.match(r"^[a-z][a-z0-9+.-]*://", value, re.IGNORECASE) or value.startswith("//"):
         return value      # another site: leave it
     if not value.startswith("/"):
         return value      # relative: the browser resolves it inside the prefix already
-    if base != "/" and value.startswith(base):
-        value = "/" + value[len(base):]
     return prefix.rstrip("/") + value
+
+
+def rewrite_html(body: bytes, prefix: str, isolate: bool) -> bytes:
+    """Absolute paths in the panel's page moved under the prefix, and the scripts that do the same
+    for what the page asks for later (plus, isolated, in-memory cookies and storage)."""
+    body = _prefixed(_CSS_URL, _prefixed(_HTML_URL, body, prefix), prefix)
+    shim = (PATH_SHIM % {"prefix": json.dumps(prefix), "isolate": "true" if isolate else "false"}).replace("\n", "")
+    shim_bytes = shim.encode() + (SANDBOX_SHIM if isolate else b"")
+    at = 0
+    for tag in _HEAD_TAGS:     # after <head>, else after <html>, else after the doctype
+        match = tag.search(body, 0, 4096)
+        if match:
+            at = match.end()
+            break
+    return body[:at] + shim_bytes + body[at:]
+
+
+def rewrite_css(body: bytes, prefix: str) -> bytes:
+    return _prefixed(_CSS_URL, body, prefix)
+
+
+def _prefixed(pattern: re.Pattern[bytes], body: bytes, prefix: str) -> bytes:
+    """Each absolute path the pattern finds, moved under the prefix (once)."""
+    tail = prefix.encode()[1:]
+
+    def move(match: re.Match[bytes]) -> bytes:
+        if body.startswith(tail, match.end()):
+            return match.group(0)
+        return match.group(1) + prefix.encode()
+    return pattern.sub(move, body)
 
 
 class LinkRoutes:
@@ -145,7 +220,7 @@ class LinkRoutes:
 
     def _link_view(self, session: Session, link: dict[str, Any], key: str) -> dict[str, Any]:
         view = {"id": link["id"], "label": link["label"], "description": link["description"],
-                "url": f"/lan/{key}/{link['slug']}/", "access": link["access"],
+                "url": f"/lan/{key}/{link['slug']}{link['path']}", "access": link["access"],
                 "accessName": ACCESS_NAMES.get(link["access"], link["access"])}
         if session.owner:   # the LAN address: owners only
             view.update(scheme=link["scheme"], host=link["host"], port=link["port"], path=link["path"],
@@ -232,8 +307,8 @@ class LinkRoutes:
 
     async def lan_redirect(self, request: web.Request) -> web.StreamResponse:
         """/lan/<key>/<slug> → …/ so the panel's relative links resolve under it."""
-        self._lan_target(request)
-        raise web.HTTPFound(f"/lan/{request.match_info['key']}/{request.match_info['slug']}/")
+        _session, link, prefix = self._lan_target(request)
+        raise web.HTTPFound(prefix.rstrip("/") + link["path"])
 
     async def lan_proxy(self, request: web.Request) -> web.StreamResponse:
         session, link, prefix = self._lan_target(request)
@@ -241,10 +316,12 @@ class LinkRoutes:
         if ".." in tail.split("/"):
             raise web.HTTPNotFound()
         origin = target_origin(link)
-        url = origin + link["path"] + tail + (("?" + request.query_string) if request.query_string else "")
+        # 2.11.0-beta.3: /lan/<key>/<slug>/x is the panel's /x (the button's path is only where it opens),
+        # so the panel's absolute paths work once moved under the prefix
+        url = origin + "/" + tail + (("?" + request.query_string) if request.query_string else "")
         if urlsplit(url).netloc != urlsplit(origin).netloc:
             raise web.HTTPNotFound()
-        if request.method == "GET" and not tail and not request.query_string:
+        if request.method == "GET" and "/" + tail == link["path"] and not request.query_string:
             self.store.audit(session.name, session.role, "links.open", ip=self.client_ip(request),
                              detail={"id": link["id"], "label": link["label"]})
         headers = {name: value for name, value in request.headers.items() if name.lower() not in DROP_REQUEST
@@ -256,6 +333,12 @@ class LinkRoutes:
             headers["Cookie"] = "; ".join(cookies)
         if request.headers.get("Origin"):
             headers["Origin"] = origin
+        referer = request.headers.get("Referer", "")
+        at = referer.find(prefix)
+        if at >= 0:
+            headers["Referer"] = origin + "/" + referer[at + len(prefix):]   # some panels check it (CSRF)
+        if link["isolate"] and request.method == "OPTIONS" and request.headers.get("Access-Control-Request-Method"):
+            return self._lan_preflight(request)
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._lan_websocket(request, url, headers)
         body = await self._lan_body(request)
@@ -269,6 +352,23 @@ class LinkRoutes:
             return await self._lan_response(request, upstream, link, origin, prefix)
         finally:
             upstream.release()
+
+    @staticmethod
+    def _cors(request: web.Request, headers: Any) -> None:
+        """An isolated panel has an opaque origin ("null"): its own requests are cross-origin, with cookies."""
+        requested = request.headers.get("Origin")
+        headers["Access-Control-Allow-Origin"] = requested or "*"
+        if requested:
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
+
+    def _lan_preflight(self, request: web.Request) -> web.StreamResponse:
+        headers: dict[str, str] = {"Access-Control-Allow-Methods": request.headers["Access-Control-Request-Method"],
+                                   "Access-Control-Max-Age": "600"}
+        if request.headers.get("Access-Control-Request-Headers"):
+            headers["Access-Control-Allow-Headers"] = request.headers["Access-Control-Request-Headers"]
+        self._cors(request, headers)
+        return web.Response(status=204, headers=headers)
 
     async def _lan_body(self, request: web.Request) -> bytes | None:
         if not request.body_exists:
@@ -285,30 +385,32 @@ class LinkRoutes:
                             origin: str, prefix: str) -> web.StreamResponse:
         headers = {name: value for name, value in upstream.headers.items() if name.lower() not in DROP_RESPONSE}
         if "Location" in upstream.headers:
-            headers["Location"] = rewrite_location(upstream.headers["Location"], origin, link["path"], prefix)
+            headers["Location"] = rewrite_location(upstream.headers["Location"], origin, prefix)
         if link["isolate"]:
             headers["Content-Security-Policy"] = LAN_CSP
-            headers["Access-Control-Allow-Origin"] = "*"    # the sandboxed page has its own (opaque) origin
+            self._cors(request, headers)
         else:
             for name in ("Content-Security-Policy", "X-Frame-Options"):
                 if name in upstream.headers:
                     headers[name] = upstream.headers[name]
-        headers.setdefault("Referrer-Policy", "no-referrer")   # the key in the URL never leaves
-        html = link["isolate"] and upstream.headers.get("Content-Type", "").startswith("text/html")
+        headers["Referrer-Policy"] = "same-origin"   # the key in the URL never leaves this site
+        kind = upstream.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        css = kind == "text/css" or (urlsplit(str(request.rel_url)).path.endswith(".css") and kind in ("", "text/plain"))
+        html = kind in ("text/html", "application/xhtml+xml")
         response: web.StreamResponse
-        if html:
-            body = await self._lan_read(upstream, MAX_HTML_BYTES)
-            lower = body[:4096].lower()
-            at = lower.find(b"<head>")
-            at = at + len(b"<head>") if at >= 0 else 0
-            response = web.Response(body=body[:at] + SANDBOX_SHIM + body[at:], status=upstream.status, headers=headers)
+        if html or css:
+            body = await self._lan_read(upstream, MAX_HTML_BYTES if html else MAX_CSS_BYTES)
+            body = rewrite_html(body, prefix, link["isolate"]) if html else rewrite_css(body, prefix)
+            if css and kind != "text/css":
+                headers["Content-Type"] = "text/css"
+            response = web.Response(body=body, status=upstream.status, headers=headers)
         else:
             response = web.StreamResponse(status=upstream.status, headers=headers)
             if upstream.content_length is not None:
                 response.content_length = upstream.content_length
         for value in upstream.headers.getall("Set-Cookie", []):
-            response.headers.add("Set-Cookie", rewrite_cookie(value, prefix))
-        if html:
+            response.headers.add("Set-Cookie", rewrite_cookie(value, prefix, link["isolate"]))
+        if html or css:
             return response
         await response.prepare(request)
         async for chunk in upstream.content.iter_chunked(65_536):

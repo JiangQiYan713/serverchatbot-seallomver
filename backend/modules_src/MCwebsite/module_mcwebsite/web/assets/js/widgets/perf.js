@@ -1,6 +1,8 @@
 // 服务器性能历史（2.10.0，OP 组件）：顶栏是服务器标签（没有 OP 的服务器灰色、不能点），左边是查询列表
 // （TPS / MSPT / CPU / 内存 / 实体 / 区块 / 在线人数 / 延迟 / 存储），右边是所选项目的曲线图。
 // 后台每隔一段时间向各服务器取一次数据（config_MCwebsite.yml 的 performance）。
+// 2.11.0-beta.3：三种标签页各有自己的查询列表——游戏服、BungeeCord 代理（玩家、子服、代理到子服的延迟）、
+// 机器人后台本身（只有 owner 看得到：线路检测、连接的服务器、进程 CPU / 内存、程序和数据占用的空间）。
 "use strict";
 import { api, el, pref, serverTabs, setPref } from "../core.js";
 
@@ -90,8 +92,13 @@ function chart(points, metric, since, until) {
 }
 
 export function renderPerf(data) {
-  const metrics = data.metrics;
-  let metric = pref("perf.metric") in metrics ? pref("perf.metric") : "tps";
+  const metricsOf = (s) => data.metrics[(s && s.kind) || "server"] || data.metrics.server;
+  let metrics = metricsOf(null);
+  const pickMetric = (s) => {
+    const saved = pref(`perf.metric.${(s && s.kind) || "server"}`) || pref("perf.metric");
+    return saved in metrics ? saved : Object.keys(metrics)[0];
+  };
+  let metric = pickMetric(null);
   let range = data.ranges.includes(pref("perf.range")) ? pref("perf.range") : "24h";
   let server = null;
   let answer = null;
@@ -108,14 +115,15 @@ export function renderPerf(data) {
       const first = Object.keys(m.series)[0];
       return el("li", {}, el("button", {
         type: "button", role: "option", "aria-selected": String(id === metric), class: "perf-metric" + (id === metric ? " active" : ""),
-        onclick: () => { metric = id; setPref("perf.metric", id); drawList(); drawChart(); },
+        onclick: () => { metric = id; setPref(`perf.metric.${(server && server.kind) || "server"}`, id); drawList(); drawChart(); },
       }, el("span", { text: m.label }), el("span", { class: "muted small", text: answer ? fmt(latest(first), m.unit) : "" })));
     }));
   }
   function drawChart() {
     if (!answer) { right.replaceChildren(); return; }
     const m = metrics[metric];
-    right.replaceChildren(el("h4", { text: m.label + (m.unit ? `（${m.unit}）` : "") }), chart(answer.points, m, answer.since, answer.until));
+    right.replaceChildren(...[el("h4", { text: m.label + (m.unit ? `（${m.unit}）` : "") }),
+      m.note ? el("p", { class: "muted small", text: m.note }) : null, chart(answer.points, m, answer.since, answer.until)].filter(Boolean));
   }
   async function load() {
     if (!server) return;
@@ -135,9 +143,17 @@ export function renderPerf(data) {
       type: "button", class: "tab" + (value === range ? " active" : ""), text: { "1h": "1 小时", "6h": "6 小时", "24h": "24 小时", "7d": "7 天", "30d": "30 天" }[value] || value,
       onclick: (event) => { range = value; setPref("perf.range", value); for (const b of ranges.children) b.classList.toggle("active", b === event.target); load(); },
     })));
-  const tabsList = data.servers.map((s) => ({ ...s, disabled: !s.ops ? "你不是这台服务器的 OP" : !s.supported && !s.last ? "这台服务器的插件太旧（需要 2.11.0+）" : "" }));
+  const tabsList = data.servers.map((s) => ({ ...s, disabled: !s.ops ? "你不是这台服务器的 OP"
+    : !s.supported && !s.last ? (s.kind === "proxy" ? "代理上的插件太旧（需要 2.12.0-beta.3+）" : "这台服务器的插件太旧（需要 2.11.0+）") : "" }));
   if (!tabsList.length) return el("p", { class: "muted", text: "还没有能提供性能数据的服务器（需要 2.11.0 或更新的 MC 插件）。" });
-  const tabs = serverTabs(tabsList, (picked) => { server = picked; load(); }, { prefKey: "perf.server", label: "服务器" });
+  const tabs = serverTabs(tabsList, (picked) => {
+    server = picked;
+    metrics = metricsOf(picked);
+    metric = pickMetric(picked);
+    answer = null;
+    drawList();
+    load();
+  }, { prefKey: "perf.server", label: "服务器" });
   const usable = tabsList.some((s) => !s.disabled);
   drawList();
   return el("div", { class: "perf" }, tabs.node,

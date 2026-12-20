@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.12.0-beta.3 - 2026-12-20
+
+Pre-release. Shell and plugin 2.12.0-beta.3 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.3,
+module_social 1.8.1-beta.1.
+
+- Fix: 其他功能 LAN panels (UPS …) showed only text, without backgrounds or working buttons. Panels use
+  paths from their root (`/static/…`, `fetch("/api/…")`), which pointed at the website instead of the panel.
+  - `/lan/<key>/<name>/x` now maps to the panel's `/x`; the button's path is the start page.
+  - Root paths in HTML and CSS are rewritten, and an injected script moves `fetch`, XHR, WebSocket,
+    EventSource, `window.open`, `history` and URL attributes set by scripts under the button.
+  - CSS served as `text/plain` is sent as `text/css`; no `nosniff` under `/lan/`.
+  - Isolated panels: their cookies get `SameSite=None; Secure` and same-panel requests carry them
+    (CORS with credentials, preflight answered), so logins work in the sandbox.
+- Phones (≤ 720 px): widgets are one column in the tab's own phone order and size to their content
+  (no PC widths and heights); a strip on the right is left free for scrolling the page. Editing on a phone
+  only changes the order and which widgets are in the tab (`order` in the tab's layout); PC positions
+  and sizes stay. Narrow-screen fixes for tables, the map, jcoin progress, social privacy and chats.
+- Map: the Residence list opens from a 领地 button as a dialog. "+n" in 成员 / 我的权限 expands on click
+  (the hover version flickered). Flags set to false show red, true ones green, as in the game
+  (plugin 2.12.0-beta.3 sends `denied`; older plugins only the green ones).
+- 服务器性能历史: each kind of tab has its own list.
+  - BungeeCord proxies (plugin 2.12.0-beta.3, `web.perf` on the proxy): players and their ping,
+    sub-servers reachable / total and the proxy's ping to them, CPU, memory, disk and the proxy folder.
+  - 机器人后台 (owners only): Matrix latency of the route in use and of each probe target, working /
+    total routes (`network.route_selection`), connected MC servers, process / machine CPU and memory, disk,
+    and the space taken by the program, modules, data, configs and logs (measured every 30 minutes).
+- Shell: `ModuleContext.layout` (read-only) for modules that need the backend's folders.
+
 ## 2.12.0-beta.2 - 2026-12-19
 
 Pre-release. Shell and plugin 2.12.0-beta.2 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.2.

@@ -2,10 +2,12 @@
 // 只加载“已放进标签页 + 该标签页正在显示”的组件；每个组件加载时显示进度条。
 "use strict";
 import { apiWithProgress, el, me, progressBar, tierTag } from "./core.js";
-import { COLUMNS, rows } from "./layout.js";
+import { COLUMNS, mobileOrder, rows } from "./layout.js";
 import { RENDERERS } from "./widgets/index.js";
 
 export const SHARE_TAB = "share";
+// 手机（2.11.0-beta.3）：组件排成一列，只按顺序排、高度跟着内容走，不用电脑上的位置和长宽（和 style.css 的断点一致）
+export const narrow = window.matchMedia("(max-width: 720px)");
 export const view = { tab: "", editing: false };
 
 export function renderAccount() {
@@ -124,8 +126,10 @@ export function renderBoard(layout, tabId) {
     return;
   }
   const grid = board(items);
+  const order = mobileOrder(tab, items);
   for (const item of items) {
     const { card, body } = cardFrame(known.get(item.id), item, layout);
+    card.style.order = String(order.indexOf(item));   // 只影响手机上的一列（电脑上按格子定位）
     const kept = loaded.get(item.id);
     if (kept) { kept.inert = false; body.replaceWith(kept); } else loadWidget(item.id, body);
     grid.append(card);

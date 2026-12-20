@@ -72,6 +72,16 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
     private ScheduledTask pingTask;
     private volatile NetworkLayout layout;
 
+    /** 2.12.0-beta.3: the sub-servers' last ping results (name → milliseconds, null when unreachable), for web.perf. */
+    Map<String, Long> subServerPings() {
+        Map<String, Long> result = new java.util.TreeMap<>();
+        for (String name : getProxy().getServers().keySet()) {
+            Reachability reach = reachability.get(name);
+            result.put(name, reach != null && reach.ok() ? reach.millis() : null);
+        }
+        return result;
+    }
+
     private record Reachability(boolean ok, long millis, String error) {
     }
     private volatile ProxyConfig config;
@@ -169,6 +179,7 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
         features.add("module_request");
         features.add("social");
         features.add("proxy");
+        features.add("web_perf");   // 2.12.0-beta.3: the proxy's own 服务器性能历史 (players, sub-servers, ping)
         hello.add("features", features);
         hello.add("integrations", requests.integrations());
         hello.add("subServers", subServers());

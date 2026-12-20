@@ -40,6 +40,14 @@ export function freeSpot(items, w, h) {
   return { x: 0, y: Math.max(0, ...items.map((i) => i.y + i.h)) };
 }
 
+// 手机上的顺序（2.11.0-beta.3）：在手机上调过就按 tab.order，没调过（或后来新加的）按电脑上的位置（从上到下、从左到右）
+export function mobileOrder(tab, items) {
+  const byPlace = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
+  const order = Array.isArray(tab.order) ? tab.order : [];
+  const listed = order.map((id) => items.find((item) => item.id === id)).filter(Boolean);
+  return [...listed, ...byPlace.filter((item) => !listed.includes(item))];
+}
+
 export function rows(items) {
   return Math.max(0, ...items.map((item) => item.y + item.h));
 }
@@ -79,7 +87,9 @@ export function normaliseLocal(saved, fallback) {
         widgets.push({ id: item.id, w, h, x: Math.max(0, Math.min(COLUMNS - w, Number(item.x) || 0)),
           y: Math.max(0, Number(item.y) || 0), gap: typeof item.gap === "boolean" ? item.gap : null });
       }
-      tabs.push({ id: tab.id, name: String(tab.name || "未命名").slice(0, 16), hidden: tab.hidden === true, widgets: resolve(widgets) });
+      const entry = { id: tab.id, name: String(tab.name || "未命名").slice(0, 16), hidden: tab.hidden === true, widgets: resolve(widgets) };
+      if (Array.isArray(tab.order)) entry.order = [...new Set(tab.order.filter((id) => widgets.some((w) => w.id === id)))];
+      tabs.push(entry);
     }
     if (tabs.length) {
       result.layout = { tabs, gap: layout.gap !== false, share: { hidden: !!(layout.share && layout.share.hidden) } };

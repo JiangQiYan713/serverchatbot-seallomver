@@ -136,6 +136,7 @@ class MapRoutes:
                 "name": str(raw.get("name", ""))[:64], "owner": str(raw.get("owner", ""))[:32],
                 "members": [str(m)[:36] for m in (raw.get("members") or [])][:200],
                 "flags": [str(f)[:32] for f in (raw.get("flags") or [])][:100],
+                "denied": [str(f)[:32] for f in (raw.get("denied") or [])][:100],   # plugin 2.12.0-beta.3+
                 "mine": bool(raw.get("mine")), "member": bool(raw.get("member")),
                 "world": str(raw.get("world", ""))[:64], "dimension": str(raw.get("dimension", ""))[:16],
                 "min": raw.get("min") if isinstance(raw.get("min"), dict) else None,

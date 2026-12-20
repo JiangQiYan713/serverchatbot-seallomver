@@ -4,8 +4,8 @@
 // 点顶栏右上角按钮进入，再点一次保存并使用。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, confirmDialog, el, me } from "./core.js";
-import { SHARE_TAB, board, cardFrame, keepLoaded, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
-import { COLUMNS, freeSpot, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
+import { SHARE_TAB, board, cardFrame, keepLoaded, narrow, placeCard, renderTabsBar, shareVisible, view, widgetBody } from "./dashboard.js";
+import { COLUMNS, freeSpot, mobileOrder, newTabId, resolve, rows, unassigned, widgetInfo } from "./layout.js";
 
 let draft = null;
 let onFinish = null;
@@ -73,7 +73,39 @@ function pick(tabId) {
 function draw() {
   renderTabsBar(draft.layout, pick);
   const tab = activeTab();
-  document.getElementById("app").replaceChildren(panel(tab), tab ? editBoard(tab) : el("p", { class: "muted", text: "先新建一个标签页。" }));
+  document.getElementById("app").replaceChildren(panel(tab),
+    !tab ? el("p", { class: "muted", text: "先新建一个标签页。" }) : narrow.matches ? mobileList(tab) : editBoard(tab));
+}
+
+export function redrawDesign() {
+  if (draft) draw();
+}
+
+// 手机上的组件箱（2.11.0-beta.3）：只排顺序、放进 / 移出组件；电脑上的位置和长宽不变（新放进的组件在电脑上排到空位）
+function mobileList(tab) {
+  const known = new Map(me.widgets.map((w) => [w.id, w]));
+  tab.widgets = tab.widgets.filter((item) => known.has(item.id));
+  const order = mobileOrder(tab, tab.widgets);
+  if (!order.length) return el("p", { class: "muted", text: `“${tab.name}”里还没有组件。点上面“未分配的组件”放进来。` });
+  const move = (index, delta) => () => {
+    const ids = order.map((item) => item.id);
+    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+    tab.order = ids;
+    draw();
+  };
+  return el("ol", { class: "mobile-order" }, ...order.map((item, index) => {
+    const widget = known.get(item.id);
+    return el("li", {},
+      el("span", { class: "mobile-order-name" }, el("strong", { text: widget.title }), el("span", { class: "muted small", text: widget.description })),
+      el("span", { class: "row gap" },
+        el("button", { type: "button", class: "ghost small", text: "↑", "aria-label": "上移", disabled: index ? null : "", onclick: move(index, -1) }),
+        el("button", { type: "button", class: "ghost small", text: "↓", "aria-label": "下移", disabled: index < order.length - 1 ? null : "", onclick: move(index, 1) }),
+        el("button", { type: "button", class: "ghost small danger", text: "移除", title: "移出这个标签页（回到未分配）", onclick: () => {
+          tab.widgets.splice(tab.widgets.indexOf(item), 1);
+          if (tab.order) tab.order = tab.order.filter((id) => id !== item.id);
+          draw();
+        } })));
+  }));
 }
 
 // ------------------------------------------------------------------ panel
@@ -140,8 +172,10 @@ function palette(tab) {
     type: "button", class: "chip", title: widget.description,
     text: `＋ ${widget.title}`,
     onclick: () => {
+      const before = mobileOrder(tab, tab.widgets).map((item) => item.id);
       const spot = freeSpot(tab.widgets, widget.w, widget.h);
       tab.widgets.push({ id: widget.id, x: spot.x, y: spot.y, w: widget.w, h: widget.h, gap: null });
+      if (narrow.matches) tab.order = [...before, widget.id];   // 手机上放进来的排在最后
       draw();
     },
   })));
@@ -159,7 +193,9 @@ function panel(tab) {
     el("div", { class: "design-grid" },
       section("标签页", ...tabRows()),
       section(tab ? `未分配的组件（点击放进“${tab.name}”）` : "未分配的组件", palette(tab),
-        el("p", { class: "muted small", text: "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。外观在“自定义 CSS”组件里，退出登录在“会话管理”组件里。" }))));
+        el("p", { class: "muted small", text: narrow.matches
+          ? "手机上组件排成一列：这里只调整顺序和放进 / 移出组件，电脑上的位置和大小不会改变。"
+          : "每个组件只能放在一个标签页里。拖动组件标题栏移动位置，拖动右下角改变大小；组件之间不会重叠。外观在“自定义 CSS”组件里，退出登录在“会话管理”组件里。" }))));
 }
 
 // ------------------------------------------------------------------ board

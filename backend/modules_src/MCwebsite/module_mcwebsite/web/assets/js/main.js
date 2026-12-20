@@ -2,8 +2,8 @@
 // 地址栏 #tab=<id> 记住当前标签页，#share 是文件分享。
 "use strict";
 import { LOCAL_KEY, api, applyTheme, me, setMe } from "./core.js";
-import { SHARE_TAB, currentTab, renderAccount, renderBoard, renderTabsBar, view } from "./dashboard.js";
-import { finishDesign, isEditing, startDesign } from "./design.js";
+import { SHARE_TAB, currentTab, narrow, renderAccount, renderBoard, renderTabsBar, view } from "./dashboard.js";
+import { finishDesign, isEditing, redrawDesign, startDesign } from "./design.js";
 import { normaliseLocal } from "./layout.js";
 import { celebrate } from "./effects.js";
 import { renderLogin, showMessage } from "./login.js";
@@ -60,6 +60,8 @@ function route() {
 
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("hashchange", route);
+  // 手机和电脑之间切换（旋转屏幕、调窗口宽度）：组件箱换成对应的编辑方式
+  narrow.addEventListener("change", () => { if (isEditing()) redrawDesign(); });
   document.getElementById("design").addEventListener("click", () => {
     if (isEditing()) finishDesign(true);
     else startDesign(() => pick(view.tab));

@@ -6,7 +6,7 @@ import aiohttp
 from aiohttp import web
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
-from module_mcwebsite.links.routes import lan_address, rewrite_cookie, rewrite_location
+from module_mcwebsite.links.routes import lan_address, rewrite_cookie, rewrite_css, rewrite_html, rewrite_location
 
 import tests.test_web_roles_owner_social as social_tests
 from tests.test_web_basics import free_port
@@ -23,14 +23,37 @@ class HelpersTest(unittest.TestCase):
     def test_redirects_and_cookies_stay_under_the_prefix(self) -> None:
         prefix = "/lan/k/s/"
         origin = "https://192.168.1.20:443"
-        self.assertEqual("/lan/k/s/login", rewrite_location(origin + "/login", origin, "/", prefix))
-        self.assertEqual("/lan/k/s/status", rewrite_location("/status", origin, "/", prefix))
-        self.assertEqual("/lan/k/s/x", rewrite_location("/ups/x", origin, "/ups/", prefix))
-        self.assertEqual("next.html", rewrite_location("next.html", origin, "/", prefix))
-        self.assertEqual("https://example.org/", rewrite_location("https://example.org/", origin, "/", prefix))
+        # 2.11.0-beta.3: /lan/<key>/<slug>/x is the panel's /x
+        self.assertEqual("/lan/k/s/login", rewrite_location(origin + "/login", origin, prefix))
+        self.assertEqual("/lan/k/s/status", rewrite_location("/status", origin, prefix))
+        self.assertEqual("/lan/k/s/ups/x", rewrite_location("/ups/x", origin, prefix))
+        self.assertEqual("next.html", rewrite_location("next.html", origin, prefix))
+        self.assertEqual("https://example.org/", rewrite_location("https://example.org/", origin, prefix))
         self.assertEqual("sid=1; HttpOnly; Path=/lan/k/s/",
                          rewrite_cookie("sid=1; Path=/; Domain=192.168.1.20; HttpOnly", prefix))
         self.assertEqual("a=2; Path=/lan/k/s/app", rewrite_cookie("a=2; path=/app", prefix))
+        # isolated: the panel has an opaque origin, so its cookies go with its own requests
+        self.assertEqual("sid=1; HttpOnly; SameSite=None; Secure; Path=/lan/k/s/",
+                         rewrite_cookie("sid=1; Path=/; SameSite=Lax; Secure; HttpOnly", prefix, True))
+
+    def test_absolute_paths_move_under_the_prefix(self) -> None:
+        """2.11.0-beta.3: a panel's /static/… would load from this website's root."""
+        page = (b"<!doctype html><html lang=en><head><link rel=stylesheet href='/static/a.css'>"
+                b"<script src=/static/app.js></script></head><body style=\"background:url(/img/bg.png)\">"
+                b"<a href=\"//cdn.example/x\">cdn</a><a href=\"/lan/k/s/done\">done</a><a href=\"rel.html\">rel</a>"
+                b"<form action=\"/login\" method=post></form><div data-x=\"/keep\"></div></body></html>")
+        out = rewrite_html(page, "/lan/k/s/", True)
+        self.assertTrue(out.startswith(b"<!doctype html><html lang=en><head><script>"))
+        body = out
+        for moved in (b"href='/lan/k/s/static/a.css'", b"src=/lan/k/s/static/app.js", b"url(/lan/k/s/img/bg.png)",
+                      b'action="/lan/k/s/login"', b'href="/lan/k/s/done"', b'href="//cdn.example/x"',
+                      b'href="rel.html"', b'data-x="/keep"'):
+            self.assertIn(moved, body)
+        self.assertIn(b'var P="/lan/k/s/",I=true', out)
+        self.assertIn(b"localStorage", out)                                   # the sandbox shim
+        self.assertNotIn(b"localStorage", rewrite_html(page, "/lan/k/s/", False))
+        self.assertEqual(b"a{b:url('/lan/k/s/x.png')}@import \"/lan/k/s/y.css\";c{d:url(//cdn/z)}",
+                         rewrite_css(b"a{b:url('/x.png')}@import \"/y.css\";c{d:url(//cdn/z)}", "/lan/k/s/"))
 
 
 class LinksTest(social_tests.Website210Test):
@@ -55,6 +78,8 @@ class LinksTest(social_tests.Website210Test):
                 async for message in ws:
                     await ws.send_str("echo:" + message.data)
                 return ws
+            if request.path == "/static/a.css":         # embedded panels often get the type wrong
+                return web.Response(body=b"b{background:url(/static/bg.png)}", headers={"Content-Type": "text/plain"})
             return web.Response(text="<html><head><title>UPS</title></head><body>电量 100%</body></html>",
                                 content_type="text/html", headers={"X-Frame-Options": "DENY"})
         panel.router.add_route("*", "/{tail:.*}", page)
@@ -129,3 +154,31 @@ class LinksTest(social_tests.Website210Test):
         await self.api(boss, "DELETE", f"/api/links/{created['id']}")
         async with steve.get(self.base + url) as response:
             self.assertEqual(404, response.status)
+
+    async def test_panel_paths_from_its_root(self) -> None:
+        """2.11.0-beta.3: the button's path is where the panel opens; /lan/<key>/<slug>/x is the panel's /x."""
+        boss = await self.as_player("boss")
+        await self.api(boss, "POST", "/api/links", self.button(path="/ups/"))
+        url = (await self.api(boss, "GET", "/api/widget/links"))["links"][0]["url"]
+        self.assertTrue(url.endswith("/ups/"))
+        prefix = url[:-len("ups/")]
+        async with boss.get(self.base + prefix.rstrip("/"), allow_redirects=False) as response:
+            self.assertEqual(url, response.headers["Location"])
+        async with boss.get(self.base + url) as response:
+            self.assertEqual("same-origin", response.headers["Referrer-Policy"])
+            self.assertNotIn("X-Content-Type-Options", response.headers)
+            self.assertIn(f'var P="{prefix}"', await response.text())
+        self.assertEqual("/ups/", self.seen[-1][1])
+        self.assertEqual(1, len(self.web.store.audit_entries(action="links.open")))
+        async with boss.get(self.base + prefix + "static/a.css") as response:
+            self.assertEqual("text/css", response.headers["Content-Type"].split(";")[0])
+            self.assertEqual(f"b{{background:url({prefix}static/bg.png)}}", await response.text())
+        # the isolated page's own requests come from the opaque origin "null", with its cookies
+        async with boss.options(self.base + prefix + "api", headers={
+                "Origin": "null", "Access-Control-Request-Method": "PUT",
+                "Access-Control-Request-Headers": "content-type"}) as response:
+            self.assertEqual(204, response.status)
+            self.assertEqual(("null", "true", "PUT", "content-type"), tuple(response.headers[h] for h in (
+                "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Access-Control-Allow-Methods",
+                "Access-Control-Allow-Headers")))
+        self.assertEqual("/static/a.css", self.seen[-1][1])     # the preflight is answered here

@@ -75,7 +75,7 @@ class JcoinMinecraft(FakeMinecraft):
         if action == "web.residences":
             self.requests.append((action, data))
             claims = [
-                {"name": "公共农场", "owner": "Opal", "members": ["Steve"], "flags": ["build", "use"], "mine": False,
+                {"name": "公共农场", "owner": "Opal", "members": ["Steve"], "flags": ["build", "use"], "denied": ["tp"], "mine": False,
                  "member": True, "world": "world", "dimension": "normal", "min": {"x": 0, "y": 60, "z": 0},
                  "max": {"x": 63, "y": 80, "z": 31}},
                 {"name": "steve_home", "owner": "Steve", "members": ["A", "B", "C"], "flags": [], "mine": True,
@@ -186,6 +186,9 @@ class Website153Test(WebsiteTest):
         self.assertEqual(200, status, data)
         self.assertEqual(["steve_home", "公共农场"], [c["name"] for c in data["residences"]])   # mine first
         self.assertFalse(data["all"])
+        # 2.12.0-beta.3 plugins also send the flags set to false (red in the game); older ones do not
+        self.assertEqual((["build", "use"], ["tp"]), (data["residences"][1]["flags"], data["residences"][1]["denied"]))
+        self.assertEqual([], data["residences"][0]["denied"])
         self.assertEqual({"player": "Steve", "all": False}, self.minecraft.requests[-1][1])
         self.assertEqual(404, (await self.call("GET", "/api/map/residences?server=nope"))[0])
         other = self.client()

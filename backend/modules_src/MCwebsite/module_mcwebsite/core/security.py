@@ -66,8 +66,7 @@ class WebSecurity:
         except web.HTTPException as error:
             response = error
         headers = response.headers
-        if panel:
-            headers.setdefault("X-Content-Type-Options", "nosniff")
+        if panel:   # 2.11.0-beta.3: no nosniff: embedded panels often send scripts and styles as text/plain
             headers.setdefault("Referrer-Policy", "no-referrer")
             return response
         headers.setdefault("Content-Security-Policy", CSP)

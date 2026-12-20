@@ -8,7 +8,8 @@ later widget down, the same rule the browser uses while dragging.
 
     {"tabs": [{"id": "home", "name": "首页", "hidden": false,
                "widgets": [{"id": "server", "x": 0, "y": 0, "w": 4, "h": 3,
-                            "gap": null}]}],
+                            "gap": null}],
+               "order": ["server"]}],  # optional (2.11.0-beta.3): the order on phones
      "gap": true,              # space between a card and its grid lines
      "share": {"hidden": false}}  # the file sharing tab, always last
 """
@@ -107,8 +108,12 @@ def normalise_layout(raw: Any, sizes: dict[str, tuple[int, int, int, int]],
             if cleaned is not None:
                 used.add(widget_id)
                 visible.append(cleaned)
-        tabs.append({"id": tab_id, "name": name, "hidden": tab.get("hidden") is True,
-                     "widgets": resolve(visible) + parked})
+        entry = {"id": tab_id, "name": name, "hidden": tab.get("hidden") is True, "widgets": resolve(visible) + parked}
+        # 2.11.0-beta.3: phones show the widgets in one column; set there, this order leaves the grid alone
+        if isinstance(tab.get("order"), list):
+            present = {w["id"] for w in entry["widgets"]}
+            entry["order"] = list(dict.fromkeys(str(i) for i in tab["order"] if str(i) in present))
+        tabs.append(entry)
     if not tabs:
         return default_layout()
     share = raw.get("share") if isinstance(raw.get("share"), dict) else {}

@@ -206,7 +206,7 @@ input, select, textarea {
   border: 1px solid var(--input-border); border-radius: var(--input-radius); padding: 7px 10px; width: 100%;
 }
 textarea { font-family: ui-monospace, Consolas, monospace; font-size: 13px; resize: vertical; }
-select { width: auto; }
+select { width: auto; max-width: 100%; }
 
 .topbar {
   display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5;
@@ -274,12 +274,24 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
   background-size: var(--cell) var(--cell); }
-/* 手机：组件按位置顺序排成一列，高度按格数缩放 */
+/* 手机（2.11.0-beta.3）：组件按顺序排成一列（顺序见 dashboard.js），不用电脑上的长宽，高度跟着内容走；
+   右边留一条空白，手指在那里滑动总是滚动整个页面（不会滑到组件里自带的滚动区） */
 @media (max-width: 720px) {
-  main { padding: 10px 8px 32px; }
+  main { padding: 10px 28px 32px 8px; }
   .board { display: flex; flex-direction: column; gap: 10px; }
-  .board > .card { margin: 0; height: min(calc(var(--h) * 64px + 40px), 85vh); }
+  .board > .card { margin: 0; height: auto; }
   .board > .card.no-gap { border-radius: var(--radius); }
+  .board > .card > .card-body { flex: none; }
+  /* 窄屏：长文字换行；表格字小一点、表头可以换行，还放不下时只在表格里左右滑动 */
+  .card label.check, .card label.inline, .card .badge, .card .status { white-space: normal; }
+  .card label.check { align-items: flex-start; }
+  .card table { display: block; max-width: 100%; overflow-x: auto; font-size: 13px; }
+  .card th { white-space: normal; }
+  /* 要占一块固定高度的组件（地图）：给一个适合手机的高度，组件里面自己滚动 */
+  .board > .card.widget-map { height: 75vh; }
+  .board > .card.widget-map > .card-body { flex: 1 1 auto; }
+  .jcoin-progress { height: auto; min-height: 20px; }
+  .jcoin-progress span { display: block; white-space: normal; }
 }
 
 /* 组件箱（编辑状态） */
@@ -736,15 +748,21 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .server-tabs { flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; padding-bottom: 2px; }
 .chip.unavailable, .chip.unavailable:hover { opacity: .45; cursor: not-allowed; border-style: dashed; }
 .ops-warning { color: var(--danger, #c0392b); }
-.map-residences { flex: none; max-height: 42%; overflow: auto; border-top: 1px solid var(--border); padding-top: 4px; }
+.map-bar { flex: none; align-items: flex-start; flex-wrap: nowrap; }
+.map-bar .server-tabs { flex: 1; min-width: 0; }
+.map-residences { min-width: min(640px, 80vw); }
+.res-scroll { overflow-x: auto; }
 .res-head { margin: 0 0 4px; }
 .res-table td, .res-table th { padding: 3px 6px; vertical-align: top; }
 .res-table tr.mine td:first-child { font-weight: 600; }
-.res-members { position: relative; cursor: default; }
-/* 成员多时只显示前两个；悬停（或键盘聚焦）时在格子里展开全部（列表区会滚动，所以不用浮层） */
-.res-members-all { display: none; margin-top: 2px; padding: 4px 6px; background: var(--bg); border-radius: 6px;
-  white-space: normal; font-size: 13px; }
-.res-members:hover .res-members-all, .res-members:focus .res-members-all { display: block; }
+/* 成员、权限多时只显示前几个；点“+n”在格子里展开全部，再点收起（2.11.0-beta.3：原来悬停展开会来回跳） */
+.res-cell { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.res-more { display: contents; }
+.res-more[hidden] { display: none; }
+.res-toggle { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+.res-flag { padding: 0 5px; border-radius: 4px; font-size: 12px; border: 1px solid currentColor; }
+.res-flag.on { color: var(--ok); }
+.res-flag.off { color: var(--danger); text-decoration: line-through; }
 
 /* 自定义 CSS：可追溯信息、更新提示、公共库的列表 / 平铺、用各自 CSS 画的预览按钮 */
 .css-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
@@ -808,6 +826,7 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .perf-line.s2, .perf-dot.s2 { stroke: var(--chart-2); background: var(--chart-2); }
 .perf-line.s3, .perf-dot.s3 { stroke: var(--chart-3); background: var(--chart-3); }
 .perf-line.s4, .perf-dot.s4 { stroke: var(--chart-4); background: var(--chart-4); }
+.perf-line.s5, .perf-dot.s5 { stroke: var(--danger); background: var(--danger); }   /* 2.11.0-beta.3: 第 5 条（后台的文件占用） */
 .perf-cursor { stroke: var(--muted); stroke-dasharray: 3 3; }
 .perf-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
 .perf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }

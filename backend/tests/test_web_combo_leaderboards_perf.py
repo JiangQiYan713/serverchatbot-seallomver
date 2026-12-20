@@ -306,7 +306,9 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual(2, await self.web.app.sample_performance())
         widget = await self.api(opal, "GET", "/api/widget/perf")
         self.assertEqual({"survival": True, "lobby": False}, {s["id"]: s["ops"] for s in widget["servers"]})
-        self.assertIn("ping", widget["metrics"])
+        self.assertIn("ping", widget["metrics"]["server"])
+        self.assertNotIn("tps", widget["metrics"]["proxy"])             # 2.11.0-beta.3: a list per kind
+        self.assertEqual({"server"}, {s["kind"] for s in widget["servers"]})   # the bot backend: owners only
         data = await self.api(opal, "GET", "/api/perf?server=survival&range=1h")
         [point] = data["points"]
         self.assertEqual(19.5, point["tps"])
@@ -316,8 +318,36 @@ class Website2110Test(social_tests.Website210Test):
         await self.api(opal, "GET", "/api/perf?server=survival&range=2y", expect=400)
         await self.api(steve, "GET", "/api/widget/perf", expect=404)
         await self.api(steve, "GET", "/api/perf?server=survival&range=1h", expect=403)
+        # 2.11.0-beta.3: the bot backend itself, for owners: CPU, memory, links, disk, folder sizes
+        boss = await self.as_player("boss")                     # elevated owner
+        mine = await self.api(boss, "GET", "/api/widget/perf")
+        self.assertEqual(("@backend", "backend", "机器人后台"), tuple(mine["servers"][0][k] for k in ("id", "kind", "name")))
+        self.assertIn("files", mine["metrics"]["backend"])
+        sampler = self.web.app.backend_sampler
+        await sampler._task                                    # the folder sizes are walked in a thread
+        await self.web.app.sample_performance()
+        points = (await self.api(boss, "GET", "/api/perf?server=@backend&range=1h"))["points"]
+        self.assertEqual(2, len(points))
+        for key in ("mcLinks", "cores", "diskTotalGb", "cpuProcess", "programMb", "dataMb", "configMb"):
+            self.assertIn(key, points[-1])
+        self.assertGreater(points[-1]["programMb"], 0)
+        await self.api(opal, "GET", "/api/perf?server=@backend&range=1h", expect=403)
+        # the route detection (vpnlist): the route in use, its probe targets, how many routes work
+        from app.network.probe import RouteResult
+
+        class Monitor:
+            probe_targets = {"GitHub": "https://github.com/robots.txt"}
+            current = "socks5://127.0.0.1:7890"
+            results = [RouteResult(None, None, "超时", (("GitHub", None),)),
+                       RouteResult(current, 120.5, "", (("GitHub", 300.0),))]
+        self.web.app.route_monitor = lambda: Monitor
+        sample = sampler.sample(Monitor, 3)
+        self.assertEqual((1.0, 2.0, 120.5, 300.0, 3.0),
+                         tuple(sample[k] for k in ("routesOk", "routesTotal", "matrixMs", "probe:GitHub", "mcLinks")))
+        metrics = (await self.api(boss, "GET", "/api/widget/perf"))["metrics"]["backend"]
+        self.assertEqual({"matrixMs": "Matrix", "probe:GitHub": "GitHub"}, metrics["network"]["series"])
         # old samples are purged
-        self.assertEqual(2, self.web.app.store.purge_perf(time.time() + 1))
+        self.assertEqual(6, self.web.app.store.purge_perf(time.time() + 1))   # 2 servers + the backend, twice
 
 
 if __name__ == "__main__":

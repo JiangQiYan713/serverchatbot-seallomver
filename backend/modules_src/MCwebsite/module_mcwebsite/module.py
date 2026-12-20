@@ -25,6 +25,7 @@ from .https.editor import (
     write_config,
 )
 from .inventory.icons.download import ItemAssets
+from .perf.backend import BackendSampler
 
 
 class WebsiteModule(BridgeModule):
@@ -76,6 +77,13 @@ class WebsiteModule(BridgeModule):
         self.app.service = self.context.service     # other modules' services (jcoin: paid downloads)
         self.app.loaded_modules = getattr(self.context, "modules", None)
         self.app.disabled_modules = getattr(self.context, "disabled_modules", None)   # shell 2.9.0+
+        # 服务器性能历史 of the bot backend itself (2.11.0-beta.3); shells before 2.12.0-beta.3 have no layout
+        self.app.route_monitor = lambda: getattr(self.context, "route_monitor", None)
+        try:
+            self.app.backend_sampler = BackendSampler.from_layout(getattr(self.context, "layout", None),
+                                                                  self.context.config_base)
+        except Exception:  # noqa: BLE001 - the widget then has no backend tab
+            self.context.logger.warning("读取后台目录失败，服务器性能历史里不显示机器人后台", exc_info=True)
         self.app.lang_override_dir = self.context.config_base / "lang"   # DataAndConfig/lang/<code>.json
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()

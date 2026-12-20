@@ -110,14 +110,12 @@ public final class Residences {
         members.forEach(memberList::add);
         row.add("members", memberList);
         JsonArray flags = new JsonArray();
+        JsonArray denied = new JsonArray();     // 2.12.0-beta.3: flags set to false (red in the game)
         if (myFlags != null) {
-            myFlags.forEach((flag, allowed) -> {
-                if (allowed) {
-                    flags.add(flag);
-                }
-            });
+            myFlags.forEach((flag, allowed) -> (allowed ? flags : denied).add(flag));
         }
         row.add("flags", flags);
+        row.add("denied", denied);
         String worldName = String.valueOf(call(claim, "getWorldName"));
         row.addProperty("world", worldName);
         World world = Bukkit.getWorld(worldName);

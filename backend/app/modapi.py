@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from nio import AsyncClient, MatrixRoom
 
     from .config import Settings
+    from .core.layout import Layout
     from .network import RouteMonitor, RouteSessions
     from .updates import UpdateChecker
 
@@ -199,6 +200,11 @@ class ModuleContext:
     def config_base(self) -> Path:
         """Folder that relative paths in config files are resolved against."""
         return self._core.layout.console_config.parent
+
+    @property
+    def layout(self) -> "Layout":
+        """Where the backend's program, configs, data and modules are (2.12.0-beta.3)."""
+        return self._core.layout
 
     @property
     def matrix_client(self) -> "AsyncClient":
