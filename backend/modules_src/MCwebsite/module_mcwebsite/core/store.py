@@ -15,6 +15,7 @@ from ..leaderboards.combo import ComboStore
 from ..leaderboards.store import LeaderboardStore
 from ..links.store import LinkStore
 from ..perf.store import PerfStore
+from ..servers.addresses import AddressStore
 from ..settings.accounts import AccountStore
 from ..share.store import ShareStore
 from ..skins.store import SkinStore
@@ -23,7 +24,7 @@ from .records import SCHEMA
 
 class WebStore(SessionStore, LoginStore, AccountStore, SkinStore, AuditStore, ExportStore,
                ShareStore, CssStore, LeaderboardStore, ComboStore, PerfStore, LinkStore,
-               BirthdayStore, HeadStore):
+               BirthdayStore, HeadStore, AddressStore):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(path)

@@ -879,3 +879,23 @@ p.ok { color: var(--ok); }
 .perf-cores p span + span { margin-left: .3em; }
 .perf-legend .perf-missing, .perf-tip .perf-missing { opacity: .55; }   /* 2.11.0-beta.5: 这段时间 / 这一刻没有数据 */
 .map-address { font-size: 12px; }
+
+/* 服务器概况：连接地址（2.11.0-beta.7），点击复制 */
+.server-address { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 2px; font-weight: normal; }
+.server-address input { width: 14em; max-width: 100%; padding: 2px 6px; font-size: 13px; }
+.server-address-copy { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--accent);
+  cursor: copy; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.server-address-copy:hover { text-decoration: underline; }
+.server-address-copy.copied { color: var(--ok); }
+.server-address-copy.copied::after { content: " ✓"; }
+
+/* 服务器性能历史：两个 y 轴、点图例置顶（2.11.0-beta.7） */
+.perf-legend-item { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; padding: 1px 4px;
+  border-radius: 4px; font: inherit; color: inherit; }
+button.perf-legend-item { cursor: pointer; }
+button.perf-legend-item:hover { background: rgba(127, 127, 127, .12); }
+button.perf-legend-item[aria-pressed="true"] { outline: 1px solid currentColor; color: var(--text); }
+.perf-side { font-size: 11px; }
+.perf-line.front { stroke-width: 2.5; }
+.perf-line.right { stroke-dasharray: 6 3; }
+.perf-axis-line { stroke: var(--border); }

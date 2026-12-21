@@ -32,8 +32,52 @@ export function subServerState(sub) {
     warn: sub.state === "unreachable" || sub.state === "plugin_offline", down: sub.state === "down" };
 }
 
+// 连接地址（2.11.0-beta.7）：BungeeCord 代理和不在代理后面的服务器下方；点地址复制。owner 或这台服务器
+// （代理：它的所有子服）的 OP 可以修改
+function addressLine(entry, reload) {
+  const line = el("div", { class: "server-address" });
+  const draw = () => {
+    const copy = entry.address ? el("button", { type: "button", class: "link-button server-address-copy", title: "点击复制",
+      text: entry.address, onclick: async () => {
+        try { await navigator.clipboard.writeText(entry.address); copy.classList.add("copied"); copy.title = "已复制"; }
+        catch { copy.title = "复制失败，请手动选中"; }
+        setTimeout(() => { copy.classList.remove("copied"); copy.title = "点击复制"; }, 1500);
+      } }) : null;
+    const edit = entry.canEditAddress ? el("button", { type: "button", class: "ghost small", text: entry.address ? "修改" : "设置连接地址",
+      onclick: () => {
+        const input = el("input", { type: "text", value: entry.address, maxlength: "100", placeholder: "mc.example.com:25565",
+          "aria-label": "连接地址" });
+        const status = el("span", { class: "error small", role: "alert" });
+        const save = async () => {
+          try {
+            const result = await api("PUT", "/api/servers/address", { server: entry.id, address: input.value });
+            entry.address = result.address;
+            if (reload) reload(); else draw();
+          } catch (error) { status.textContent = error.message; }
+        };
+        input.addEventListener("keydown", (event) => { if (event.key === "Enter") save(); if (event.key === "Escape") draw(); });
+        line.replaceChildren(input, el("button", { type: "button", class: "small", text: "保存", onclick: save }),
+          el("button", { type: "button", class: "ghost small", text: "取消", onclick: draw }), status);
+        input.focus();
+      } }) : null;
+    line.replaceChildren(...[copy, edit].filter(Boolean));
+    line.hidden = !copy && !edit;
+  };
+  draw();
+  return line;
+}
+
+// 代理的版本（2.11.0-beta.7）：代理软件本身的版本，和它接受的客户端版本范围
+function proxyVersionCell(net) {
+  const v = net.version || {};
+  if (!v.software && !v.minecraft) return el("span", { class: "muted small", text: "账号、皮肤、聊天互通" });
+  return el("span", { class: "version-cell" },
+    v.minecraft ? el("span", { title: "代理接受的客户端版本", text: v.minecraft }) : null,
+    v.software ? el("span", { class: "muted small", title: "代理软件", text: v.software }) : null);
+}
+
 // 群组服（BungeeCord 代理版，2.6.0）：代理下的每个子服都列出；装了插件的子服显示自己的版本和人数上限。
-export function server(data) {
+export function server(data, { reload } = {}) {
   const box = el("div");
   const networks = data.networks || [];
   if (!data.servers.length && !networks.length) {
@@ -42,14 +86,16 @@ export function server(data) {
   }
   box.append(el("div", { class: "big", text: String(data.total) }), el("p", { class: "muted", text: "全部服务器在线人数" }));
   const byId = new Map(data.servers.map((s) => [s.id, s]));
-  const row = (s, name, indent) => el("tr", {}, el("td", { class: indent ? "sub-server" : "", text: name || s.name }),
+  const row = (s, name, indent) => el("tr", {}, el("td", { class: indent ? "sub-server" : "" }, name || s.name,
+      indent ? null : addressLine(s, reload)),
     el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", {}, versionCell(s)));
   const table = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "在线" }), el("th", { text: "版本" })));
   for (const net of networks) {
     table.append(el("tr", { class: "network-row" },
-      el("td", { title: net.software ? `${net.software} 代理` : "" }, net.name, " ", el("span", { class: "badge", text: "代理" })),
+      el("td", { title: net.software ? `${net.software} 代理` : "" }, net.name, " ", el("span", { class: "badge", text: "代理" }),
+        addressLine(net, reload)),
       el("td", { class: "nowrap", text: net.online ? String(net.onlineCount) : "代理离线" }),
-      el("td", { class: "muted small", text: "账号、皮肤、聊天互通" })));
+      el("td", {}, proxyVersionCell(net))));
     for (const sub of net.servers) {
       const own = sub.id && byId.get(sub.id);
       const state = subServerState(sub);

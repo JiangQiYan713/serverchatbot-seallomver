@@ -175,6 +175,7 @@ function renderTasks(data, { reload } = {}) {
         task.description ? el("p", { class: "muted small", text: task.description }) : null,
         task.servers && task.servers.length && !task.common && server === COMMON && !idle
           ? el("p", { class: "muted small", text: `只在 ${task.servers.join("、")} 检测` }) : null,
+        task.website && !task.done && !idle ? el("p", { class: "muted small", text: "登录网站或打开网页时检测，不需要进入服务器。" }) : null,
         idle && task.reasons && task.reasons.length ? el("ul", { class: "jcoin-reasons small" },
           ...task.reasons.map((r) => el("li", { text: r }))) : null,
         task.startsIn ? el("p", { class: "muted small", text: `${task.startsIn[0]} ~ ${task.startsIn[1]} 开放，到时上线即可完成。` })
@@ -259,7 +260,7 @@ function healthNode(health) {
       el("tr", {}, el("th", { text: "依赖" }), ...health.servers.map((s) => el("th", { text: s.name, title: s.id }))),
       ...plugins.map((row) => el("tr", {}, el("td", { title: row.for.join("\n"), text: row.need }),
         ...row.servers.map((s) => el("td", { class: s.ok ? "jcoin-plus" : "jcoin-minus",
-          text: !s.online ? "未连接" : s.ok ? "✓" : "缺少" })))),
+          text: s.website ? (s.ok ? "不需要" : "不支持") : !s.online ? "未连接" : s.ok ? "✓" : "缺少" })))),
       el("tr", {}, el("td", { class: "muted", text: "可以检测" }),
         ...health.servers.map((s) => el("td", { class: s.ready ? "jcoin-plus" : "jcoin-minus", title: s.reasons.join("；"),
           text: s.ready ? "是" : "否" })))));
@@ -303,14 +304,23 @@ function taskDialog(data, task, done) {
   const editor = codeEditor({ value: task ? task.conditions : data.example, language: "conditions", rows: 14 });
   // where the task is checked: ticked servers (1.5.0: none ticked = not checked anywhere)
   const chosen = new Set(task ? task.servers || [] : []);
-  const known = [...data.servers.map((s) => s.id), ...[...chosen].filter((id) => !data.servers.some((s) => s.id === id))];
-  const serverBoxes = known.map((id) => {
+  const website = data.website;   // jcoin 1.7.0：网站也可以检测（登录 / 打开网页时）
+  const known = [...data.servers.map((s) => s.id), ...[...chosen].filter((id) => !data.servers.some((s) => s.id === id)
+    && !(website && id === website.id))];
+  const websiteBox = website ? (() => {
+    const box = el("input", { type: "checkbox", value: website.id });
+    box.checked = chosen.has(website.id);
+    return el("label", { class: "check", title: "玩家登录网站或打开网页时检测；网站上只知道玩家名（%player_name%），不需要登录任何服务器。适合新手礼包这类任务。" },
+      box, el("span", { text: website.name }),
+      website.available ? null : el("span", { class: "muted", text: "（需要 module_MCwebsite 2.11.0-beta.7+）" }));
+  })() : null;
+  const serverBoxes = [...(websiteBox ? [websiteBox] : []), ...known.map((id) => {
     const box = el("input", { type: "checkbox", value: id });
     box.checked = chosen.has(id);
     const server = data.servers.find((s) => s.id === id);
     const note = !server ? "（后台没有记录）" : server.online === false ? " · 未连接" : server.supported ? "" : " · 插件不支持";
     return el("label", { class: "check" }, box, server ? `${server.name}（${id}）${note}` : `${id}${note}`);
-  });
+  })];
   const dates = el("textarea", { rows: "2", maxlength: "2000", placeholder: "留空：一直开放。例如 12-24~12-26（每年）、2027-01-01、2027-02-16~2027-02-20，用逗号或换行隔开" });
   dates.value = task ? task.dates || "" : "";
   const commands = codeEditor({ value: task ? task.commands || "" : "", language: "commands", rows: 7,
@@ -497,7 +507,8 @@ function renderAdmin(data, { reload } = {}) {
           task.error ? el("span", { class: "badge warn", text: "条件有误" }) : null,
           task.dates ? el("span", { class: "badge", title: task.dates, text: "限时" }) : null,
           task.servers && task.servers.length ? el("span", { class: "badge", title: task.servers.join(" / "),
-            text: task.servers.map((id) => (data.servers.find((s) => s.id === id) || {}).name || id).join(" / ") }) : null,
+            text: task.servers.map((id) => (data.website && id === data.website.id ? "网站"
+              : (data.servers.find((s) => s.id === id) || {}).name || id)).join(" / ") }) : null,
           task.commands && task.commands.trim() ? el("span", { class: "badge", text: "奖励命令" }) : null,
           task.enabled && task.health && task.health.state !== "ok" && !task.error
             ? el("span", { class: "badge " + (STATE_CLASS[task.health.state] || ""), text: task.health.label }) : null),

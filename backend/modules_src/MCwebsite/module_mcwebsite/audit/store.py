@@ -31,6 +31,7 @@ ACTIONS = {
     "leaderboard.combo.update": "修改多服运算排行榜",
     "leaderboard.combo.delete": "删除多服运算排行榜",
     "links.create": "新建“其他功能”按钮",
+    "servers.address": "修改服务器连接地址",
     "links.update": "修改“其他功能”按钮",
     "links.delete": "删除“其他功能”按钮",
     "links.open": "打开局域网面板",

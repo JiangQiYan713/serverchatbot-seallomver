@@ -5,6 +5,7 @@ import time
 
 from aiohttp import web
 
+from ..ext.registry import VISIT_EVERY
 from ..core.http import (
     COOKIE,
     GUEST_SESSIONS_PER_HOUR,
@@ -56,9 +57,22 @@ class AuthRoutes:
         token = self.store.create_session(canonical, str(info.get("uuid", "")), role, self.options.session_hours, ip,
                                           ops)
         LOGGER.info("网页登录：%s（%s，%s）", canonical, ROLE_NAMES[role], ip)
+        self.note_visit(canonical, force=True)
         response = web.json_response({"ok": True})
         self._set_cookie(response, token, self.options.session_hours)
         return response
+
+    def note_visit(self, name: str, force: bool = False) -> None:
+        """2.11.0-beta.7: tell other modules (jcoin's website tasks) that a player logged in or opened the site."""
+        visits = self.__dict__.setdefault("_visits", {})
+        now = time.time()
+        if not force and now - visits.get(name.casefold(), 0) < VISIT_EVERY:
+            return
+        visits[name.casefold()] = now
+        if len(visits) > 5000:
+            for key in [k for k, at in visits.items() if now - at > VISIT_EVERY]:
+                del visits[key]
+        self.website_api.visited(name)
 
     async def guest(self, request: web.Request) -> web.StreamResponse:
         if not self.options.allow_guest:
@@ -92,6 +106,8 @@ class AuthRoutes:
         if session is None:
             return web.json_response({**base, "loggedIn": False})
         session = await self._refresh_role(session)
+        if not session.guest:
+            self.note_visit(session.name)
         visible = self.visible_widgets(session)
         saved = {} if session.guest else self.store.settings(session.name)
         return web.json_response({

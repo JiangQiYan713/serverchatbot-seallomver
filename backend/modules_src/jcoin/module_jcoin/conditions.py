@@ -146,6 +146,8 @@ def parse(text: str) -> Rules:
         raise ConditionError(f"最多 {MAX_LINES} 行")
     for n, line in lines:
         words = line.split()
+        if _PLACEHOLDER.fullmatch(words[0]):     # 1.7.0: "%player_name% != tax" is short for "papi %player_name% != tax"
+            words = ["papi", *words]
         head = words[0].lower()
         if head == "papi":
             if len(words) < 3 or not _PLACEHOLDER.fullmatch(words[1]) or words[2] not in OPERATORS:

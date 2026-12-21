@@ -77,18 +77,41 @@ class WidgetRoutes:
             if entry["id"] in linked:
                 entry["proxy"] = linked[entry["id"]]
         # BungeeCord networks (2.6.0): every sub-server, also those without the plugin, counted by the proxy
-        nets = [{"name": n["displayName"], "online": n["online"], "software": n.get("software", ""),
+        nets = [{"id": n["proxyId"], "name": n["displayName"], "online": n["online"], "software": n.get("software", ""),
                  "onlineCount": n["onlineCount"],
                  "servers": [{"name": sub["displayName"], "onlineCount": sub["onlineCount"],
                               "id": sub.get("serverId"), "plugin": bool(sub.get("pluginOnline")),
                               **self.sub_server_view(sub)}
                              for sub in n["servers"]]} for n in networks]
         standalone = sum(s["onlineCount"] for s in servers if s["id"] not in linked)
+        # 2.11.0-beta.7: the address players connect with, under a proxy or a server not behind one
+        addresses, targets = self.store.server_addresses(), self.address_targets()
+        for entry in [*nets, *(s for s in servers if s["id"] not in linked)]:
+            entry["address"] = addresses.get(entry["id"], "")
+            entry["canEditAddress"] = entry["id"] in targets and self.can_edit_address(session, targets[entry["id"]])
+        versions = await asyncio.gather(*(self._proxy_version(n["id"]) for n in nets if n["online"]))
+        for net, version in zip([n for n in nets if n["online"]], versions):
+            net["version"] = version
         result = {"servers": servers, "networks": nets,
                   "total": standalone + sum(n["onlineCount"] for n in nets if n["online"])}
         if session.ops or session.role == "owner":
             result["history"] = self._registered_offline()
         return result
+
+    async def _proxy_version(self, proxy_id: str) -> dict[str, str]:
+        """2.11.0-beta.7: a proxy's software and the client versions it accepts (BungeeCord's game version, e.g.
+        "1.8.x-1.21.x"), from its web.plugins (every proxy plugin since 2.6.0), kept for 10 minutes."""
+        cache = self.__dict__.setdefault("_proxy_versions", {})
+        cached = cache.get(proxy_id)
+        if cached and time.time() - cached[0] < 600:
+            return cached[1]
+        try:
+            raw = await self._request(proxy_id, "web.plugins", {}, timeout=8)
+        except ApiError:
+            return {}
+        version = {"software": str(raw.get("server") or "")[:120], "minecraft": str(raw.get("minecraftVersion") or "")[:60]}
+        cache[proxy_id] = (time.time(), version)
+        return version
 
     def _registered_offline(self) -> list[dict[str, Any]]:
         """2.9.0, OPs only: servers registered with the backend that are not connected now

@@ -41,16 +41,23 @@ The extension is any object with:
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ..core.http import ApiError
+from ..core.http import LOGGER, ApiError
 from ..core.records import rank
 
 NAME = re.compile(r"[a-z][a-z0-9_]{1,15}")
 TIERS = ("guest", "player", "op", "owner")
+VISIT_EVERY = 600     # seconds: a player opening the website again within this is not a new visit
+
+
+def _log_failure(task: "asyncio.Future[Any]") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        LOGGER.error("网页访问事件的处理出错", exc_info=task.exception())
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +118,31 @@ class WebsiteAPI:
         self._audit: Callable[..., None] | None = None
         self._owners: Callable[[], frozenset[str]] = frozenset
         self._app: Any = None
+        self._visit_listeners: list[Callable[[str], Any]] = []
+
+    # ------------------------------------------------------------ visits (2.11.0-beta.7)
+
+    def on_visit(self, listener: Callable[[str], Any]) -> None:
+        """Call ``listener(player name)`` when a registered player (not a guest) logs in to the website, and
+        when one opens it while logged in (at most every VISIT_EVERY seconds per player). A coroutine
+        function is run as a task. jcoin uses it for tasks checked on the website (新手礼包 …)."""
+        if listener not in self._visit_listeners:
+            self._visit_listeners.append(listener)
+
+    def off_visit(self, listener: Callable[[str], Any]) -> None:
+        if listener in self._visit_listeners:
+            self._visit_listeners.remove(listener)
+
+    def visited(self, name: str) -> None:
+        """Called by the website; a listener's error is logged, never raised."""
+        for listener in list(self._visit_listeners):
+            try:
+                result = listener(name)
+                if asyncio.iscoroutine(result):
+                    task = asyncio.ensure_future(result)
+                    task.add_done_callback(_log_failure)
+            except Exception:  # noqa: BLE001 - another module's problem must not break the login
+                LOGGER.exception("网页访问事件的处理出错")
 
     # ------------------------------------------------------------ extensions
 

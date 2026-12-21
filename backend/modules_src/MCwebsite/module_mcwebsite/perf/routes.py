@@ -39,44 +39,46 @@ NAMED_KEY = re.compile(r"(probe|data|world|sub|core|pin):[^\x00-\x1f]{1,40}")
 HIGHEST = {"pingMax", "subPingMax"}     # a bucket shows its highest value, not the average
 LAST = {"mainCore"}                     # … or its newest one (a core number is not averaged)
 CORES = "cores"                         # a metric with "cores": the core list under the chart
-# The query list of the widget: id → label, unit, the keys drawn ("series") and keys drawn by name
-# ("named": prefix → label pattern, {0} = the name)
+# Counts: a bucket shows its average rounded (no 0.25 players; 2.11.0-beta.7)
+COUNTS = {"players", "entities", "chunks", "serversUp", "serversTotal", "routesOk", "routesTotal", "mcLinks", "cores"}
+# The query list of the widget: id → label, the left y axis (unit, "series" drawn, "named": prefix → label pattern
+# with {0} = the name, "optional": shown only with data, "integer": whole-number axis, "max") and, for two kinds
+# of value over the same time (2.11.0-beta.7), the same for a "right" y axis
 STORAGE_NOTE = "以前记录的磁盘已用 / 总量已经换算成剩余空间"
+PING_NOTE = ("玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。"
+             "Bungee代理-本服：代理像服务器列表那样 ping 本服的往返时间（代理每 30 秒 ping 一次子服，采样时直接用它最近一次的结果，"
+             "不会另外再 ping；只有在代理后面的子服才有，需要代理装 2.12.0-beta.4+ 插件）。")
+CPU = {"unit": "%", "series": {"cpuProcess": "服务端进程", "cpuSystem": "整台机器"}, "max": 100, CORES: True}
+MEMORY = {"unit": "MB", "series": {"memUsedMb": "内存已用", "memMaxMb": "内存上限"}}
 METRICS: dict[str, dict[str, Any]] = {
-    "tps": {"label": "TPS", "unit": "", "series": {"tps": "TPS"}, "max": 20},
-    "mspt": {"label": "MSPT（每刻耗时）", "unit": "ms", "series": {"mspt": "MSPT"}},
-    "cpu": {"label": "CPU", "unit": "%", "series": {"cpuProcess": "服务端进程", "cpuSystem": "整台机器"}, "max": 100,
-            CORES: True},
-    "memory": {"label": "内存", "unit": "MB", "series": {"memUsedMb": "已用", "memMaxMb": "上限"}},
-    "entities": {"label": "实体数", "unit": "", "series": {"entities": "实体"}},
-    "chunks": {"label": "已加载区块", "unit": "", "series": {"chunks": "区块"}},
-    "players": {"label": "在线人数", "unit": "", "series": {"players": "玩家"}},
-    "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高",
-                                                        "linkMs": "后台↔插件往返", "proxyPingMs": "BungeeCord 代理→本服"},
-             "note": "玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。"
-                     "BungeeCord 代理→本服：代理像服务器列表那样 ping 本服的往返时间（只有在代理后面的子服才有，"
-                     "需要代理装 2.12.0-beta.4+ 插件）。"},
+    "tps": {"label": "TPS / MSPT", "unit": "", "series": {"tps": "TPS"}, "max": 20,
+            "right": {"unit": "ms", "series": {"mspt": "MSPT（每刻耗时）"}}},
+    "cpu": {"label": "CPU / 内存", **CPU, "right": MEMORY},
+    "world": {"label": "已加载区块 / 实体数", "unit": "", "series": {"chunks": "已加载区块"}, "integer": True,
+              "right": {"unit": "", "series": {"entities": "实体数"}, "integer": True}},
+    "players": {"label": "在线人数 / 延迟", "unit": "", "series": {"players": "在线人数"}, "integer": True,
+                "right": {"unit": "ms", "series": {"pingAvg": "玩家平均延迟", "pingMax": "玩家最高延迟",
+                                                   "linkMs": "后台↔插件往返", "proxyPingMs": "Bungee代理-本服"}},
+                "note": PING_NOTE},
     "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "worldsGb": "世界文件夹合计（旧插件）"},
                 "named": {"world:": "世界-{0} 文件夹"}, "optional": ["worldsGb"], "note": STORAGE_NOTE},
 }
 PROXY_METRICS: dict[str, dict[str, Any]] = {
-    "players": {"label": "在线人数", "unit": "", "series": {"players": "整个群组"}},
-    "servers": {"label": "子服", "unit": "", "series": {"serversUp": "可以连上", "serversTotal": "全部"}},
-    "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高",
-                                                        "subPingAvg": "代理→子服平均", "subPingMax": "代理→子服最慢",
-                                                        "linkMs": "后台↔插件往返"},
-             "named": {"sub:": "代理→{0}"}},
-    "cpu": METRICS["cpu"] | {"series": {"cpuProcess": "代理进程", "cpuSystem": "整台机器"}},
-    "memory": METRICS["memory"],
+    "players": {"label": "在线人数 / 子服", "unit": "", "integer": True,
+                "series": {"players": "整个群组在线", "serversUp": "可以连上的子服", "serversTotal": "全部子服"}},
+    # the per-sub-server lines; their average / slowest (subPingAvg / subPingMax) are still stored, not drawn twice
+    "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高", "linkMs": "后台↔插件往返"},
+             "named": {"sub:": "Bungee代理-{0}"}},
+    "cpu": {"label": "CPU / 内存", **CPU, "series": {"cpuProcess": "代理进程", "cpuSystem": "整台机器"}, "right": MEMORY},
     "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "folderGb": "代理文件夹"},
                 "note": STORAGE_NOTE},
 }
 BACKEND_METRICS: dict[str, dict[str, Any]] = {
-    "network": {"label": "网络（线路）", "unit": "ms", "series": {"matrixMs": "Matrix"}, "named": {"probe:": "{0}"}},
-    "routes": {"label": "可用线路", "unit": "", "series": {"routesOk": "可用", "routesTotal": "全部"}},
-    "links": {"label": "已连接的 MC 服务器", "unit": "", "series": {"mcLinks": "服务器"}},
-    "cpu": METRICS["cpu"] | {"series": {"cpuProcess": "后台进程", "cpuSystem": "整台机器"}},
-    "memory": {"label": "内存", "unit": "MB", "series": {"memUsedMb": "后台进程", "memMaxMb": "整台机器"}},
+    "network": {"label": "网络（线路）/ 可用线路", "unit": "ms", "series": {"matrixMs": "Matrix"}, "named": {"probe:": "{0}"},
+                "right": {"unit": "", "series": {"routesOk": "可用线路", "routesTotal": "全部线路"}, "integer": True}},
+    "links": {"label": "已连接的 MC 服务器", "unit": "", "series": {"mcLinks": "服务器"}, "integer": True},
+    "cpu": {"label": "CPU / 内存", **CPU, "series": {"cpuProcess": "后台进程", "cpuSystem": "整台机器"},
+            "right": {"unit": "MB", "series": {"memUsedMb": "后台进程内存", "memMaxMb": "整台机器内存"}}},
     "files": {"label": "文件占用", "unit": "MB", "series": {
         "programMb": "程序本体", "moduleMb": "模块", "dataMb": "总数据", "configMb": "配置", "logsMb": "日志",
         # 2.11.0-beta.5: the website's shared files (共享文件) on their own
@@ -124,7 +126,9 @@ def downsample(samples: list[tuple[float, dict[str, Any]]], since: float, until:
             if values:
                 # the highest ping of a bucket is its highest one; everything else is averaged
                 merged[key] = (values[-1] if key in LAST or key.startswith("pin:")
-                               else round(max(values) if key in HIGHEST else sum(values) / len(values), 3))
+                               else max(values) if key in HIGHEST
+                               else round(sum(values) / len(values)) if key in COUNTS
+                               else round(sum(values) / len(values), 3))
         result.append(merged)
     return result
 
@@ -237,8 +241,8 @@ class PerfRoutes:
         backend = {**BACKEND_METRICS}
         monitor = self.route_monitor() if callable(getattr(self, "route_monitor", None)) else None
         if monitor is None:
-            backend.pop("routes")
-            backend["network"] = {**backend["network"], "note": "线路自动选择没有开启（network.route_selection），没有线路数据"}
+            backend["network"] = {key: value for key, value in backend["network"].items() if key != "right"}
+            backend["network"].update(label="网络（线路）", note="线路自动选择没有开启（network.route_selection），没有线路数据")
         return {"servers": self._perf_servers(session), "metrics": {"server": METRICS, "proxy": PROXY_METRICS,
                                                                     "backend": backend}, "ranges": list(RANGES),
                 "interval": self.options.perf_interval_seconds, "keepDays": self.options.perf_keep_days,

@@ -49,15 +49,23 @@ function tint(node, line) {
 // 例如 world:<文件夹> → 世界-<文件夹> 文件夹）只列出有数据的
 function seriesOf(points, metric) {
   const has = (key) => points.some((p) => p[key] !== undefined);
-  const optional = new Set(metric.optional || []);
-  const fixed = Object.entries(metric.series).map(([key, name], index) =>
-    ({ key, name, cls: index < 5 ? `s${index + 1}` : "", has: has(key) })).filter((line) => line.has || !optional.has(line.key));
-  const named = [];
-  for (const [prefix, pattern] of Object.entries(metric.named || {})) {
-    const keys = [...new Set(points.flatMap((p) => Object.keys(p).filter((k) => k.startsWith(prefix) && !(k in metric.series))))].sort();
-    named.push(...keys.map((key) => ({ key, name: pattern.replace("{0}", key.slice(prefix.length)), cls: "", has: true })));
+  const sides = [["left", metric], ...(metric.right ? [["right", metric.right]] : [])];
+  // 颜色序号：左轴的固定项目在前，右轴的接着排（不管有没有数据，序号都不变）
+  const fixedKeys = sides.flatMap(([, side]) => Object.keys(side.series));
+  const lines = [];
+  for (const [axis, side] of sides) {
+    const optional = new Set(side.optional || []);
+    for (const [key, name] of Object.entries(side.series)) {
+      const index = fixedKeys.indexOf(key);
+      const line = { key, name, axis, unit: side.unit, cls: index < 5 ? `s${index + 1}` : "", has: has(key) };
+      if (line.has || !optional.has(key)) lines.push(line);
+    }
+    for (const [prefix, pattern] of Object.entries(side.named || {})) {
+      const keys = [...new Set(points.flatMap((p) => Object.keys(p).filter((k) => k.startsWith(prefix) && !fixedKeys.includes(k))))].sort();
+      lines.push(...keys.map((key) => ({ key, name: pattern.replace("{0}", key.slice(prefix.length)), axis, unit: side.unit, cls: "", has: true })));
+    }
   }
-  return [...fixed, ...named];
+  return lines;
 }
 
 // CPU 页下方：最新一次采样里每个核心的占用；这个服务器只能用的核心加框，主线程所在的核心标出来
@@ -84,7 +92,18 @@ function coreList(points) {
     })));
 }
 
-// 一张折线图：series = [[key, 名称], …]
+// 一个 y 轴的范围：从 0（或更小的值）到最大值，取整到好看的刻度；integer 的轴刻度是整数
+function scale(values, side) {
+  let low = Math.min(0, ...values), high = Math.max(...values, side.max || 0);
+  if (high === low) high = low + 1;
+  let step = niceStep(high - low);
+  if (side.integer) step = Math.max(1, Math.ceil(step));
+  high = Math.ceil(high / step) * step;
+  low = Math.floor(low / step) * step;
+  return { low, high, step, y: (v) => PAD.t + (1 - (v - low) / (high - low)) * (H - PAD.t - PAD.b) };
+}
+
+// 一张折线图（2.11.0-beta.7：可以有左右两个 y 轴，x 轴的时间共用；点图例把那条线放到最上层）
 function chart(points, metric, since, until) {
   const series = seriesOf(points, metric);
   const wrap = el("div", { class: "perf-chart" });
@@ -92,18 +111,24 @@ function chart(points, metric, since, until) {
     wrap.append(el("p", { class: "muted perf-empty", text: points.length ? "这段时间没有这一项的数据（插件或服务器不支持，或没有玩家在线）。" : "这段时间还没有记录。" }));
     return wrap;
   }
-  const values = series.flatMap(({ key }) => points.map((p) => p[key]).filter((v) => v !== undefined));
-  let low = Math.min(0, ...values), high = Math.max(...values, metric.max || 0);
-  if (high === low) high = low + 1;
-  const step = niceStep(high - low);
-  high = Math.ceil(high / step) * step;
-  low = Math.floor(low / step) * step;
-  const x = (t) => PAD.l + (t - since) / (until - since) * (W - PAD.l - PAD.r);
-  const y = (v) => PAD.t + (1 - (v - low) / (high - low)) * (H - PAD.t - PAD.b);
+  const right = metric.right ? 50 : PAD.r;
+  const x = (t) => PAD.l + (t - since) / (until - since) * (W - PAD.l - right);
+  const valuesOf = (axis) => series.filter((line) => line.axis === axis)
+    .flatMap(({ key }) => points.map((p) => p[key]).filter((v) => v !== undefined));
+  const scales = { left: scale(valuesOf("left"), metric) };
+  if (metric.right) scales.right = scale(valuesOf("right"), metric.right);
   const grid = svg("g", { class: "perf-grid" });
-  for (let v = low; v <= high + step / 2; v += step) {
-    grid.append(svg("line", { x1: PAD.l, x2: W - PAD.r, y1: y(v), y2: y(v) }),
-      svg("text", { x: PAD.l - 6, y: y(v) + 4, "text-anchor": "end", class: "perf-axis" }, document.createTextNode(fmt(v))));
+  const ticks = (s) => { const list = []; for (let v = s.low; v <= s.high + s.step / 2; v += s.step) list.push(v); return list; };
+  for (const v of ticks(scales.left)) {
+    grid.append(svg("line", { x1: PAD.l, x2: W - right, y1: scales.left.y(v), y2: scales.left.y(v) }),
+      svg("text", { x: PAD.l - 6, y: scales.left.y(v) + 4, "text-anchor": "end", class: "perf-axis" }, document.createTextNode(fmt(v))));
+  }
+  if (scales.right) {
+    for (const v of ticks(scales.right)) {
+      grid.append(svg("text", { x: W - right + 6, y: scales.right.y(v) + 4, "text-anchor": "start", class: "perf-axis perf-axis-right" },
+        document.createTextNode(fmt(v))));
+    }
+    grid.append(svg("line", { class: "perf-axis-line", x1: W - right, x2: W - right, y1: PAD.t, y2: H - PAD.b }));
   }
   const span = until - since;
   for (let i = 0; i <= 4; i++) {
@@ -114,22 +139,23 @@ function chart(points, metric, since, until) {
   // 间隔超过平常 3 倍的地方断开（服务器关着的时候）
   const steps = points.slice(1).map((p, i) => p.at - points[i].at).sort((a, b) => a - b);
   const gap = steps.length ? steps[Math.floor(steps.length / 2)] * 3 : Infinity;
-  const lines = series.filter((line) => line.has).map((line) => {
-    const key = line.key;
+  const paths = new Map();
+  for (const line of series.filter((l) => l.has)) {
+    const y = scales[line.axis].y;
     let d = "", last = null;
     for (const p of points) {
-      if (p[key] === undefined) { last = null; continue; }
-      d += `${last === null || p.at - last > gap ? "M" : "L"}${x(p.at).toFixed(1)},${y(p[key]).toFixed(1)}`;
+      if (p[line.key] === undefined) { last = null; continue; }
+      d += `${last === null || p.at - last > gap ? "M" : "L"}${x(p.at).toFixed(1)},${y(p[line.key]).toFixed(1)}`;
       last = p.at;
     }
-    return tint(svg("path", { d, class: "perf-line" }), line);
-  });
+    paths.set(line.key, tint(svg("path", { d, class: "perf-line" + (line.axis === "right" ? " right" : "") }), line));
+  }
   const cursor = svg("line", { class: "perf-cursor", y1: PAD.t, y2: H - PAD.b, x1: -10, x2: -10 });
-  const graph = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "perf-svg", role: "img", "aria-label": metric.label }, grid, ...lines, cursor);
+  const graph = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "perf-svg", role: "img", "aria-label": metric.label }, grid, ...paths.values(), cursor);
   const tip = el("div", { class: "perf-tip", hidden: "" });
   graph.addEventListener("pointermove", (event) => {
     const box = graph.getBoundingClientRect();
-    const t = since + ((event.clientX - box.left) / box.width * W - PAD.l) / (W - PAD.l - PAD.r) * span;
+    const t = since + ((event.clientX - box.left) / box.width * W - PAD.l) / (W - PAD.l - right) * span;
     let best = null;
     for (const p of points) if (!best || Math.abs(p.at - t) < Math.abs(best.at - t)) best = p;
     if (!best) return;
@@ -137,13 +163,25 @@ function chart(points, metric, since, until) {
     tip.replaceChildren(el("strong", { text: new Date(best.at).toLocaleString() }),
       ...series.map((line) => el("div", { class: best[line.key] === undefined ? "perf-missing" : null },
         tint(el("span", { class: "perf-dot" }), line), " ", el("span", { text: line.name }), "：",
-        best[line.key] === undefined ? el("span", { text: "无数据" }) : fmt(best[line.key], metric.unit))));
+        best[line.key] === undefined ? el("span", { text: "无数据" }) : fmt(best[line.key], line.unit))));
     tip.hidden = false;
   });
   graph.addEventListener("pointerleave", () => { tip.hidden = true; cursor.setAttribute("x1", -10); cursor.setAttribute("x2", -10); });
-  const legend = el("div", { class: "perf-legend" }, ...series.map((line) =>
-    el("span", { class: line.has ? null : "perf-missing", title: line.has ? null : "这段时间没有数据" },
-      tint(el("span", { class: "perf-dot" }), line), " " + line.name)));
+  const items = [];
+  const legend = el("div", { class: "perf-legend" }, ...series.map((line) => {
+    const item = el(line.has ? "button" : "span", {
+      type: line.has ? "button" : null, class: "perf-legend-item" + (line.has ? "" : " perf-missing"),
+      title: line.has ? "点击把这条线放到最上层" : "这段时间没有数据", "aria-pressed": line.has ? "false" : null,
+      onclick: line.has ? () => {
+        graph.insertBefore(paths.get(line.key), cursor);      // SVG 里后画的在上面
+        for (const other of items) other.setAttribute("aria-pressed", String(other === item));
+        for (const [key, path] of paths) path.classList.toggle("front", key === line.key);
+      } : null,
+    }, tint(el("span", { class: "perf-dot" }), line), " ", el("span", { text: line.name }),
+    metric.right ? el("span", { class: "muted perf-side", text: line.axis === "right" ? "（右轴）" : "（左轴）" }) : null);
+    if (line.has) items.push(item);
+    return item;
+  }));
   wrap.append(legend, el("div", { class: "perf-plot" }, graph, tip));
   return wrap;
 }
@@ -179,7 +217,8 @@ export function renderPerf(data) {
   function drawChart() {
     if (!answer) { right.replaceChildren(); return; }
     const m = metrics[metric];
-    right.replaceChildren(...[el("h4", { text: m.label + (m.unit ? `（${m.unit}）` : "") }),
+    const units = [m.unit, m.right?.unit].filter(Boolean).join(" · ");
+    right.replaceChildren(...[el("h4", { text: m.label + (units ? `（${units}）` : "") }),
       m.note ? el("p", { class: "muted small", text: m.note }) : null, chart(answer.points, m, answer.since, answer.until),
       m.cores ? coreList(answer.points) : null].filter(Boolean));
   }

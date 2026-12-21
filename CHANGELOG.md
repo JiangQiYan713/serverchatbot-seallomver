@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.12.0-beta.7 - 2026-12-21
+
+Pre-release. Shell 2.12.0-beta.7 (translations only), plugin code unchanged (Paper as 2.12.0-beta.6, proxy as
+2.12.0-beta.4), module_MCwebsite 2.11.0-beta.7, module_jcoin 1.7.0-beta.1.
+
+- module_jcoin 1.7.0-beta.1: tasks can be checked on the website. Tick "网站（登录 / 打开网页时）" in a task:
+  it is checked when a registered player (not a guest) logs in to the website, or opens it while logged in
+  (at most every 10 minutes). Only the player's name is known there: `%player_name%` / `%player%`, team
+  contribution, 多服运算排行 and parkour finishes work; other conditions are reported in the task's dependency
+  table. Shown to players under 全服共通. Reward commands need a chosen command server. A line may now start
+  with the placeholder: `%player_name% != tax` is `papi %player_name% != tax`.
+- module_MCwebsite: `website.on_visit(listener)` / `off_visit` for other modules (logins, and opening the site).
+
+- 服务器概况:
+  - Connection address under a BungeeCord proxy or a server not behind one; players click it to copy. Set
+    in the widget by the owner or an OP of that server (a proxy: OP of all its sub-servers that have the
+    plugin). New table `server_addresses`; audit `servers.address`. `PUT /api/servers/address`.
+  - A proxy's version column: the client versions it accepts (BungeeCord's game version, e.g. `1.8.x-1.21.x`)
+    and its software version, from `web.plugins` (any proxy plugin), kept 10 minutes.
+- 服务器性能历史:
+  - Two kinds of value over the same time share one chart with a left and a right y axis (right-axis lines
+    dashed): game servers TPS / MSPT, CPU / 内存, 已加载区块 / 实体数, 在线人数 / 延迟; proxies 在线人数 / 子服
+    (one axis), CPU / 内存; the backend CPU / 内存, 网络（线路）/ 可用线路. The lists went from 9 / 6 / 6 to 5 / 4 / 4.
+  - Counts (players, entities, chunks, sub-servers, routes …) are whole numbers in every bucket.
+  - Proxy latency: one line per sub-server, "Bungee代理-<name>"; the sub-server's own line is "Bungee代理-本服".
+    The proxy's average / slowest lines are no longer drawn (the same pings again). Nothing is pinged twice:
+    the proxy pings its sub-servers every 30 s and a sample reads that result.
+  - Click a legend item to bring its line to the front.
+
 ## 2.12.0-beta.6 - 2026-12-21
 
 Pre-release. Shell 2.12.0-beta.6 (translations only), plugin 2.12.0-beta.6 (Paper code changed), module_MCwebsite 2.11.0-beta.6.

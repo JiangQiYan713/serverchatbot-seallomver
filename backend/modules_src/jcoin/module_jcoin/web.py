@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import conditions as cond
+from .health import WEBSITE, WEBSITE_NAME
 from .store import MAX_BALANCE, MIN_BALANCE, BalanceError
 from .tasks import (EXAMPLE_COMMANDS, PERIOD, CommandsError, DatesError, next_window, parse_commands, parse_dates,
                     period_key, period_name)
@@ -239,8 +240,10 @@ class JcoinWeb:
                 "reward": None if task["reward_hidden"] and not admin(viewer) else task["reward"],
                 "rewardHidden": bool(task["reward_hidden"]), "done": finished, "progress": None if upcoming else bar,
                 "servers": [names.get(s, s) for s in ready], "where": ready,
-                # 1.5.0: "全服共通" is worked out now: checked on every server that checks tasks
-                "common": bool(ready) and bool(tab_ids) and set(tab_ids) <= set(ready),
+                # 1.5.0: "全服共通" is worked out now: checked on every server that checks tasks;
+                # 1.7.0: a task checked on the website is for everyone, whatever server they play on
+                "common": WEBSITE in ready or bool(ready) and bool(tab_ids) and set(tab_ids) <= set(ready),
+                "website": WEBSITE in ready,
                 "state": state["state"], "stateLabel": PLAYER_STATES.get(state["state"], ""),
                 "reasons": [f"{i['sourceName']}：{i['text']}" for i in state["issues"]] if admin(viewer) else [],
                 "limited": [d.isoformat() for d in limited] if limited else None,
@@ -255,7 +258,8 @@ class JcoinWeb:
 
     def _server_names(self) -> dict[str, str]:
         minecraft = self.module.minecraft()
-        return {s["serverId"]: s["displayName"] for s in self.module.known_servers()} if minecraft is not None else {}
+        names = {s["serverId"]: s["displayName"] for s in self.module.known_servers()} if minecraft is not None else {}
+        return {**names, WEBSITE: "网站"}
 
     @staticmethod
     def _history_row(c: dict[str, Any], paths: dict[Any, str]) -> dict[str, Any]:
@@ -318,6 +322,8 @@ class JcoinWeb:
                 "ledger": [self._ledger_row(r) for r in store.ledger(None, 10)],
                 "ledgerTotal": store.ledger_count(None),
                 "servers": servers, "lastCheck": int(self.module.last_check * 1000) if self.module.last_check else None,
+                # 1.7.0: the website as a place to check tasks (login / opening it), with module_MCwebsite 2.11.0-beta.7+
+                "website": {"id": WEBSITE, "name": WEBSITE_NAME, "available": self.module.website_visits()},
                 "admins": sorted(self.module.admins()), "min": MIN_BALANCE, "max": MAX_BALANCE,
                 "example": EXAMPLE_CONDITIONS, "exampleCommands": EXAMPLE_COMMANDS,
                 "pending": [{"player": p["name"], "task": p["task_name"], "server": p["server"], "online": bool(p["online"]),
@@ -463,7 +469,7 @@ class JcoinWeb:
                 raise self._error(400, f"条件有误，不能启用：{error}") from error
         servers = data.get("servers") or []
         if not isinstance(servers, list) or len(servers) > 100 or \
-                not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", x) for x in servers):
+                not all(isinstance(x, str) and (x == WEBSITE or re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", x)) for x in servers):
             raise self._error(400, "启用的服务器无效")
         commands = str(data.get("commands", "") or "")
         if len(commands) > 20000:

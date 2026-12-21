@@ -39,6 +39,7 @@ from ..perf.routes import PerfRoutes
 from ..map.routes import MapRoutes
 from ..plugins.latest import LatestVersions
 from ..plugins.routes import PluginRoutes
+from ..servers.addresses import AddressRoutes
 from ..servers.directory import ServerDirectory
 from ..settings.routes import SettingsRoutes
 from ..share.routes import ShareRoutes
@@ -57,7 +58,8 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
              LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
              ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes, ComboRoutes, PerfRoutes, LinkRoutes, BirthdayRoutes, ExtensionRoutes):
+             LeaderboardRoutes, ComboRoutes, PerfRoutes, LinkRoutes, BirthdayRoutes, ExtensionRoutes,
+             AddressRoutes):
     def __init__(
         self,
         options: WebsiteOptions,
@@ -177,6 +179,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/map/residences", self.map_residences)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
+        app.router.add_put("/api/servers/address", self.put_server_address)   # 2.11.0-beta.7
         app.router.add_post("/api/links", self.links_create)
         app.router.add_put(r"/api/links/{id:\d+}", self.links_update)
         app.router.add_delete(r"/api/links/{id:\d+}", self.links_delete)

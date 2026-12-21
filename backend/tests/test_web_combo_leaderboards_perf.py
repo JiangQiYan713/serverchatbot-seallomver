@@ -123,6 +123,11 @@ class FormulaTest(unittest.TestCase):
         samples = [(1000.0 + i, {"tps": 20.0 if i % 2 else 10.0, "pingMax": i}) for i in range(1000)]
         points = downsample(samples, 1000, 2000, points=100)
         self.assertLessEqual(len(points), 101)
+        # 2.11.0-beta.7: counts stay whole numbers (no 0.25 players)
+        [counted] = downsample([(1000.0, {"players": 1, "mspt": 1}), (1001.0, {"players": 2, "mspt": 2}),
+                                (1002.0, {"players": 2, "mspt": 2}), (1003.0, {"players": 2, "mspt": 2})], 1000, 2000, points=1)
+        self.assertEqual((2, 1.75), (counted["players"], counted["mspt"]))
+        self.assertIsInstance(counted["players"], int)
         self.assertAlmostEqual(15.0, points[3]["tps"])
         self.assertEqual(39, points[3]["pingMax"])                # the highest of its bucket
         cores = [(1000.0 + i, {"mainCore": float(i % 3), "pin:2": 1.0, "core:2": float(i)}) for i in range(10)]
@@ -145,8 +150,10 @@ class ComboMinecraft(social_tests.SocialMinecraft):
 
     def networks(self):
         # the ping in the proxy's status message: stale (see sample_performance), not used any more
-        return [{"proxyId": "bungee", "servers": [{"name": "surv", "serverId": "survival", "pingMs": 12566}]}] \
-            if self.proxy else []
+        sub = {"name": "surv", "serverId": "survival", "pingMs": 12566, "displayName": "生存服", "onlineCount": 0,
+               "pluginOnline": True, "state": "ok", "reachable": True, "pingError": ""}
+        return [{"proxyId": "bungee", "displayName": "群组服", "online": True, "software": "BungeeCord", "onlineCount": 0,
+                 "servers": [sub]}] if self.proxy else []
 
     async def request(self, server_id, action, data, timeout=10):
         if action == "web.leaderboard.page":
@@ -167,6 +174,9 @@ class ComboMinecraft(social_tests.SocialMinecraft):
             if len(message.encode()) > 65_536:
                 raise self.RequestError("与机器人后台断开: 关闭码 1009")
             return reply
+        if action == "web.plugins" and server_id == "bungee":
+            return {"server": "BungeeCord git:BungeeCord-Bootstrap:1.21-R0.4", "minecraftVersion": "1.8.x-1.21.x",
+                    "proxy": True, "plugins": []}
         if action == "web.perf" and server_id == "bungee":
             return {"players": 3, "serversUp": 1, "serversTotal": 2, "sub:surv": 7, "subPingAvg": 7,
                     "diskTotalGb": 100, "diskUsedGb": 60}           # disk as a 2.12.0-beta.3 plugin sends it
@@ -342,7 +352,14 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual(2, await self.web.app.sample_performance())
         widget = await self.api(opal, "GET", "/api/widget/perf")
         self.assertEqual({"survival": True, "lobby": False}, {s["id"]: s["ops"] for s in widget["servers"]})
-        self.assertIn("ping", widget["metrics"]["server"])
+        # 2.11.0-beta.7: two kinds of value over the same time share a chart, one per y axis
+        server_lists = widget["metrics"]["server"]
+        self.assertEqual(["tps", "cpu", "world", "players", "storage"], list(server_lists))
+        self.assertEqual(({"players"}, {"pingAvg", "pingMax", "linkMs", "proxyPingMs"}, "ms"), (
+            set(server_lists["players"]["series"]), set(server_lists["players"]["right"]["series"]),
+            server_lists["players"]["right"]["unit"]))
+        self.assertEqual(["players", "ping", "cpu", "storage"], list(widget["metrics"]["proxy"]))
+        self.assertEqual({"sub:": "Bungee代理-{0}"}, widget["metrics"]["proxy"]["ping"]["named"])
         self.assertNotIn("tps", widget["metrics"]["proxy"])             # 2.11.0-beta.3: a list per kind
         self.assertEqual({"server"}, {s["kind"] for s in widget["servers"]})   # the bot backend: owners only
         data = await self.api(opal, "GET", "/api/perf?server=survival&range=1h")
@@ -419,6 +436,77 @@ class Website2110Test(social_tests.Website210Test):
         lobby_only = await self.as_player("opal", elevate=False)
         self.assertNotIn("bungee", [t["id"] for t in (await self.api(lobby_only, "GET", "/api/widget/perf"))["servers"]
                                     if t["ops"]])
+
+
+    async def test_server_addresses_and_proxy_version(self) -> None:
+        """2.11.0-beta.7, 服务器概况: the address players connect with, under a proxy or a server not behind one;
+        set by the owner or an OP of that server (a proxy: of all its sub-servers with the plugin)."""
+        self.minecraft.proxy = "new"           # bungee, with survival behind it; lobby on its own
+        opal = await self.as_player("opal", elevate=False)       # OP on survival only
+        steve = await self.as_player("steve")
+        boss = await self.as_player("boss")
+        widget = await self.api(opal, "GET", "/api/widget/server")
+        [net] = widget["networks"]
+        self.assertEqual(("bungee", "", True), (net["id"], net["address"], net["canEditAddress"]))
+        self.assertEqual({"software": "BungeeCord git:BungeeCord-Bootstrap:1.21-R0.4", "minecraft": "1.8.x-1.21.x"},
+                         net["version"])
+        lobby = next(s for s in widget["servers"] if s["id"] == "lobby")
+        self.assertFalse(lobby["canEditAddress"])
+        self.assertNotIn("address", next(s for s in widget["servers"] if s["id"] == "survival"))   # behind the proxy
+        await self.api(opal, "PUT", "/api/servers/address", {"server": "bungee", "address": " mc.example.com "})
+        await self.api(opal, "PUT", "/api/servers/address", {"server": "lobby", "address": "x.cn"}, expect=403)
+        await self.api(opal, "PUT", "/api/servers/address", {"server": "survival", "address": "x.cn"}, expect=404)
+        await self.api(opal, "PUT", "/api/servers/address", {"server": "bungee", "address": "http://x/"}, expect=400)
+        await self.api(steve, "PUT", "/api/servers/address", {"server": "bungee", "address": "x.cn"}, expect=403)
+        await self.api(boss, "PUT", "/api/servers/address", {"server": "lobby", "address": "1.2.3.4:25566"})
+        seen = await self.api(steve, "GET", "/api/widget/server")       # players see (and copy) them
+        self.assertEqual(("mc.example.com", False), (seen["networks"][0]["address"], seen["networks"][0]["canEditAddress"]))
+        self.assertEqual("1.2.3.4:25566", next(s for s in seen["servers"] if s["id"] == "lobby")["address"])
+        await self.api(boss, "PUT", "/api/servers/address", {"server": "lobby", "address": ""})     # cleared
+        self.assertEqual("", next(s for s in (await self.api(steve, "GET", "/api/widget/server"))["servers"]
+                                  if s["id"] == "lobby")["address"])
+        self.assertEqual(3, self.web.app.store.audit_count(action="servers.address"))
+
+
+    async def test_task_checked_on_the_website(self) -> None:
+        """jcoin 1.7.0 + module_MCwebsite 2.11.0-beta.7: a task ticked for the website is checked when a registered
+        player logs in (or opens the site); no game server needed. The 新手礼包: once, 500, %player_name% != tax."""
+        boss = await self.as_player("boss")
+        created = await self.api(boss, "POST", "/api/ext/jcoin/tasks", {
+            "name": "新手礼包", "period": "once", "reward": 500, "conditions": "%player_name% != tax", "enabled": True,
+            "servers": ["@website"]})
+        task = self.jcoin.store.task(created["id"])
+        health = self.jcoin.health(task)
+        self.assertEqual(("ok", ["@website"]), (health["state"], health["ready"]), health["issues"])
+        before = self.jcoin.store.balance("steve")
+        await self.as_player("steve", elevate=False)                    # logging in to the website is enough
+        for _ in range(100):
+            if self.jcoin.store.balance("steve") != before:
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(before + 500, self.jcoin.store.balance("steve"))
+        self.assertEqual([], await self.jcoin.on_website_visit("steve"))             # once
+        self.assertEqual([], await self.jcoin.on_website_visit("tax"))               # the condition
+        view = await self.api(boss, "GET", "/api/ext/jcoin/tasks")           # what players see
+        mine = next(t for t in view["tasks"] if t["name"] == "新手礼包")
+        self.assertEqual((["网站"], True, True, False), (mine["servers"], mine["website"], mine["common"], mine["done"]))  # boss: logged in before the task existed
+        admin = await self.api(boss, "GET", "/api/ext/jcoin/admin")         # the task editor
+        self.assertEqual({"id": "@website", "name": "网站（登录 / 打开网页时）", "available": True}, admin["website"])
+        self.assertEqual(["@website"], next(t for t in admin["tasks"] if t["name"] == "新手礼包")["servers"])
+        # opening the site again within 10 minutes is not a new visit
+        calls = []
+        self.web.app.website_api.on_visit(calls.append)
+        self.web.app.note_visit("alex")
+        self.web.app.note_visit("Alex")
+        self.assertEqual(["alex"], calls)
+        # conditions that need a game server cannot be checked there
+        bad = await self.api(boss, "POST", "/api/ext/jcoin/tasks", {
+            "name": "有钱", "period": "once", "reward": 1, "conditions": "%vault_eco_balance% >= 10", "enabled": True,
+            "servers": ["@website"]})
+        health = self.jcoin.health(self.jcoin.store.task(bad["id"]))
+        self.assertEqual("paused", health["state"])
+        self.assertTrue(any("网站上无法检测" in i["text"] for i in health["issues"]), health["issues"])
+        self.assertEqual(["新手礼包"], [d["task"] for d in await self.jcoin.on_website_visit("bob")])   # not 有钱
 
 
 if __name__ == "__main__":

@@ -85,6 +85,8 @@ class JcoinModule(BridgeModule):
         website = self.context.service("website")
         if website is not None and self.web is not None:
             website.unregister(self.web)
+        if website is not None and hasattr(website, "off_visit"):
+            website.off_visit(self.on_website_visit)
         if self.store is not None:
             self.store.close()
             self.store = None
@@ -94,6 +96,12 @@ class JcoinModule(BridgeModule):
         website = self.context.service("website")
         if website is not None and self.web is not None and not website.registered(self.web):
             website.register(self.web)
+        if website is not None and hasattr(website, "on_visit"):     # 1.7.0, module_MCwebsite 2.11.0-beta.7+
+            website.on_visit(self.on_website_visit)
+
+    def website_visits(self) -> bool:
+        """Whether the website tells jcoin about logins (tasks ticked for the website can be checked)."""
+        return hasattr(self.context.service("website"), "on_visit")
 
     def minecraft(self) -> Any | None:
         return self.context.service("minecraft")
@@ -305,8 +313,8 @@ class JcoinModule(BridgeModule):
         except (TypeError, ValueError):
             chosen = ()
         written = rules.servers if rules is not None else ()
-        if chosen and written:
-            return tuple(s for s in chosen if s in written) or ("\0none",)
+        if chosen and written:     # the website is not a game server: a ``server`` line does not drop it
+            return tuple(s for s in chosen if s in written or s == task_health.WEBSITE) or ("\0none",)
         return chosen
 
     def health(self, task: dict[str, Any], rules: cond.Rules | None = None, error: str = "") -> dict[str, Any]:
@@ -317,6 +325,7 @@ class JcoinModule(BridgeModule):
         connected = minecraft.servers() if minecraft is not None else []
         return task_health.report(task, rules, error, self.task_servers(task, rules), connected, self.known_servers(),
                                   {"minecraft": minecraft is not None, "social": self.context.service("social") is not None,
+                                   "website_visit": self.website_visits(),
                                    "combo": hasattr(self.context.service("website"), "combo_score")},
                                   rules.servers if rules is not None else ())
 
@@ -348,6 +357,30 @@ class JcoinModule(BridgeModule):
             if completed:
                 self.changed()
             return {"completed": completed, "errors": dict(self.server_errors)}
+
+    async def on_website_visit(self, name: str) -> list[dict[str, Any]]:
+        """1.7.0: a registered player logged in to the website or opened it: checks the tasks ticked for the
+        website. Only the player's name is known there (%player_name%), no game server."""
+        store = self.store
+        if store is None or not name:
+            return []
+        completed = []
+        async with self._check_lock:
+            now = datetime.now(self.timezone)
+            values = {placeholder: name for placeholder in task_health.WEBSITE_PLACEHOLDERS}
+            for task in store.tasks(enabled_only=True):
+                rules, _error = self.rules(task)
+                if rules is None or self.window(task, now) is None:
+                    continue
+                if task_health.WEBSITE not in self.task_servers(task, rules) or not task_health.website_ready(rules):
+                    continue
+                done = self.evaluate(task, rules, name, values, {}, now, task_health.WEBSITE)
+                if done is not None:
+                    completed.append(done)
+                    await self.reward_commands(task, name, task_health.WEBSITE)
+        if completed:
+            self.changed()
+        return completed
 
     async def _check_server(self, server: dict[str, Any]) -> list[dict[str, Any]]:
         minecraft = self.minecraft()
@@ -468,6 +501,10 @@ class JcoinModule(BridgeModule):
         if not commands:
             return
         server = task.get("command_server") or completed_on
+        if server == task_health.WEBSITE:     # done on the website, no command server chosen: nowhere to run them
+            self.context.logger.warning("任务「%s」在网站上完成，但没有选择执行奖励命令的服务器，命令没有执行（%s）",
+                                        task["name"], name)
+            return
         values = {"player": name, "task": task["name"], "server": server,
                   "date": datetime.now(self.timezone).strftime("%Y-%m-%d")}
         filled = fill_commands(commands, values)
