@@ -1,6 +1,7 @@
 package dev.serverchatbot.matrixbridge.proxy;
 
 import com.google.gson.JsonObject;
+import dev.serverchatbot.matrixbridge.web.perf.CpuCores;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 
 import java.io.File;
@@ -25,6 +26,7 @@ final class ProxyPerformance {
     private static final long FOLDER_SIZE_EVERY_MS = 30 * 60 * 1000L;
 
     private final ProxyBridgePlugin plugin;
+    private final CpuCores cores = new CpuCores(null);
     private final AtomicBoolean measuring = new AtomicBoolean();
     private volatile long folderBytes = -1;
     private volatile long folderMeasuredAt;
@@ -53,8 +55,10 @@ final class ProxyPerformance {
         int up = 0;
         long subSum = 0;
         long subMax = 0;
-        for (Long millis : pings.values()) {
+        for (Map.Entry<String, Long> entry : pings.entrySet()) {
+            Long millis = entry.getValue();
             if (millis != null) {
+                result.addProperty("sub:" + entry.getKey(), millis);   // 2.12.0-beta.4: each sub-server
                 up++;
                 subSum += millis;
                 subMax = Math.max(subMax, millis);
@@ -79,13 +83,13 @@ final class ProxyPerformance {
         }
         Runtime runtime = Runtime.getRuntime();
         result.addProperty("cores", runtime.availableProcessors());
+        cores.addTo(result);
         result.addProperty("memUsedMb", (runtime.totalMemory() - runtime.freeMemory()) / 1048576.0);
         result.addProperty("memMaxMb", runtime.maxMemory() / 1048576.0);
         File folder = new File(".").getAbsoluteFile();
         long total = folder.getTotalSpace();
-        if (total > 0) {
-            result.addProperty("diskTotalGb", total / 1073741824.0);
-            result.addProperty("diskUsedGb", (total - folder.getUsableSpace()) / 1073741824.0);
+        if (total > 0) {      // 2.12.0-beta.4: only the free space
+            result.addProperty("diskFreeGb", folder.getUsableSpace() / 1073741824.0);
         }
         if (folderBytes >= 0) {
             result.addProperty("folderGb", folderBytes / 1073741824.0);

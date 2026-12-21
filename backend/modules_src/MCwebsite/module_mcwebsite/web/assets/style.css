@@ -826,7 +826,7 @@ td.sub-server::before { content: "└"; position: absolute; left: 8px; color: va
 .perf-line.s2, .perf-dot.s2 { stroke: var(--chart-2); background: var(--chart-2); }
 .perf-line.s3, .perf-dot.s3 { stroke: var(--chart-3); background: var(--chart-3); }
 .perf-line.s4, .perf-dot.s4 { stroke: var(--chart-4); background: var(--chart-4); }
-.perf-line.s5, .perf-dot.s5 { stroke: var(--danger); background: var(--danger); }   /* 2.11.0-beta.3: 第 5 条（后台的文件占用） */
+.perf-line.s5, .perf-dot.s5 { stroke: var(--danger); background: var(--danger); }   /* 2.11.0-beta.3: 第 5 条起（文件占用、各世界） */
 .perf-cursor { stroke: var(--muted); stroke-dasharray: 3 3; }
 .perf-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
 .perf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
@@ -865,3 +865,15 @@ p.ok { color: var(--ok); }
 .lb-preview { margin-top: 8px; }
 .lb-preview .lb-list { margin-top: 6px; }
 .lb-samples summary { cursor: pointer; font-size: 13px; }
+
+/* 服务器性能历史 CPU 页：各核心（2.11.0-beta.4） */
+.perf-cores { margin-top: 8px; }
+.perf-core-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
+.perf-core { position: relative; height: 54px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 11px; background: var(--chart-bg); }
+.perf-core.pinned { border: 2px solid var(--chart-1); }
+.perf-core.main { box-shadow: 0 0 0 2px var(--chart-2); }
+.perf-core-bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--chart-1); opacity: .25; }
+.perf-core-name { position: relative; font-weight: 600; }
+.perf-core-use { position: relative; color: var(--muted); }
+.perf-cores p span + span { margin-left: .3em; }

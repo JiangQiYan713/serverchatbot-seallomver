@@ -82,6 +82,11 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
         return result;
     }
 
+    static boolean pingChanged(long before, long now) {
+        long change = Math.abs(now - before);
+        return change >= 50 && change * 4 >= Math.max(before, now);   // ≥ 50 ms and ≥ 25 %
+    }
+
     private record Reachability(boolean ok, long millis, String error) {
     }
     private volatile ProxyConfig config;
@@ -256,7 +261,9 @@ public final class ProxyBridgePlugin extends Plugin implements BridgeHost, Liste
                             : new Reachability(false, 0, error.getClass().getSimpleName()
                                     + (error.getMessage() == null ? "" : ": " + error.getMessage()));
                     Reachability previous = reachability.put(name, next);
-                    if (previous == null || previous.ok() != next.ok()) {
+                    // 2.12.0-beta.4: also when the ping changed a lot; before, the first ping (often slow while
+                    // a sub-server starts) stayed in the backend's status until the sub-server went down
+                    if (previous == null || previous.ok() != next.ok() || pingChanged(previous.millis(), next.millis())) {
                         statusDirty = true;
                     }
                 });

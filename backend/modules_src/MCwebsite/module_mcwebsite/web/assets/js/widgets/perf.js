@@ -31,9 +31,51 @@ function timeLabel(ms, span) {
     : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// 第 6 条以后的曲线（每个世界 / 模块一条）用算出来的颜色；CSSOM 设置，CSP 允许
+const extraColor = (index) => index < 5 ? "" : `hsl(${(index * 67 + 20) % 360} 65% 50%)`;
+function tint(node, index) {
+  const color = extraColor(index);
+  if (color) { node.style.stroke = color; node.style.background = color; }
+  return node;
+}
+
+// 要画的曲线：固定的 series，加上按名称的（named：前缀 → 名称模板，例如 world:<文件夹> → 世界-<文件夹> 文件夹）
+function seriesOf(points, metric) {
+  const fixed = Object.entries(metric.series);
+  const named = [];
+  for (const [prefix, pattern] of Object.entries(metric.named || {})) {
+    const keys = [...new Set(points.flatMap((p) => Object.keys(p).filter((k) => k.startsWith(prefix))))].sort();
+    named.push(...keys.map((key) => [key, pattern.replace("{0}", key.slice(prefix.length))]));
+  }
+  return [...fixed, ...named].filter(([key]) => points.some((p) => p[key] !== undefined));
+}
+
+// CPU 页下方：最新一次采样里每个核心的占用；这个服务器只能用的核心加框，主线程最后所在的核心标出来（Linux）
+function coreList(points) {
+  const last = [...points].reverse().find((p) => Object.keys(p).some((k) => k.startsWith("core:")));
+  if (!last) return el("p", { class: "muted small", text: "没有各核心的数据（需要 Linux，以及 2.12.0-beta.4+ 插件）。" });
+  const cores = Object.keys(last).filter((k) => k.startsWith("core:")).map((k) => Number(k.slice(5))).sort((a, b) => a - b);
+  const pinned = cores.some((c) => last[`pin:${c}`]);
+  const main = last.mainCore;
+  return el("div", { class: "perf-cores" },
+    el("p", { class: "muted small" },
+      el("span", { text: pinned ? "加框的核心是这个进程能用的（taskset / 容器限制）。" : "这个进程可以用所有核心。" }),
+      main !== undefined ? el("span", { text: `主线程最后在核心 ${main} 上运行。` }) : null,
+      el("span", { text: "（最新一次采样）" })),
+    el("div", { class: "perf-core-grid" }, ...cores.map((core) => {
+      const use = last[`core:${core}`];
+      const chip = el("div", { class: "perf-core" + (last[`pin:${core}`] ? " pinned" : "") + (core === main ? " main" : ""),
+        title: core === main ? `核心 ${core}：${fmt(use, "%")}（主线程）` : `核心 ${core}：${fmt(use, "%")}` },
+      el("span", { class: "perf-core-bar", style: `height:${Math.max(0, Math.min(100, use || 0))}%` }),
+      el("span", { class: "perf-core-name", text: String(core) }),
+      el("span", { class: "perf-core-use", text: `${Math.round(use || 0)}%` }));
+      return chip;
+    })));
+}
+
 // 一张折线图：series = [[key, 名称], …]
 function chart(points, metric, since, until) {
-  const series = Object.entries(metric.series).filter(([key]) => points.some((p) => p[key] !== undefined));
+  const series = seriesOf(points, metric);
   const wrap = el("div", { class: "perf-chart" });
   if (!series.length) {
     wrap.append(el("p", { class: "muted perf-empty", text: points.length ? "这段时间没有这一项的数据（插件或服务器不支持，或没有玩家在线）。" : "这段时间还没有记录。" }));
@@ -68,7 +110,7 @@ function chart(points, metric, since, until) {
       d += `${last === null || p.at - last > gap ? "M" : "L"}${x(p.at).toFixed(1)},${y(p[key]).toFixed(1)}`;
       last = p.at;
     }
-    return svg("path", { d, class: `perf-line s${index + 1}` });
+    return tint(svg("path", { d, class: `perf-line s${index + 1}` }), index);
   });
   const cursor = svg("line", { class: "perf-cursor", y1: PAD.t, y2: H - PAD.b, x1: -10, x2: -10 });
   const graph = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "perf-svg", role: "img", "aria-label": metric.label }, grid, ...lines, cursor);
@@ -81,12 +123,12 @@ function chart(points, metric, since, until) {
     if (!best) return;
     cursor.setAttribute("x1", x(best.at)); cursor.setAttribute("x2", x(best.at));
     tip.replaceChildren(el("strong", { text: new Date(best.at).toLocaleString() }),
-      ...series.map(([key, name], index) => el("div", {}, el("span", { class: `perf-dot s${index + 1}` }), ` ${name}：${fmt(best[key], metric.unit)}`)));
+      ...series.map(([key, name], index) => el("div", {}, tint(el("span", { class: `perf-dot s${index + 1}` }), index), ` ${name}：${fmt(best[key], metric.unit)}`)));
     tip.hidden = false;
   });
   graph.addEventListener("pointerleave", () => { tip.hidden = true; cursor.setAttribute("x1", -10); cursor.setAttribute("x2", -10); });
   const legend = el("div", { class: "perf-legend" }, ...series.map(([, name], index) =>
-    el("span", {}, el("span", { class: `perf-dot s${index + 1}` }), " " + name)));
+    el("span", {}, tint(el("span", { class: `perf-dot s${index + 1}` }), index), " " + name)));
   wrap.append(legend, el("div", { class: "perf-plot" }, graph, tip));
   return wrap;
 }
@@ -112,7 +154,7 @@ export function renderPerf(data) {
   }
   function drawList() {
     list.replaceChildren(...Object.entries(metrics).map(([id, m]) => {
-      const first = Object.keys(m.series)[0];
+      const first = (answer ? seriesOf(answer.points, m)[0]?.[0] : null) || Object.keys(m.series)[0];
       return el("li", {}, el("button", {
         type: "button", role: "option", "aria-selected": String(id === metric), class: "perf-metric" + (id === metric ? " active" : ""),
         onclick: () => { metric = id; setPref(`perf.metric.${(server && server.kind) || "server"}`, id); drawList(); drawChart(); },
@@ -123,7 +165,8 @@ export function renderPerf(data) {
     if (!answer) { right.replaceChildren(); return; }
     const m = metrics[metric];
     right.replaceChildren(...[el("h4", { text: m.label + (m.unit ? `（${m.unit}）` : "") }),
-      m.note ? el("p", { class: "muted small", text: m.note }) : null, chart(answer.points, m, answer.since, answer.until)].filter(Boolean));
+      m.note ? el("p", { class: "muted small", text: m.note }) : null, chart(answer.points, m, answer.since, answer.until),
+      m.cores ? coreList(answer.points) : null].filter(Boolean));
   }
   async function load() {
     if (!server) return;

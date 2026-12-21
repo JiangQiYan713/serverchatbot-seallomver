@@ -20,14 +20,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * web.perf (2.11.0): one sample for module_MCwebsite's 服务器性能历史 widget. Runs on the server
  * thread (entities, chunks, players); the size of the world folders is measured off it, at most
- * every {@link #WORLD_SIZE_EVERY_MS}, and the last value is reported.
+ * every {@link #WORLD_SIZE_EVERY_MS}, and the last value is reported. 2.12.0-beta.4: each world folder
+ * on its own ({@code world:<name>}), the free disk space instead of total and used, the CPU cores.
  */
 public final class Performance {
     private static final long WORLD_SIZE_EVERY_MS = 30 * 60 * 1000L;
 
     private final MatrixBridgePlugin plugin;
     private final AtomicBoolean measuring = new AtomicBoolean();
-    private volatile long worldBytes = -1;
+    private final CpuCores cores = new CpuCores("Server thread");
+    /** 2.12.0-beta.4: per world (folder name → bytes), not one sum. */
+    private volatile java.util.Map<String, Long> worldBytes = java.util.Map.of();
     private volatile long worldMeasuredAt;
 
     public Performance(MatrixBridgePlugin plugin) {
@@ -79,27 +82,25 @@ public final class Performance {
             }
         }
         result.addProperty("cores", Runtime.getRuntime().availableProcessors());
+        cores.addTo(result);
         Runtime runtime = Runtime.getRuntime();
         result.addProperty("memUsedMb", (runtime.totalMemory() - runtime.freeMemory()) / 1048576.0);
         result.addProperty("memMaxMb", runtime.maxMemory() / 1048576.0);
         File root = Bukkit.getWorldContainer().getAbsoluteFile();
         long total = root.getTotalSpace();
-        if (total > 0) {
-            result.addProperty("diskTotalGb", total / 1073741824.0);
-            result.addProperty("diskUsedGb", (total - root.getUsableSpace()) / 1073741824.0);
+        if (total > 0) {      // 2.12.0-beta.4: only the free space (total and used are gone)
+            result.addProperty("diskFreeGb", root.getUsableSpace() / 1073741824.0);
         }
-        if (worldBytes >= 0) {
-            result.addProperty("worldsGb", worldBytes / 1073741824.0);
-        }
+        worldBytes.forEach((name, bytes) -> result.addProperty("world:" + name, bytes / 1073741824.0));
         if (System.currentTimeMillis() - worldMeasuredAt > WORLD_SIZE_EVERY_MS && measuring.compareAndSet(false, true)) {
             java.util.List<File> folders = Bukkit.getWorlds().stream().map(World::getWorldFolder).toList();
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 try {
-                    long sum = 0;
+                    java.util.Map<String, Long> sizes = new java.util.TreeMap<>();
                     for (File folder : folders) {
-                        sum += size(folder.toPath());
+                        sizes.merge(folder.getName(), size(folder.toPath()), Long::sum);
                     }
-                    worldBytes = sum;
+                    worldBytes = sizes;
                 } finally {
                     worldMeasuredAt = System.currentTimeMillis();
                     measuring.set(false);

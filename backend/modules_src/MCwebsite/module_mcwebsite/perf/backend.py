@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import shutil
 import time
 from pathlib import Path
@@ -20,7 +19,6 @@ from typing import Any
 SERVER_ID = "@backend"
 SIZE_EVERY = 30 * 60
 MB = 1024 * 1024
-PROBE_KEY = re.compile(r"probe:[^\x00-\x1f]{1,20}")
 
 
 def folder_size(path: Path, skip: frozenset[Path] = frozenset()) -> int:
@@ -54,6 +52,34 @@ def _proc_cpu() -> tuple[float, float] | None:
     return sum(fields) - idle, sum(fields)
 
 
+def _cores(last: dict[int, tuple[float, float]]) -> tuple[dict[str, float], dict[int, tuple[float, float]]]:
+    """Per core of the machine: core:<n> busy % since ``last``, pin:<n> when this process may only use some
+    cores, mainCore = the core the main thread last ran on (2.11.0-beta.4, Linux)."""
+    result: dict[str, float] = {}
+    now: dict[int, tuple[float, float]] = {}
+    try:
+        with open("/proc/stat", encoding="ascii") as stat:
+            for line in stat:
+                if not (line.startswith("cpu") and line[3:4].isdigit()):
+                    continue
+                parts = line.split()
+                fields = [float(v) for v in parts[1:]]
+                idle = fields[3] + (fields[4] if len(fields) > 4 else 0)
+                core = int(parts[0][3:])
+                now[core] = (sum(fields) - idle, sum(fields))
+                if core in last and now[core][1] > last[core][1]:
+                    result[f"core:{core}"] = (now[core][0] - last[core][0]) / (now[core][1] - last[core][1]) * 100
+        allowed = os.sched_getaffinity(0)
+        if allowed and len(allowed) < len(now):
+            result.update({f"pin:{core}": 1.0 for core in allowed})
+        with open("/proc/self/stat", encoding="ascii") as own:      # the main thread's id is the process id
+            fields = own.read().rsplit(")", 1)[1].split()
+        result["mainCore"] = float(fields[36])
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    return result, now
+
+
 def _memory() -> tuple[float | None, float | None]:
     """(this process's resident memory, the machine's memory) in MB."""
     rss = total = None
@@ -75,6 +101,7 @@ class BackendSampler:
         self.root, self.data, self.configs, self.modules, self.logs = root, data, configs, modules, logs
         self._cpu_at: tuple[float, float, tuple[float, float] | None] | None = None
         self._sizes: dict[str, float] = {}
+        self._core_times: dict[int, tuple[float, float]] = {}
         self._sized_at = 0.0
         self._sizing = False
 
@@ -97,8 +124,19 @@ class BackendSampler:
 
     # ------------------------------------------------------------ sizes
 
+    def _module_data(self) -> dict[str, Path]:
+        """Each module's data folder (data_<module>; the old layout: data/<module>)."""
+        result = {}
+        for folder in self.data:
+            if folder.name.startswith("data_"):
+                result[folder.name[5:]] = folder
+            elif folder.is_dir():
+                result.update({p.name: p for p in folder.iterdir() if p.is_dir() and not p.is_symlink()})
+        return result
+
     def _measure_sizes(self) -> dict[str, float]:
         data = sum(folder_size(p) for p in self.data)
+        parts = {f"data:{name[:40]}": folder_size(path) / MB for name, path in sorted(self._module_data().items())}
         configs = sum(p.stat().st_size for p in self.configs if p.exists())
         logs = folder_size(self.logs) if self.logs.is_dir() else 0
         modules = folder_size(self.modules) if self.modules and self.modules.is_dir() else 0
@@ -108,7 +146,7 @@ class BackendSampler:
         program = folder_size(self.root, skip) - sum(p.stat().st_size for p in self.configs
                                                      if p.exists() and p.parent == self.root)
         return {"programMb": program / MB, "moduleMb": modules / MB, "dataMb": data / MB,
-                "configMb": configs / MB, "logsMb": logs / MB}
+                "configMb": configs / MB, "logsMb": logs / MB, **parts}
 
     async def _refresh_sizes(self) -> None:
         try:
@@ -132,6 +170,8 @@ class BackendSampler:
                 result["cpuSystem"] = (machine[0] - then_machine[0]) / (machine[1] - then_machine[1]) * 100
         self._cpu_at = (now, cpu_time, machine)
         result["cores"] = float(os.cpu_count() or 1)
+        cores, self._core_times = _cores(self._core_times)
+        result.update(cores)
         rss, total = _memory()
         if rss is not None:
             result["memUsedMb"] = rss
@@ -139,7 +179,7 @@ class BackendSampler:
             result["memMaxMb"] = total
         try:
             disk = shutil.disk_usage(self.root)
-            result["diskUsedGb"], result["diskTotalGb"] = disk.used / 1024 ** 3, disk.total / 1024 ** 3
+            result["diskFreeGb"] = disk.free / 1024 ** 3
         except OSError:
             pass
         if route_monitor is not None and route_monitor.results:

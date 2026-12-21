@@ -13,6 +13,7 @@ worlds) and the bot backend itself (perf/backend.py, owners only).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -20,56 +21,75 @@ from aiohttp import web
 
 from ..core.http import LOGGER, ApiError
 from ..core.records import Session
-from .backend import PROBE_KEY, SERVER_ID as BACKEND
+from .backend import SERVER_ID as BACKEND
 
 RANGES = {"1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 MAX_POINTS = 360
 FEATURE = "web_perf"
 # What the plugin sends (and the backend adds): key → kept as a number
 KEYS = ("tps", "mspt", "cpuProcess", "cpuSystem", "cores", "memUsedMb", "memMaxMb", "entities", "chunks", "players",
-        "pingAvg", "pingMax", "linkMs", "proxyPingMs", "diskUsedGb", "diskTotalGb", "worldsGb",
+        "pingAvg", "pingMax", "linkMs", "proxyPingMs", "diskFreeGb", "worldsGb", "mainCore",
         # proxies (2.11.0-beta.3)
         "serversUp", "serversTotal", "subPingAvg", "subPingMax", "folderGb",
-        # the backend (2.11.0-beta.3); its probe targets are "probe:<name>"
+        # the backend (2.11.0-beta.3)
         "matrixMs", "routesOk", "routesTotal", "mcLinks", "programMb", "moduleMb", "dataMb", "configMb", "logsMb")
+# Keys with a name (2.11.0-beta.4): probe:<target> (backend), data:<module> (backend), world:<folder> (Paper),
+# sub:<sub-server> (proxy), core:<n> / pin:<n> (CPU cores, Linux)
+NAMED_KEY = re.compile(r"(probe|data|world|sub|core|pin):[^\x00-\x1f]{1,40}")
 HIGHEST = {"pingMax", "subPingMax"}     # a bucket shows its highest value, not the average
-# The query list of the widget: id → (label, unit, the keys drawn)
+LAST = {"mainCore"}                     # … or its newest one (a core number is not averaged)
+CORES = "cores"                         # a metric with "cores": the core list under the chart
+# The query list of the widget: id → label, unit, the keys drawn ("series") and keys drawn by name
+# ("named": prefix → label pattern, {0} = the name)
+STORAGE_NOTE = "以前记录的磁盘已用 / 总量已经换算成剩余空间"
 METRICS: dict[str, dict[str, Any]] = {
     "tps": {"label": "TPS", "unit": "", "series": {"tps": "TPS"}, "max": 20},
     "mspt": {"label": "MSPT（每刻耗时）", "unit": "ms", "series": {"mspt": "MSPT"}},
-    "cpu": {"label": "CPU", "unit": "%", "series": {"cpuProcess": "服务端进程", "cpuSystem": "整台机器"}, "max": 100},
+    "cpu": {"label": "CPU", "unit": "%", "series": {"cpuProcess": "服务端进程", "cpuSystem": "整台机器"}, "max": 100,
+            CORES: True},
     "memory": {"label": "内存", "unit": "MB", "series": {"memUsedMb": "已用", "memMaxMb": "上限"}},
     "entities": {"label": "实体数", "unit": "", "series": {"entities": "实体"}},
     "chunks": {"label": "已加载区块", "unit": "", "series": {"chunks": "区块"}},
     "players": {"label": "在线人数", "unit": "", "series": {"players": "玩家"}},
     "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高",
-                                                        "linkMs": "后台↔插件往返", "proxyPingMs": "代理→本服"}},
-    "storage": {"label": "存储", "unit": "GB", "series": {"diskUsedGb": "磁盘已用", "diskTotalGb": "磁盘总量",
-                                                          "worldsGb": "世界文件夹"}},
+                                                        "linkMs": "后台↔插件往返", "proxyPingMs": "BungeeCord 代理→本服"},
+             "note": "玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。"
+                     "BungeeCord 代理→本服：代理像服务器列表那样 ping 本服的往返时间（只有在代理后面的子服才有，"
+                     "需要代理装 2.12.0-beta.4+ 插件）。"},
+    "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "worldsGb": "世界文件夹合计（旧插件）"},
+                "named": {"world:": "世界-{0} 文件夹"}, "note": STORAGE_NOTE},
 }
-
-
 PROXY_METRICS: dict[str, dict[str, Any]] = {
     "players": {"label": "在线人数", "unit": "", "series": {"players": "整个群组"}},
     "servers": {"label": "子服", "unit": "", "series": {"serversUp": "可以连上", "serversTotal": "全部"}},
     "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高",
                                                         "subPingAvg": "代理→子服平均", "subPingMax": "代理→子服最慢",
-                                                        "linkMs": "后台↔插件往返"}},
+                                                        "linkMs": "后台↔插件往返"},
+             "named": {"sub:": "代理→{0}"}},
     "cpu": METRICS["cpu"] | {"series": {"cpuProcess": "代理进程", "cpuSystem": "整台机器"}},
     "memory": METRICS["memory"],
-    "storage": {"label": "存储", "unit": "GB", "series": {"diskUsedGb": "磁盘已用", "diskTotalGb": "磁盘总量",
-                                                          "folderGb": "代理文件夹"}},
+    "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "folderGb": "代理文件夹"},
+                "note": STORAGE_NOTE},
 }
 BACKEND_METRICS: dict[str, dict[str, Any]] = {
-    "network": {"label": "网络（线路）", "unit": "ms", "series": {"matrixMs": "Matrix"}},
+    "network": {"label": "网络（线路）", "unit": "ms", "series": {"matrixMs": "Matrix"}, "named": {"probe:": "{0}"}},
     "routes": {"label": "可用线路", "unit": "", "series": {"routesOk": "可用", "routesTotal": "全部"}},
     "links": {"label": "已连接的 MC 服务器", "unit": "", "series": {"mcLinks": "服务器"}},
     "cpu": METRICS["cpu"] | {"series": {"cpuProcess": "后台进程", "cpuSystem": "整台机器"}},
     "memory": {"label": "内存", "unit": "MB", "series": {"memUsedMb": "后台进程", "memMaxMb": "整台机器"}},
-    "files": {"label": "文件占用", "unit": "MB", "series": {"programMb": "程序本体", "moduleMb": "模块", "dataMb": "数据",
-                                                            "configMb": "配置", "logsMb": "日志"}},
-    "disk": {"label": "磁盘", "unit": "GB", "series": {"diskUsedGb": "已用", "diskTotalGb": "总量"}},
+    "files": {"label": "文件占用", "unit": "MB", "series": {"programMb": "程序本体", "moduleMb": "模块", "dataMb": "总数据",
+                                                            "configMb": "配置", "logsMb": "日志"},
+              "named": {"data:": "数据-{0}"}},
+    "disk": {"label": "磁盘", "unit": "GB", "series": {"diskFreeGb": "剩余空间"}, "note": STORAGE_NOTE},
 }
+
+
+def upgrade(data: dict[str, Any]) -> dict[str, Any]:
+    """2.11.0-beta.4: disk used + total (older samples and plugins) → the free space."""
+    total, used = data.pop("diskTotalGb", None), data.pop("diskUsedGb", None)
+    if "diskFreeGb" not in data and _number(total) and _number(used):
+        data["diskFreeGb"] = round(max(0.0, float(total) - float(used)), 3)
+    return data
 
 
 def _number(value: Any) -> bool:
@@ -77,9 +97,10 @@ def _number(value: Any) -> bool:
 
 
 def _clean(raw: dict[str, Any]) -> dict[str, float]:
+    raw = upgrade(dict(raw))
     result = {key: round(float(raw[key]), 3) for key in KEYS if _number(raw.get(key))}
     result.update({key: round(float(value), 3) for key, value in raw.items()
-                   if isinstance(key, str) and PROBE_KEY.fullmatch(key) and _number(value)})
+                   if isinstance(key, str) and NAMED_KEY.fullmatch(key) and _number(value)})
     return result
 
 
@@ -100,7 +121,8 @@ def downsample(samples: list[tuple[float, dict[str, Any]]], since: float, until:
             values = [d[key] for _, d in group if key in d]
             if values:
                 # the highest ping of a bucket is its highest one; everything else is averaged
-                merged[key] = round(max(values) if key in HIGHEST else sum(values) / len(values), 3)
+                merged[key] = (values[-1] if key in LAST or key.startswith("pin:")
+                               else round(max(values) if key in HIGHEST else sum(values) / len(values), 3))
         result.append(merged)
     return result
 
@@ -123,32 +145,51 @@ class PerfRoutes:
             except Exception:
                 LOGGER.exception("服务器性能采样失败")
 
-    def _proxy_pings(self) -> dict[str, float]:
-        result = {}
-        for network in self.networks():
-            for sub in network.get("servers") or []:
-                if sub.get("serverId") and isinstance(sub.get("pingMs"), (int, float)):
-                    result[sub["serverId"]] = float(sub["pingMs"])
+    def _perf_targets(self) -> list[dict[str, Any]]:
+        """Servers to sample and list: the data servers and (2.11.0-beta.4) the BungeeCord proxies, which
+        data_servers() leaves out. ``kind`` is "proxy" or "server"."""
+        result = [{**s, "kind": "server"} for s in self.data_servers()]
+        seen = {s["serverId"] for s in result}
+        for server in self._servers():
+            if server.get("role") == "proxy" and server["serverId"] not in seen:
+                result.append({**server, "kind": "proxy"})
         return result
 
-    async def sample_performance(self) -> int:
-        servers = [s for s in self.data_servers() if FEATURE in s["features"]]
-        pings = self._proxy_pings()
+    def _sub_server_ids(self) -> dict[tuple[str, str], str]:
+        """(proxy id, sub-server name on the proxy) → the sub-server's own server id."""
+        return {(network["proxyId"], sub["name"]): sub["serverId"] for network in self.networks()
+                for sub in network.get("servers") or [] if sub.get("serverId") and sub.get("name")}
 
-        async def one(server: dict[str, Any]) -> bool:
+    async def sample_performance(self) -> int:
+        targets = [s for s in self._perf_targets() if FEATURE in s["features"]]
+
+        async def one(server: dict[str, Any], extra: dict[str, float] | None = None) -> dict[str, float] | None:
             started = time.monotonic()
             try:
                 raw = await self._request(server["serverId"], "web.perf", {}, timeout=15)
             except ApiError:
-                return False
+                return None
             data = _clean(raw if isinstance(raw, dict) else {})
             data["linkMs"] = round((time.monotonic() - started) * 1000, 1)
-            if server["serverId"] in pings:
-                data["proxyPingMs"] = pings[server["serverId"]]
+            data.update(extra or {})
             self.store.add_perf_sample(server["serverId"], time.time(), data)
-            return True
+            return data
 
-        done = sum(await asyncio.gather(*(one(s) for s in servers)))
+        # proxies first: their sample holds a fresh ping to each sub-server (sub:<name>), stored with the
+        # sub-server as proxyPingMs. 2.11.0-beta.4: no longer the ping in the proxy's status message, which
+        # older proxy plugins only sent again when a sub-server went up or down (it could stay at one value).
+        proxies = [s for s in targets if s["kind"] == "proxy"]
+        samples = await asyncio.gather(*(one(s) for s in proxies))
+        names = self._sub_server_ids() if proxies else {}
+        pings: dict[str, float] = {}
+        for proxy, data in zip(proxies, samples):
+            for key, value in (data or {}).items():
+                sid = names.get((proxy["serverId"], key[4:])) if key.startswith("sub:") else None
+                if sid:
+                    pings[sid] = value
+        servers = [s for s in targets if s["kind"] == "server"]
+        done = sum(1 for d in samples if d) + sum(1 for d in await asyncio.gather(
+            *(one(s, {"proxyPingMs": pings[s["serverId"]]} if s["serverId"] in pings else None) for s in servers)) if d)
         sampler = getattr(self, "backend_sampler", None)
         if sampler is not None:
             monitor = self.route_monitor() if callable(getattr(self, "route_monitor", None)) else None
@@ -156,25 +197,30 @@ class PerfRoutes:
         return done
 
     def _perf_servers(self, session: Session) -> list[dict[str, Any]]:
-        """Connected servers that answer web.perf, and servers that have history; ``ops``: may read it."""
+        """Connected servers that answer web.perf, and servers that have history; ``ops``: may read it.
+        A proxy whose plugin is too old is listed (disabled) too."""
         history = self.store.perf_servers()
         result, seen = [], {BACKEND}
         if session.owner and getattr(self, "backend_sampler", None) is not None:   # the bot backend: owners only
             result.append({"id": BACKEND, "name": "机器人后台", "kind": "backend", "online": True, "supported": True,
                            "ops": True, "last": int(history[BACKEND] * 1000) if BACKEND in history else None})
-        for server in self.data_servers():
+        proxies = []
+        for server in self._perf_targets():
             sid = server["serverId"]
             seen.add(sid)
-            if FEATURE in server["features"] or sid in history:
-                result.append({"id": sid, "name": server["displayName"], "online": True,
-                               "kind": "proxy" if "proxy" in server["features"] else "server",
-                               "supported": FEATURE in server["features"], "ops": session.server_op(sid),
-                               "last": int(history[sid] * 1000) if sid in history else None})
+            if FEATURE in server["features"] or sid in history or server["kind"] == "proxy":
+                (proxies if server["kind"] == "proxy" else result).append({
+                    "id": sid, "name": server["displayName"], "online": True, "kind": server["kind"],
+                    "supported": FEATURE in server["features"], "ops": session.server_op(sid),
+                    "last": int(history[sid] * 1000) if sid in history else None})
+        result[1 if result and result[0]["id"] == BACKEND else 0:0] = proxies   # proxies before their sub-servers
         names = {s.get("serverId"): s.get("displayName") for s in self._known_servers()}
+        proxy_ids = {n["proxyId"] for n in self.networks()}
         for sid, last in sorted(history.items()):
             if sid not in seen:
                 result.append({"id": sid, "name": names.get(sid) or sid, "online": False, "supported": True,
-                               "kind": "server", "ops": session.server_op(sid), "last": int(last * 1000)})
+                               "kind": "proxy" if sid in proxy_ids else "server", "ops": session.server_op(sid),
+                               "last": int(last * 1000)})
         return result
 
     def _known_servers(self) -> list[dict[str, Any]]:
@@ -188,10 +234,7 @@ class PerfRoutes:
     async def _widget_perf(self, session: Session) -> dict[str, Any]:
         backend = {**BACKEND_METRICS}
         monitor = self.route_monitor() if callable(getattr(self, "route_monitor", None)) else None
-        if monitor is not None:   # the probe targets of the route detection (GitHub, Cloudflare …)
-            backend["network"] = {**backend["network"], "series": {
-                "matrixMs": "Matrix", **{f"probe:{str(name)[:20]}": str(name) for name in monitor.probe_targets}}}
-        else:
+        if monitor is None:
             backend.pop("routes")
             backend["network"] = {**backend["network"], "note": "线路自动选择没有开启（network.route_selection），没有线路数据"}
         return {"servers": self._perf_servers(session), "metrics": {"server": METRICS, "proxy": PROXY_METRICS,
@@ -214,6 +257,6 @@ class PerfRoutes:
             raise ApiError(400, "时间范围无效")
         until = time.time()
         since = until - span
-        samples = self.store.perf_samples(server_id, since)
+        samples = [(at, upgrade(data)) for at, data in self.store.perf_samples(server_id, since)]
         return web.json_response({"server": server_id, "since": int(since * 1000), "until": int(until * 1000),
                                   "points": downsample(samples, since, until), "samples": len(samples)})

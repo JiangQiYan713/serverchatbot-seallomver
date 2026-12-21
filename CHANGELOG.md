@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.12.0-beta.4 - 2026-12-21
+
+Pre-release. Shell and plugin 2.12.0-beta.4 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.4.
+
+服务器性能历史:
+- Fix: BungeeCord proxies were not listed (the widget only took data servers, which leave proxies out).
+  A proxy with an older plugin is listed but disabled ("需要 2.12.0-beta.3+").
+- Fix: 代理→本服 could stay at one value (e.g. 12566 ms) for days. It came from the proxy's status
+  message, which the proxy only sent again when a sub-server went up or down, so the first ping after
+  start (slow while the sub-server starts) stayed. Now each sub-server's ping comes from the proxy's own
+  sample (`sub:<name>`, also drawn per sub-server on the proxy's 延迟 page), and the proxy plugin sends its
+  status again when a ping changes by ≥ 50 ms and ≥ 25 %. Explained on the 延迟 page.
+- Storage: disk total / used replaced by the free space (`diskFreeGb`); older samples are converted when
+  read. The world folders are one line each (`world:<folder>`; the old sum stays as 世界文件夹合计（旧插件）).
+- Bot backend: 数据 → 总数据, plus one line per module (`data:<module>`).
+- CPU (Linux): the busy % of every core, the cores the process may use (taskset / container cpuset) and
+  the core the main thread ("Server thread" on Paper, the bot's main thread) last ran on, under the chart.
+- Lines beyond the fifth get computed colours.
+
 ## 2.12.0-beta.3 - 2026-12-20
 
 Pre-release. Shell and plugin 2.12.0-beta.3 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.3,

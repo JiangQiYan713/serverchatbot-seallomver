@@ -12,7 +12,7 @@ from module_jcoin import conditions as jcond
 from module_jcoin import health as jhealth
 from module_mcwebsite.leaderboards import formula as fm
 from module_mcwebsite.leaderboards import display as fmt
-from module_mcwebsite.perf.routes import downsample
+from module_mcwebsite.perf.routes import downsample, upgrade
 
 import tests.test_web_roles_owner_social as social_tests
 
@@ -99,22 +99,51 @@ class FormulaTest(unittest.TestCase):
         with self.assertRaises(jcond.ConditionError):
             jcond.parse("combo 3 weekly contains x")
 
+    def test_backend_data_per_module(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from module_mcwebsite.perf.backend import BackendSampler
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, size in (("data_MCwebsite", 3 * 1024 * 1024), ("data_console", 1024 * 1024)):
+                (root / "DataAndConfig" / name).mkdir(parents=True)
+                (root / "DataAndConfig" / name / "x.db").write_bytes(b"0" * size)
+            (root / "app").mkdir()
+            (root / "app" / "main.py").write_bytes(b"0" * 2 * 1024 * 1024)
+            data = sorted((root / "DataAndConfig").glob("data_*"))
+            sizes = BackendSampler(root, data, [], None, root / "logs")._measure_sizes()
+        self.assertEqual((3.0, 1.0, 4.0, 2.0), tuple(round(sizes[k], 2) for k in (
+            "data:MCwebsite", "data:console", "dataMb", "programMb")))
+
     def test_downsample(self) -> None:
         samples = [(1000.0 + i, {"tps": 20.0 if i % 2 else 10.0, "pingMax": i}) for i in range(1000)]
         points = downsample(samples, 1000, 2000, points=100)
         self.assertLessEqual(len(points), 101)
         self.assertAlmostEqual(15.0, points[3]["tps"])
         self.assertEqual(39, points[3]["pingMax"])                # the highest of its bucket
+        cores = [(1000.0 + i, {"mainCore": float(i % 3), "pin:2": 1.0, "core:2": float(i)}) for i in range(10)]
+        [point] = downsample(cores, 1000, 2000, points=1)
+        self.assertEqual((0.0, 1.0, 4.5), (point["mainCore"], point["pin:2"], point["core:2"]))   # newest, newest, average
 
 
 class ComboMinecraft(social_tests.SocialMinecraft):
     down: set[str] = set()
+    proxy: str = ""       # "" none, "old": a proxy plugin without web.perf, "new": with it
 
     def servers(self):
         result = super().servers()
         for server in result:
             server["features"] = [*server["features"], "web_perf"]
+        if self.proxy:
+            result.append({**result[0], "serverId": "bungee", "displayName": "群组服", "role": "proxy",
+                           "features": ["module_request", "proxy", *(["web_perf"] if self.proxy == "new" else [])]})
         return result
+
+    def networks(self):
+        # the ping in the proxy's status message: stale (see sample_performance), not used any more
+        return [{"proxyId": "bungee", "servers": [{"name": "surv", "serverId": "survival", "pingMs": 12566}]}] \
+            if self.proxy else []
 
     async def request(self, server_id, action, data, timeout=10):
         if action == "web.leaderboard.page":
@@ -135,8 +164,12 @@ class ComboMinecraft(social_tests.SocialMinecraft):
             if len(message.encode()) > 65_536:
                 raise self.RequestError("与机器人后台断开: 关闭码 1009")
             return reply
+        if action == "web.perf" and server_id == "bungee":
+            return {"players": 3, "serversUp": 1, "serversTotal": 2, "sub:surv": 7, "subPingAvg": 7,
+                    "diskTotalGb": 100, "diskUsedGb": 60}           # disk as a 2.12.0-beta.3 plugin sends it
         if action == "web.perf":
-            return {"tps": 19.5 if server_id == "survival" else 20.0, "entities": 300, "cpuProcess": 12.5,
+            return {"world:world": 1.5, "world:world_nether": 0.25, "diskFreeGb": 40, "core:0": 50, "pin:0": 1,
+                    "mainCore": 0,"tps": 19.5 if server_id == "survival" else 20.0, "entities": 300, "cpuProcess": 12.5,
                     "memUsedMb": 2048, "memMaxMb": 4096, "players": 2, "pingAvg": 40, "bogus": "x"}
         return await super().request(server_id, action, data, timeout)
 
@@ -328,7 +361,7 @@ class Website2110Test(social_tests.Website210Test):
         await self.web.app.sample_performance()
         points = (await self.api(boss, "GET", "/api/perf?server=@backend&range=1h"))["points"]
         self.assertEqual(2, len(points))
-        for key in ("mcLinks", "cores", "diskTotalGb", "cpuProcess", "programMb", "dataMb", "configMb"):
+        for key in ("mcLinks", "cores", "diskFreeGb", "cpuProcess", "programMb", "dataMb", "configMb"):
             self.assertIn(key, points[-1])
         self.assertGreater(points[-1]["programMb"], 0)
         await self.api(opal, "GET", "/api/perf?server=@backend&range=1h", expect=403)
@@ -345,9 +378,42 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual((1.0, 2.0, 120.5, 300.0, 3.0),
                          tuple(sample[k] for k in ("routesOk", "routesTotal", "matrixMs", "probe:GitHub", "mcLinks")))
         metrics = (await self.api(boss, "GET", "/api/widget/perf"))["metrics"]["backend"]
-        self.assertEqual({"matrixMs": "Matrix", "probe:GitHub": "GitHub"}, metrics["network"]["series"])
+        self.assertEqual(({"matrixMs": "Matrix"}, {"probe:": "{0}"}), (metrics["network"]["series"], metrics["network"]["named"]))
+        # 2.11.0-beta.4: each world on its own, free disk space, CPU cores
+        survival = (await self.api(opal, "GET", "/api/perf?server=survival&range=1h"))["points"][-1]
+        self.assertEqual((1.5, 0.25, 40, 50, 1, 0), tuple(survival[k] for k in (
+            "world:world", "world:world_nether", "diskFreeGb", "core:0", "pin:0", "mainCore")))
+        self.assertEqual("世界-{0} 文件夹", mine["metrics"]["server"]["storage"]["named"]["world:"])
+        self.assertNotIn("diskTotalGb", str(mine["metrics"]))
         # old samples are purged
         self.assertEqual(6, self.web.app.store.purge_perf(time.time() + 1))   # 2 servers + the backend, twice
+
+    async def test_performance_of_a_proxy(self) -> None:
+        """2.11.0-beta.4: proxies are listed (disabled with an old plugin) and sampled; each sub-server's proxy
+        ping comes from the proxy's own sample, not the status message; old disk data becomes free space."""
+        boss = await self.as_player("boss")
+        self.minecraft.proxy = "old"
+        tabs = (await self.api(boss, "GET", "/api/widget/perf"))["servers"]
+        self.assertEqual([("@backend", "backend", True), ("bungee", "proxy", False)],
+                         [(t["id"], t["kind"], t["supported"]) for t in tabs[:2]])
+        self.minecraft.proxy = "new"
+        self.assertEqual(3, await self.web.app.sample_performance())
+        survival = (await self.api(boss, "GET", "/api/perf?server=survival&range=1h"))["points"][-1]
+        self.assertEqual(7, survival["proxyPingMs"])                       # not the stale 12566
+        proxy = (await self.api(boss, "GET", "/api/perf?server=bungee&range=1h"))["points"][-1]
+        self.assertEqual((3, 7, 40), (proxy["players"], proxy["sub:surv"], proxy["diskFreeGb"]))
+        self.assertNotIn("diskUsedGb", proxy)
+        # a sample stored by 2.11.0-beta.3: total and used are shown as the free space
+        self.assertEqual({"diskFreeGb": 4.5, "tps": 20}, upgrade({"diskTotalGb": 50.0, "diskUsedGb": 45.5, "tps": 20}))
+        self.assertEqual({"diskFreeGb": 9}, upgrade({"diskTotalGb": 50.0, "diskUsedGb": 45.5, "diskFreeGb": 9}))
+        at = time.time() - 1800
+        self.web.app.store.add_perf_sample("bungee", at, {"diskTotalGb": 50.0, "diskUsedGb": 45.5})
+        old = [p for p in (await self.api(boss, "GET", "/api/perf?server=bungee&range=1h"))["points"]
+               if abs(p["at"] / 1000 - at) < 20]
+        self.assertEqual([{"diskFreeGb": 4.5}], [{k: v for k, v in p.items() if k != "at"} for p in old])
+        lobby_only = await self.as_player("opal", elevate=False)
+        self.assertNotIn("bungee", [t["id"] for t in (await self.api(lobby_only, "GET", "/api/widget/perf"))["servers"]
+                                    if t["ops"]])
 
 
 if __name__ == "__main__":
