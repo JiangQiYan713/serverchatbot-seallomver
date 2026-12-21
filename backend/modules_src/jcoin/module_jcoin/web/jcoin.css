@@ -6,3 +6,8 @@
 .jcoin-deps td:first-child, .jcoin-deps th:first-child { text-align: left; }
 .jcoin-issues { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
 .jcoin-health-details summary { cursor: pointer; }
+.jcoin-task-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.jcoin-task-form > .stack { grid-template-columns: minmax(0, 1fr); }
+.jcoin-task-form .jcoin-deps { display: block; overflow-x: auto; }
+@media (max-width: 960px) { .jcoin-task-form { grid-template-columns: minmax(0, 1fr); } }
+.jcoin-fieldset { min-width: 0; }

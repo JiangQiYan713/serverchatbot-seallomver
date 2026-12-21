@@ -74,7 +74,7 @@ const variantBadge = (variant) => el("span", { class: "badge", text: variant ===
 // ------------------------------------------------------------ my copies
 
 function openCopies(ctx) {
-  const { body, tools, foot } = openDialog("皮肤副本库", { wide: true, onClose: () => ctx.refresh() });
+  const { body, tools, foot } = openDialog("皮肤副本库", { wide: "xl", onClose: () => ctx.refresh() });
   const message = el("p", { class: "muted", role: "status" });
   const list = el("ul", { class: "skin-list" });
   let copies = ctx.copies;
@@ -210,7 +210,7 @@ function openCopies(ctx) {
 const libraryUrl = (id) => `/api/skin-library/${id}.png`;
 
 function openLibrary(ctx) {
-  const { body, tools, foot } = openDialog("皮肤库", { wide: true, onClose: () => ctx.refresh() });
+  const { body, tools, foot } = openDialog("皮肤库", { wide: "xl", onClose: () => ctx.refresh() });
   const message = el("p", { class: "muted", role: "status", text: "读取皮肤库…" });
   const list = el("ul", { class: "skin-list tiles" });
   const sort = el("select", {}, el("option", { value: "asc", text: "名称 A→Z" }), el("option", { value: "desc", text: "名称 Z→A" }),

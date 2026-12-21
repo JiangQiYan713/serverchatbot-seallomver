@@ -87,7 +87,7 @@ export function renderMap(data) {
 
   // 领地列表在弹窗里（2.11.0-beta.3）；点“传送”关掉弹窗，地图定位过去
   async function openResidences(server) {
-    const view = openDialog(`${server.name} 的领地`, { wide: true });
+    const view = openDialog(`${server.name} 的领地`, { wide: "xl" });
     const box = el("div", { class: "map-residences" }, el("p", { class: "muted small", text: "读取领地…" }));
     view.body.append(box);
     try {
@@ -98,14 +98,20 @@ export function renderMap(data) {
         box.replaceChildren(head, el("p", { class: "muted small", text: "这台服务器上没有你能看到的领地。" }));
         return;
       }
+      // 手机上每行变成一块卡片（data-label 是列名），不用横向滚动
+      const cell = (label, attrs, ...children) => el("td", attrs, el("span", { class: "res-label", text: label }),
+        el("div", { class: "res-value" }, ...children));
       const table = el("table", { class: "res-table" },
         el("tr", {}, el("th", { text: "领地名" }), el("th", { text: "领地主" }), el("th", { text: "成员" }),
           el("th", { text: "我的权限" }), el("th", { text: "位置" }), el("th", {})),
         ...result.residences.map((claim) => el("tr", { class: claim.mine ? "mine" : "" },
-          el("td", { text: claim.name }), el("td", { text: claim.owner }), el("td", {}, membersCell(claim.members)),
-          el("td", {}, flagsCell(claim)),
-          el("td", { class: "muted small nowrap", text: claim.min ? `${DIMENSIONS[claim.dimension] || claim.world} ${Math.round((claim.min.x + claim.max.x) / 2)}, ${Math.round((claim.min.z + claim.max.z) / 2)} · ${claim.max.x - claim.min.x + 1}×${claim.max.z - claim.min.z + 1}` : claim.world }),
-          el("td", {}, el("button", { type: "button", class: "ghost small", text: "传送", disabled: server.embed && claim.min ? null : "",
+          cell("领地名", { class: "res-name" }, claim.name), cell("领地主", {}, claim.owner),
+          cell("成员", {}, membersCell(claim.members)),
+          cell("我的权限", {}, flagsCell(claim)),
+          cell("位置", { class: "muted small res-where" }, ...(claim.min ? [
+            el("span", { text: `${DIMENSIONS[claim.dimension] || claim.world} ${Math.round((claim.min.x + claim.max.x) / 2)}, ${Math.round((claim.min.z + claim.max.z) / 2)}` }),
+            el("span", { text: `${claim.max.x - claim.min.x + 1}×${claim.max.z - claim.min.z + 1}` })] : [el("span", { text: claim.world })])),
+          el("td", { class: "res-go" }, el("button", { type: "button", class: "ghost small", text: "传送", disabled: server.embed && claim.min ? null : "",
             title: "在地图上定位到这个领地（不会在游戏里传送）", onclick: () => { view.close(); locate(server, claim); } })))));
       box.replaceChildren(head, el("div", { class: "res-scroll" }, table));
     } catch (error) {

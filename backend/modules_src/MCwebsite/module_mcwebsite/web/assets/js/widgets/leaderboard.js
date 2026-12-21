@@ -4,7 +4,7 @@
 // Parkour 的跑酷赛道成绩（不需要 ajLeaderboards）、多服运算排行榜（2.10.0：几台服务器 ajLeaderboards 分数的公式）。关注的排行榜随账号同步，游客保存在浏览器里。
 // 缺插件之类的运维提示只给那台服务器的 OP 看。
 "use strict";
-import { LOCAL_KEY, api, confirmDialog, el, openDialog, progressBar, promptDialog, serverTabs } from "../core.js";
+import { LOCAL_KEY, api, cardTables, confirmDialog, el, openDialog, progressBar, promptDialog, serverTabs } from "../core.js";
 
 const MEDALS = ["", "gold", "silver", "bronze"];
 const SOURCE_TAG = { parkour: "跑酷", web: "", combo: "" };
@@ -116,7 +116,7 @@ const FORMULA_HELP = [
 
 // 新建 / 编辑多服运算排行榜
 function comboEditor(board, servers, done) {
-  const view = openDialog(board ? `编辑：${board.label}` : "新建多服运算排行榜", { wide: true });
+  const view = openDialog(board ? `编辑：${board.label}` : "新建多服运算排行榜", { wide: "xl" });
   const label = el("input", { type: "text", maxlength: "40", value: board ? board.label : "", placeholder: "例如：全服在线总时长" });
   const description = el("input", { type: "text", maxlength: "200", value: board ? board.description : "", placeholder: "可选" });
   const formula = el("textarea", { class: "lb-formula-input", rows: "6", spellcheck: "false", placeholder: "[survival:statistic_time_played] + [skyblock:statistic_time_played]" });
@@ -149,10 +149,10 @@ function comboEditor(board, servers, done) {
       if (source.error) parts.push(el("p", { class: "error small", text: `${source.serverName}·${source.board}：${source.error}` }));
       else if (source.samples && source.samples.length) {
         parts.push(el("details", { class: "lb-samples" }, el("summary", { text: `${source.serverName}·${source.board} 的显示方式` }),
-          el("table", { class: "lb-check-table" },
+          cardTables(el("table", { class: "lb-check-table" },
             el("tr", {}, el("th", { text: "玩家" }), el("th", { text: "分数" }), ...Object.values(FIELDS).map((t) => el("th", { text: t }))),
             ...source.samples.map((r) => el("tr", {}, el("td", { text: r.name }), el("td", { text: String(r.score) }),
-              ...Object.keys(FIELDS).map((k) => el("td", { text: r[k] || "—" })))))));
+              ...Object.keys(FIELDS).map((k) => el("td", { text: r[k] || "—" }))))))));
       }
     }
     parts.push(preview.rows.length
@@ -183,15 +183,16 @@ function comboEditor(board, servers, done) {
         fillDisplay();
         drawPreview();
       }
-      check.replaceChildren(...[el("table", { class: "lb-check-table" },
+      check.replaceChildren(...[cardTables(el("table", { class: "lb-check-table" },
         el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "排行榜" }), el("th", { text: "状态" }), el("th", { text: "我的 OP" })),
         ...result.refs.map((r) => el("tr", {}, el("td", { text: `${r.serverName}（${r.server}）` }), el("td", { text: r.board }),
-          el("td", { class: r.state === "ok" ? "" : "error", text: STATES[r.state] || r.state }), el("td", { class: r.op ? "" : "error", text: r.op ? "有" : "没有" })))),
+          el("td", { class: r.state === "ok" ? "" : "error", text: STATES[r.state] || r.state }), el("td", { class: r.op ? "" : "error", text: r.op ? "有" : "没有" }))))),
       result.canSave ? null : el("p", { class: "error small", text: "公式用到的服务器里有你没有 OP 的，不能保存。" })].filter(Boolean));
       return result.canSave;
     } catch (error) { check.replaceChildren(el("p", { class: "error small", text: error.message })); return false; }
   }
-  view.body.append(
+  // 两栏：左边写公式，右边是检查和预运算结果（窄屏合成一栏）
+  view.body.append(el("div", { class: "dialog-columns" }, el("div", {},
     el("label", { class: "field" }, el("span", { text: "名称" }), label),
     el("label", { class: "field" }, el("span", { text: "说明" }), description),
     el("div", { class: "field" }, el("span", { text: "公式" }),
@@ -203,7 +204,8 @@ function comboEditor(board, servers, done) {
       el("label", { class: "field" }, el("span", { text: "保留小数位数（0–6）" }), decimals),
       el("label", { class: "check" }, shown, " 向玩家公开计算方式（变量名只有对应服务器的 OP 看得到，其他人看到“服务器·排行榜名称”）")),
     el("label", { class: "field" }, el("span", { text: "显示格式（先点“检查并预运算”，可以选和某台服务器一样的显示，例如在线时长显示成几天几小时）" }), display),
-    check, previewBox, message);
+    message),
+  el("div", {}, el("p", { class: "muted small", text: "点下方“检查并预运算”后，这里显示公式用到的排行榜和预运算的排名。" }), check, previewBox)));
   view.foot.append(
     el("button", { type: "button", class: "ghost", text: "检查并预运算", onclick: runCheck }),
     board ? el("button", { type: "button", class: "danger", text: "删除", onclick: async () => {

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.12.0-beta.8 - 2026-12-21
+
+Pre-release. Shell 2.12.0-beta.8 (translations only), plugin code unchanged (Paper as 2.12.0-beta.6, proxy as
+2.12.0-beta.4), module_MCwebsite 2.11.0-beta.8, module_jcoin 1.7.0-beta.2.
+
+- Wider dialogs: `openDialog(title, { wide: "xl" })` is up to 1240px (`wide: true` stays 860px). Used by the
+  map's residence list, the paged record dialogs (transactions, task history, audit log, logins), the
+  cross-server leaderboard editor, the skin libraries and the public CSS library.
+- Residence list: the location wraps between position and size; on phones each residence is a card.
+- Two columns (`.dialog-columns`, one column under 960px): the jcoin task editor (settings left, conditions
+  and dependency table right) and the cross-server leaderboard editor (formula left, check and preview right).
+- Phones: tables in paged record dialogs and the leaderboard editor become cards (`cardTables()`); check
+  boxes and rows in dialogs wrap; nothing in these dialogs scrolls sideways.
+
 ## 2.12.0-beta.7 - 2026-12-21
 
 Pre-release. Shell 2.12.0-beta.7 (translations only), plugin code unchanged (Paper as 2.12.0-beta.6, proxy as

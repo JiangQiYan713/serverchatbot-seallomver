@@ -989,6 +989,7 @@
   "游戏名或密码错误": "Name oder Passwort falsch",
   "游戏名：{0}": "Spielername: {0}",
   "游戏账号 + AuthMe 密码（认证服务器 {0}）": "Spielkonto + AuthMe-Passwort (Auth-Server {0})",
+  "点下方“检查并预运算”后，这里显示公式用到的排行榜和预运算的排名。": "Nach „Prüfen und Vorschau“ unten erscheinen hier die verwendeten Ranglisten und die Vorschau der Rangfolge.",
   "点击复制": "Zum Kopieren klicken",
   "点击把这条线放到最上层": "Klicken, um diese Linie nach vorne zu holen",
   "点击领取": "Zum Abholen klicken",

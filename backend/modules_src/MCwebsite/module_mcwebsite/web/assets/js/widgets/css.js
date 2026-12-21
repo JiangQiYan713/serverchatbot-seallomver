@@ -434,7 +434,7 @@ export function renderCss(data) {
     if (libraryBox && libraryBox.isConnected) libraryBox.replaceChildren(library(state, redraw));
   }
   function openLibrary() {
-    const view = openDialog("公共 CSS 库", { wide: true, onClose: () => { libraryBox = null; } });
+    const view = openDialog("公共 CSS 库", { wide: "xl", onClose: () => { libraryBox = null; } });
     view.tools.append(el("p", { class: "muted small", text: "公共库里的 CSS 不能直接使用：先预览（每个预览按钮就是那份 CSS 的样子），满意后“加载”到自己的槽位。跟随系统 / 浅色 / 深色 是网站内置的外观。" }));
     libraryBox = el("div");
     view.body.append(libraryBox);

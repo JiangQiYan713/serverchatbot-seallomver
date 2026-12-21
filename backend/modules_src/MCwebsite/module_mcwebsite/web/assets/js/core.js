@@ -192,12 +192,13 @@ export async function apiWithProgress(path, onProgress) {
 
 // A modal window; returns { dialog, tools, body, foot, close }. Closed dialogs remove themselves.
 // 顶栏（标题和 tools 里的筛选、状态）固定在上面，foot 里的按钮固定在下面，只有 body 滚动。
+// wide: true（最宽 860px）；"xl"（最宽 1240px：数据多的表格、分两栏的编辑器）
 export function openDialog(title, { wide = false, onClose } = {}) {
   const body = el("div", { class: "dialog-body" });
   const tools = el("div", { class: "dialog-tools" });
   const foot = el("footer", { class: "dialog-foot" });
   const close = el("button", { type: "button", class: "ghost dialog-close", text: "×", "aria-label": "关闭" });
-  const dialog = el("dialog", { class: "panel-dialog" + (wide ? " wide" : "") },
+  const dialog = el("dialog", { class: "panel-dialog" + (wide ? " wide" : "") + (wide === "xl" ? " xwide" : "") },
     el("header", { class: "dialog-head" }, el("h2", { text: title }), close), tools, body, foot);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { dialog.remove(); if (onClose) onClose(); });
@@ -264,10 +265,30 @@ export function promptDialog(title, label, { value = "", ok = "确定", placehol
   });
 }
 
+// 手机上把表格的每一行显示成一张卡片（每格前面写上列名），不用横向滚动。列名取自第一行的 <th>；
+// 只在窄屏生效（CSS: table.card-table），桌面上还是普通表格。
+export function cardTables(root) {
+  const tables = root.matches && root.matches("table") ? [root] : [...root.querySelectorAll("table")];
+  for (const table of tables) {
+    const rows = [...table.rows];
+    const heads = rows.length ? [...rows[0].cells].map((cell) => (cell.tagName === "TH" ? cell.textContent.trim() : null)) : [];
+    if (!heads.length || heads.some((h) => h === null)) continue;
+    table.classList.add("card-table");
+    for (const row of rows.slice(1)) {
+      if (row.cells.length !== heads.length) continue;
+      [...row.cells].forEach((cell, i) => {
+        if (heads[i]) cell.prepend(el("span", { class: "card-label", text: heads[i] }));
+        else cell.classList.add("card-plain");
+      });
+    }
+  }
+  return root;
+}
+
 // 长记录列表的“查看更多”：弹窗分页，可以设每页条数（最多 100）和跳到第几页。
 // load(page, size) → { rows, total }；render(rows) → Node。
 export function pagedDialog(title, { load, render, size = 20 }) {
-  const view = openDialog(title, { wide: true });
+  const view = openDialog(title, { wide: "xl" });
   let page = 1;
   const sizeSelect = el("select", { "aria-label": "每页条数" }, ...[10, 20, 50, 100].map((n) => el("option", { value: String(n), text: `每页 ${n} 条` })));
   sizeSelect.value = String(size);
@@ -289,7 +310,9 @@ export function pagedDialog(title, { load, render, size = 20 }) {
       info.textContent = `第 ${page} / ${pages} 页，共 ${result.total} 条`;
       prev.disabled = page <= 1;
       next.disabled = page >= pages;
-      view.body.replaceChildren(result.rows.length ? render(result.rows) : el("p", { class: "muted", text: "没有记录。" }));
+      const shown = result.rows.length ? render(result.rows) : el("p", { class: "muted", text: "没有记录。" });
+      cardTables(shown);
+      view.body.replaceChildren(shown);
     } catch (error) { view.body.replaceChildren(el("p", { class: "error", text: error.message })); }
     return undefined;
   };

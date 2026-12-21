@@ -280,7 +280,7 @@ function healthNode(health) {
 }
 
 function taskDialog(data, task, done) {
-  const { body, foot, close } = openDialog(task ? `编辑任务“${task.name}”` : "新建任务", { wide: true });
+  const { body, foot, close } = openDialog(task ? `编辑任务“${task.name}”` : "新建任务", { wide: "xl" });
   const name = el("input", { maxlength: "40", placeholder: "任务名称", value: task ? task.name : "" });
   const tag = el("select", {}, el("option", { value: "", text: "（不分类）" }),
     ...tagTree(data.tags).map((t) => el("option", { value: String(t.id), text: `${"　".repeat(t.depth)}${t.name}` })));
@@ -357,7 +357,8 @@ function taskDialog(data, task, done) {
   const tick = (on) => { for (const label of serverBoxes) label.querySelector("input").checked = on; stale(); };
   let reviewed = null;   // the payload whose dependency table was shown (saving it again needs no second look)
   const stale = () => { reviewed = null; saveButton.textContent = "保存"; };
-  body.append(el("div", { class: "stack" }, name,
+  // 两栏（1.7.0）：左边是任务本身的设置，右边是条件和依赖表；窄屏合成一栏
+  body.append(el("div", { class: "jcoin-task-form" }, el("div", { class: "stack" }, name,
     el("div", { class: "row gap wrap" }, el("label", { class: "row" }, "标签", tag), el("label", { class: "row" }, "刷新周期", period, hours),
       el("label", { class: "row" }, `奖励（${data.coin}，可为负）`, reward)),
     el("div", { class: "row gap wrap" }, el("label", { class: "check" }, hidden, "对玩家隐藏奖励"), el("label", { class: "check" }, enabled, "启用")),
@@ -372,17 +373,18 @@ function taskDialog(data, task, done) {
     el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "限时开放（节日任务）" }),
       el("p", { class: "muted small", text: "填了日期就是限时任务：只在这些日子检测，玩家也只在这些日子（和开始前 7 天的预告）看到它。" +
         "“一次性”的限时任务每次开放（如每年圣诞）都能再完成一次。" }), dates),
-    el("p", { class: "muted small", text: "完成条件（只有 OP / owner 能看到）：每行一个，全部满足时自动完成。写法见示例里的注释。" }),
-    editor.node,
     el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "奖励命令" }),
       el("p", { class: "muted small", text: "完成任务后由控制台执行，可用 {player} {task} {server} {date} 和 PlaceholderAPI 变量（如 %player_level%），例如 scoreboard players add {player} points 1。" }),
       commands.node,
       el("div", { class: "row gap wrap" }, el("label", { class: "row" }, "在", commandServer, "执行"),
-        el("label", { class: "check" }, commandOnline, "等玩家在那台服务器上线时才执行"))),
+        el("label", { class: "check" }, commandOnline, "等玩家在那台服务器上线时才执行")))),
+  el("div", { class: "stack" },
+    el("p", { class: "muted small", text: "完成条件（只有 OP / owner 能看到）：每行一个，全部满足时自动完成。写法见示例里的注释。" }),
+    editor.node,
     el("fieldset", { class: "jcoin-fieldset" }, el("legend", { text: "插件依赖表" }),
       el("p", { class: "muted small", text: "保存前会按条件和勾选的服务器检查：需要的插件装了没有、服务器连上没有。问题按来源分为“代币模组”（后台）、“任务设置”和“任务所需插件”（服务器）。" }),
       deps),
-    check, message));
+    check, message)));
   body.addEventListener("input", stale);
   body.addEventListener("change", stale);
   foot.append(
