@@ -31,23 +31,33 @@ function timeLabel(ms, span) {
     : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-// 第 6 条以后的曲线（每个世界 / 模块一条）用算出来的颜色；CSSOM 设置，CSP 允许
-const extraColor = (index) => index < 5 ? "" : `hsl(${(index * 67 + 20) % 360} 65% 50%)`;
-function tint(node, index) {
-  const color = extraColor(index);
-  if (color) { node.style.stroke = color; node.style.background = color; }
+// 颜色跟着项目走，不跟着顺序（2.11.0-beta.5）：固定项目按它在列表里的位置取前 5 种颜色，
+// 第 6 个起和按名称的曲线（每个世界 / 模块 / 子服）用名字算出来的颜色。CSSOM 设置，CSP 允许
+function hue(key) {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return (h * 137) % 360;
+}
+function tint(node, line) {
+  if (line.cls) node.classList.add(line.cls);
+  else { const color = `hsl(${hue(line.key)} 65% 48%)`; node.style.stroke = color; node.style.background = color; }
   return node;
 }
 
-// 要画的曲线：固定的 series，加上按名称的（named：前缀 → 名称模板，例如 world:<文件夹> → 世界-<文件夹> 文件夹）
+// 要画的曲线：[{key, name, cls, has}]。固定的 series 总是列出（这段时间没有数据时 has = false，
+// 图例变灰、鼠标处写“无数据”），optional 里的只在有数据时列出；按名称的（named：前缀 → 名称模板，
+// 例如 world:<文件夹> → 世界-<文件夹> 文件夹）只列出有数据的
 function seriesOf(points, metric) {
-  const fixed = Object.entries(metric.series);
+  const has = (key) => points.some((p) => p[key] !== undefined);
+  const optional = new Set(metric.optional || []);
+  const fixed = Object.entries(metric.series).map(([key, name], index) =>
+    ({ key, name, cls: index < 5 ? `s${index + 1}` : "", has: has(key) })).filter((line) => line.has || !optional.has(line.key));
   const named = [];
   for (const [prefix, pattern] of Object.entries(metric.named || {})) {
-    const keys = [...new Set(points.flatMap((p) => Object.keys(p).filter((k) => k.startsWith(prefix))))].sort();
-    named.push(...keys.map((key) => [key, pattern.replace("{0}", key.slice(prefix.length))]));
+    const keys = [...new Set(points.flatMap((p) => Object.keys(p).filter((k) => k.startsWith(prefix) && !(k in metric.series))))].sort();
+    named.push(...keys.map((key) => ({ key, name: pattern.replace("{0}", key.slice(prefix.length)), cls: "", has: true })));
   }
-  return [...fixed, ...named].filter(([key]) => points.some((p) => p[key] !== undefined));
+  return [...fixed, ...named];
 }
 
 // CPU 页下方：最新一次采样里每个核心的占用；这个服务器只能用的核心加框，主线程最后所在的核心标出来（Linux）
@@ -77,11 +87,11 @@ function coreList(points) {
 function chart(points, metric, since, until) {
   const series = seriesOf(points, metric);
   const wrap = el("div", { class: "perf-chart" });
-  if (!series.length) {
+  if (!series.some((line) => line.has)) {
     wrap.append(el("p", { class: "muted perf-empty", text: points.length ? "这段时间没有这一项的数据（插件或服务器不支持，或没有玩家在线）。" : "这段时间还没有记录。" }));
     return wrap;
   }
-  const values = series.flatMap(([key]) => points.map((p) => p[key]).filter((v) => v !== undefined));
+  const values = series.flatMap(({ key }) => points.map((p) => p[key]).filter((v) => v !== undefined));
   let low = Math.min(0, ...values), high = Math.max(...values, metric.max || 0);
   if (high === low) high = low + 1;
   const step = niceStep(high - low);
@@ -103,14 +113,15 @@ function chart(points, metric, since, until) {
   // 间隔超过平常 3 倍的地方断开（服务器关着的时候）
   const steps = points.slice(1).map((p, i) => p.at - points[i].at).sort((a, b) => a - b);
   const gap = steps.length ? steps[Math.floor(steps.length / 2)] * 3 : Infinity;
-  const lines = series.map(([key], index) => {
+  const lines = series.filter((line) => line.has).map((line) => {
+    const key = line.key;
     let d = "", last = null;
     for (const p of points) {
       if (p[key] === undefined) { last = null; continue; }
       d += `${last === null || p.at - last > gap ? "M" : "L"}${x(p.at).toFixed(1)},${y(p[key]).toFixed(1)}`;
       last = p.at;
     }
-    return tint(svg("path", { d, class: `perf-line s${index + 1}` }), index);
+    return tint(svg("path", { d, class: "perf-line" }), line);
   });
   const cursor = svg("line", { class: "perf-cursor", y1: PAD.t, y2: H - PAD.b, x1: -10, x2: -10 });
   const graph = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "perf-svg", role: "img", "aria-label": metric.label }, grid, ...lines, cursor);
@@ -123,12 +134,15 @@ function chart(points, metric, since, until) {
     if (!best) return;
     cursor.setAttribute("x1", x(best.at)); cursor.setAttribute("x2", x(best.at));
     tip.replaceChildren(el("strong", { text: new Date(best.at).toLocaleString() }),
-      ...series.map(([key, name], index) => el("div", {}, tint(el("span", { class: `perf-dot s${index + 1}` }), index), ` ${name}：${fmt(best[key], metric.unit)}`)));
+      ...series.map((line) => el("div", { class: best[line.key] === undefined ? "perf-missing" : null },
+        tint(el("span", { class: "perf-dot" }), line), " ", el("span", { text: line.name }), "：",
+        best[line.key] === undefined ? el("span", { text: "无数据" }) : fmt(best[line.key], metric.unit))));
     tip.hidden = false;
   });
   graph.addEventListener("pointerleave", () => { tip.hidden = true; cursor.setAttribute("x1", -10); cursor.setAttribute("x2", -10); });
-  const legend = el("div", { class: "perf-legend" }, ...series.map(([, name], index) =>
-    el("span", {}, tint(el("span", { class: `perf-dot s${index + 1}` }), index), " " + name)));
+  const legend = el("div", { class: "perf-legend" }, ...series.map((line) =>
+    el("span", { class: line.has ? null : "perf-missing", title: line.has ? null : "这段时间没有数据" },
+      tint(el("span", { class: "perf-dot" }), line), " " + line.name)));
   wrap.append(legend, el("div", { class: "perf-plot" }, graph, tip));
   return wrap;
 }
@@ -154,7 +168,7 @@ export function renderPerf(data) {
   }
   function drawList() {
     list.replaceChildren(...Object.entries(metrics).map(([id, m]) => {
-      const first = (answer ? seriesOf(answer.points, m)[0]?.[0] : null) || Object.keys(m.series)[0];
+      const first = (answer ? seriesOf(answer.points, m).find((line) => line.has)?.key : null) || Object.keys(m.series)[0];
       return el("li", {}, el("button", {
         type: "button", role: "option", "aria-selected": String(id === metric), class: "perf-metric" + (id === metric ? " active" : ""),
         onclick: () => { metric = id; setPref(`perf.metric.${(server && server.kind) || "server"}`, id); drawList(); drawChart(); },

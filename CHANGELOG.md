@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.12.0-beta.5 - 2026-12-21
+
+Pre-release. Shell 2.12.0-beta.5 (translations only), plugin code unchanged since 2.12.0-beta.4, module_MCwebsite 2.11.0-beta.5.
+
+- 服务器性能历史:
+  - A line keeps its colour whatever else is in the chart: fixed items by their place in the item's list,
+    named lines (worlds, modules, sub-servers) by their name. Before, colours went by the order of the
+    lines that had data, so they changed when one was missing.
+  - Items without data in the range stay in the legend (greyed); the hover box lists every line and says
+    无数据 where a line has no value at that moment (e.g. players' ping with nobody online).
+  - Bot backend, 文件占用: MCwebsite's data split into 数据-MCwebsite（不含 share） and （仅 share） (the 共享文件).
+  - Bot backend: the 磁盘 page is gone (only the free space of the bot's own machine; not sampled any more).
+- Map: the dynmap address the backend uses (usually a LAN one) is shown under the map to that server's
+  OPs; owners see it for every server, other players never.
+
 ## 2.12.0-beta.4 - 2026-12-21
 
 Pre-release. Shell and plugin 2.12.0-beta.4 (Paper and proxy code changed), module_MCwebsite 2.11.0-beta.4.

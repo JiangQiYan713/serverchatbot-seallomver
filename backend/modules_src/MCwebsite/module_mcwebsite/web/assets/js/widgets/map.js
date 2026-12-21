@@ -123,6 +123,10 @@ export function renderMap(data) {
     if (server.addons.length) {
       notes.append(`联动插件：${server.addons.map((a) => `${a.name} ${a.version}${a.enabled ? "" : "（未启用）"}`).join("、")}`);
     }
+    if (server.address) {   // 2.11.0-beta.5：后台访问 dynmap 用的地址（一般是内网地址），只发给本服 OP / owner
+      notes.append(el("div", { class: "map-address muted" }, "dynmap 地址（只有本服 OP 看得到）：",
+        el("a", { href: server.address + "/", target: "_blank", rel: "noopener noreferrer", text: server.address })));
+    }
     residenceButton.hidden = !server.residence;
     residenceButton.onclick = () => openResidences(server);
   }

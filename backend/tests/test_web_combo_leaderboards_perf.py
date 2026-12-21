@@ -109,12 +109,15 @@ class FormulaTest(unittest.TestCase):
             for name, size in (("data_MCwebsite", 3 * 1024 * 1024), ("data_console", 1024 * 1024)):
                 (root / "DataAndConfig" / name).mkdir(parents=True)
                 (root / "DataAndConfig" / name / "x.db").write_bytes(b"0" * size)
+            share = root / "DataAndConfig" / "data_MCwebsite" / "web" / "share" / "a"
+            share.mkdir(parents=True)
+            (share / "f.bin").write_bytes(b"0" * 5 * 1024 * 1024)      # 共享文件: their own line
             (root / "app").mkdir()
             (root / "app" / "main.py").write_bytes(b"0" * 2 * 1024 * 1024)
             data = sorted((root / "DataAndConfig").glob("data_*"))
             sizes = BackendSampler(root, data, [], None, root / "logs")._measure_sizes()
-        self.assertEqual((3.0, 1.0, 4.0, 2.0), tuple(round(sizes[k], 2) for k in (
-            "data:MCwebsite", "data:console", "dataMb", "programMb")))
+        self.assertEqual((3.0, 5.0, 1.0, 9.0, 2.0), tuple(round(sizes[k], 2) for k in (
+            "data:MCwebsite", "data:MCwebsite/share", "data:console", "dataMb", "programMb")))
 
     def test_downsample(self) -> None:
         samples = [(1000.0 + i, {"tps": 20.0 if i % 2 else 10.0, "pingMax": i}) for i in range(1000)]
@@ -361,7 +364,9 @@ class Website2110Test(social_tests.Website210Test):
         await self.web.app.sample_performance()
         points = (await self.api(boss, "GET", "/api/perf?server=@backend&range=1h"))["points"]
         self.assertEqual(2, len(points))
-        for key in ("mcLinks", "cores", "diskFreeGb", "cpuProcess", "programMb", "dataMb", "configMb"):
+        self.assertNotIn("diskFreeGb", points[-1])                      # 2.11.0-beta.5: no disk page for the backend
+        self.assertNotIn("disk", mine["metrics"]["backend"])
+        for key in ("mcLinks", "cores", "cpuProcess", "programMb", "dataMb", "configMb"):
             self.assertIn(key, points[-1])
         self.assertGreater(points[-1]["programMb"], 0)
         await self.api(opal, "GET", "/api/perf?server=@backend&range=1h", expect=403)

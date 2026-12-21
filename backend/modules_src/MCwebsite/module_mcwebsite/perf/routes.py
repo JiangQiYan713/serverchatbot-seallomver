@@ -57,7 +57,7 @@ METRICS: dict[str, dict[str, Any]] = {
                      "BungeeCord 代理→本服：代理像服务器列表那样 ping 本服的往返时间（只有在代理后面的子服才有，"
                      "需要代理装 2.12.0-beta.4+ 插件）。"},
     "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "worldsGb": "世界文件夹合计（旧插件）"},
-                "named": {"world:": "世界-{0} 文件夹"}, "note": STORAGE_NOTE},
+                "named": {"world:": "世界-{0} 文件夹"}, "optional": ["worldsGb"], "note": STORAGE_NOTE},
 }
 PROXY_METRICS: dict[str, dict[str, Any]] = {
     "players": {"label": "在线人数", "unit": "", "series": {"players": "整个群组"}},
@@ -77,10 +77,12 @@ BACKEND_METRICS: dict[str, dict[str, Any]] = {
     "links": {"label": "已连接的 MC 服务器", "unit": "", "series": {"mcLinks": "服务器"}},
     "cpu": METRICS["cpu"] | {"series": {"cpuProcess": "后台进程", "cpuSystem": "整台机器"}},
     "memory": {"label": "内存", "unit": "MB", "series": {"memUsedMb": "后台进程", "memMaxMb": "整台机器"}},
-    "files": {"label": "文件占用", "unit": "MB", "series": {"programMb": "程序本体", "moduleMb": "模块", "dataMb": "总数据",
-                                                            "configMb": "配置", "logsMb": "日志"},
-              "named": {"data:": "数据-{0}"}},
-    "disk": {"label": "磁盘", "unit": "GB", "series": {"diskFreeGb": "剩余空间"}, "note": STORAGE_NOTE},
+    "files": {"label": "文件占用", "unit": "MB", "series": {
+        "programMb": "程序本体", "moduleMb": "模块", "dataMb": "总数据", "configMb": "配置", "logsMb": "日志",
+        # 2.11.0-beta.5: the website's shared files (共享文件) on their own
+        "data:MCwebsite": "数据-MCwebsite（不含 share）", "data:MCwebsite/share": "数据-MCwebsite（仅 share）"},
+              "named": {"data:": "数据-{0}"}, "optional": ["data:MCwebsite", "data:MCwebsite/share"]},
+    # 2.11.0-beta.5: no disk page for the backend (only the free space of the bot's own machine)
 }
 
 

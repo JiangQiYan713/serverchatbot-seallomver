@@ -191,6 +191,13 @@ class Website140Test(WebsiteTest):
         embed = mapped["servers"][0]["embed"]
         self.assertTrue(embed.startswith("/map/") and embed.endswith("/survival/"))
         self.assertEqual("http://127.0.0.1:8123", self.web.app.dynmap_targets()["survival"])
+        # 2.11.0-beta.5: the dynmap address is shown to the server's OPs only
+        self.assertEqual("http://127.0.0.1:8123", mapped["servers"][0]["address"])
+        player = self.client()
+        await self.login("steve", "pw-steve", session=player)
+        _, seen, _ = await self.call("GET", "/api/widget/map", session=player)
+        self.assertEqual(("survival", ""), (seen["servers"][0]["id"], seen["servers"][0]["address"]))
+        await player.close()
         anonymous = self.client()
         async with anonymous.get(self.base + "/map/" + "0" * 32 + "/survival/") as response:
             self.assertEqual(403, response.status)

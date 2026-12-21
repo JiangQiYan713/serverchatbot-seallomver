@@ -877,3 +877,5 @@ p.ok { color: var(--ok); }
 .perf-core-name { position: relative; font-weight: 600; }
 .perf-core-use { position: relative; color: var(--muted); }
 .perf-cores p span + span { margin-left: .3em; }
+.perf-legend .perf-missing, .perf-tip .perf-missing { opacity: .55; }   /* 2.11.0-beta.5: 这段时间 / 这一刻没有数据 */
+.map-address { font-size: 12px; }

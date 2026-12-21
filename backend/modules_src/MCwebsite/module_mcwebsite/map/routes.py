@@ -107,6 +107,9 @@ class MapRoutes:
                 "residence": entry["id"] in residence_servers,
                 "port": dynmap.get("port"), "problem": problem,
                 "embed": f"/map/{key}/{entry['id']}/" if target and self.options.dynmap_embed else "",
+                # 2.11.0-beta.5: the address the backend reaches dynmap at (usually a LAN one), for this
+                # server's OPs only (owners: every server)
+                "address": target if target and session.server_op(entry["id"]) else "",
             })
         link = self.options.dynmap_url if not self.options.dynmap_embed else ""
         # 2.8.0: the widget is there even when no server has dynmap; what is wrong with a server

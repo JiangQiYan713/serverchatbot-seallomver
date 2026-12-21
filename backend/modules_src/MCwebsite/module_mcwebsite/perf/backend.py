@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 import time
 from pathlib import Path
 from typing import Any
 
 SERVER_ID = "@backend"
 SIZE_EVERY = 30 * 60
+SPLIT = {"MCwebsite": ("web/share",)}   # 2.11.0-beta.5: module data folders measured on their own
 MB = 1024 * 1024
 
 
@@ -136,7 +136,14 @@ class BackendSampler:
 
     def _measure_sizes(self) -> dict[str, float]:
         data = sum(folder_size(p) for p in self.data)
-        parts = {f"data:{name[:40]}": folder_size(path) / MB for name, path in sorted(self._module_data().items())}
+        parts = {}
+        for name, path in sorted(self._module_data().items()):
+            size = folder_size(path)
+            for sub in SPLIT.get(name, ()):     # e.g. the website's shared files: a line of their own
+                part = folder_size(path / sub) if (path / sub).is_dir() else 0
+                parts[f"data:{name}/{Path(sub).name}"[:45]] = part / MB
+                size -= part
+            parts[f"data:{name[:40]}"] = size / MB
         configs = sum(p.stat().st_size for p in self.configs if p.exists())
         logs = folder_size(self.logs) if self.logs.is_dir() else 0
         modules = folder_size(self.modules) if self.modules and self.modules.is_dir() else 0
@@ -177,11 +184,6 @@ class BackendSampler:
             result["memUsedMb"] = rss
         if total is not None:
             result["memMaxMb"] = total
-        try:
-            disk = shutil.disk_usage(self.root)
-            result["diskFreeGb"] = disk.free / 1024 ** 3
-        except OSError:
-            pass
         if route_monitor is not None and route_monitor.results:
             results = route_monitor.results
             result["routesOk"] = float(sum(1 for r in results if r.ok))
