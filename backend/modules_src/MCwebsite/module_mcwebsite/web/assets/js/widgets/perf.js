@@ -60,17 +60,18 @@ function seriesOf(points, metric) {
   return [...fixed, ...named];
 }
 
-// CPU 页下方：最新一次采样里每个核心的占用；这个服务器只能用的核心加框，主线程最后所在的核心标出来（Linux）
+// CPU 页下方：最新一次采样里每个核心的占用；这个服务器只能用的核心加框，主线程所在的核心标出来
+// （Linux；2.11.0-beta.6 起 Paper 在 Windows 上也有，插件 2.12.0-beta.6+）
 function coreList(points) {
   const last = [...points].reverse().find((p) => Object.keys(p).some((k) => k.startsWith("core:")));
-  if (!last) return el("p", { class: "muted small", text: "没有各核心的数据（需要 Linux，以及 2.12.0-beta.4+ 插件）。" });
+  if (!last) return el("p", { class: "muted small", text: "没有各核心的数据（需要 Linux 和 2.12.0-beta.4+ 插件，或者 Windows 上的 Paper 和 2.12.0-beta.6+ 插件；代理在 Windows 上没有）。" });
   const cores = Object.keys(last).filter((k) => k.startsWith("core:")).map((k) => Number(k.slice(5))).sort((a, b) => a - b);
   const pinned = cores.some((c) => last[`pin:${c}`]);
   const main = last.mainCore;
   return el("div", { class: "perf-cores" },
     el("p", { class: "muted small" },
-      el("span", { text: pinned ? "加框的核心是这个进程能用的（taskset / 容器限制）。" : "这个进程可以用所有核心。" }),
-      main !== undefined ? el("span", { text: `主线程最后在核心 ${main} 上运行。` }) : null,
+      el("span", { text: pinned ? "加框的核心是这个进程能用的（taskset / 容器限制，Windows：任务管理器的“设置相关性”）。" : "这个进程可以用所有核心。" }),
+      main !== undefined ? el("span", { text: `主线程在核心 ${main} 上（采样时）。` }) : null,
       el("span", { text: "（最新一次采样）" })),
     el("div", { class: "perf-core-grid" }, ...cores.map((core) => {
       const use = last[`core:${core}`];

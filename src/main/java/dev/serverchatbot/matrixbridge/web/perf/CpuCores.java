@@ -29,6 +29,22 @@ public final class CpuCores {
     private final String mainThread;
     private Map<Integer, long[]> last = new HashMap<>();
 
+    /**
+     * Windows with JNA on the class path (every Minecraft server since 1.18 ships it; checked, not assumed):
+     * then {@link WindowsCores} does this job. Here, not there, so that WindowsCores is only loaded with JNA.
+     */
+    public static boolean windowsWithJna() {
+        if (!System.getProperty("os.name", "").startsWith("Windows")) {
+            return false;
+        }
+        try {
+            Class.forName("com.sun.jna.Native", false, CpuCores.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError missing) {
+            return false;
+        }
+    }
+
     /** @param mainThread the name of the thread whose core is reported, or null for none */
     public CpuCores(String mainThread) {
         this.mainThread = mainThread;

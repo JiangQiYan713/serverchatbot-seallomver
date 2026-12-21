@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "2.12.0-beta.5"
+version = "2.12.0-beta.6"
 
 repositories {
     mavenCentral()
@@ -46,6 +46,9 @@ dependencies {
     compileOnly("net.skinsrestorer:skinsrestorer-api:15.9.0")
     // Only touched by web.player.LuckPermsGroups, when LuckPerms is installed (Paper and the proxy).
     compileOnly("net.luckperms:api:5.4")
+    // Only touched by web.perf.WindowsCores, on Windows: the Minecraft server ships JNA (1.21.1: 5.14.0,
+    // 26.x: 5.19.1-mojang), so the plugin does not bundle it.
+    compileOnly("net.java.dev.jna:jna:5.14.0")
     implementation("com.google.code.gson:gson:2.13.2")
     // Spigot has no Adventure; Paper ships its own, which wins because the
     // plugin class loader asks the server first.
@@ -62,6 +65,7 @@ dependencies {
 
     testImplementation("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
     testImplementation("net.md-5:bungeecord-api:1.21-R0.4")
+    testImplementation("net.java.dev.jna:jna:5.14.0")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

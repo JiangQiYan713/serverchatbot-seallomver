@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.12.0-beta.6 - 2026-12-21
+
+Pre-release. Shell 2.12.0-beta.6 (translations only), plugin 2.12.0-beta.6 (Paper code changed), module_MCwebsite 2.11.0-beta.6.
+
+- Paper plugin on Windows: 服务器性能历史 shows the CPU cores too (per-core busy % from the PDH counters
+  `\Processor(n)\% Processor Time`, allowed cores from `GetProcessAffinityMask`, the server thread's
+  core from `GetCurrentProcessorNumber`). Uses the JNA the Minecraft server ships (checked: Paper 1.21.1
+  JNA 5.14.0, 1.21.11 5.17.0, 26.4.1 5.19.1-mojang); the plugin does not bundle it. The native library
+  is loaded and the counters opened in an async task, never on the server thread; per-core values are one
+  sample old. First processor group only (≤ 64 logical processors). Not for the proxy on Windows
+  (BungeeCord has no JNA). Not yet run on a real Windows server.
+- module_MCwebsite 2.11.0-beta.6: texts of the core list updated for Windows.
+
 ## 2.12.0-beta.5 - 2026-12-21
 
 Pre-release. Shell 2.12.0-beta.5 (translations only), plugin code unchanged since 2.12.0-beta.4, module_MCwebsite 2.11.0-beta.5.

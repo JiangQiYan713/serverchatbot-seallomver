@@ -29,12 +29,17 @@ public final class Performance {
     private final MatrixBridgePlugin plugin;
     private final AtomicBoolean measuring = new AtomicBoolean();
     private final CpuCores cores = new CpuCores("Server thread");
+    /** 2.12.0-beta.6: the same on Windows (JNA from the server), else null. */
+    private final WindowsCores windowsCores;
     /** 2.12.0-beta.4: per world (folder name → bytes), not one sum. */
     private volatile java.util.Map<String, Long> worldBytes = java.util.Map.of();
     private volatile long worldMeasuredAt;
 
     public Performance(MatrixBridgePlugin plugin) {
         this.plugin = plugin;
+        this.windowsCores = CpuCores.windowsWithJna()
+                ? new WindowsCores(task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task), plugin.getLogger())
+                : null;
     }
 
     /** On the server thread. */
@@ -82,7 +87,11 @@ public final class Performance {
             }
         }
         result.addProperty("cores", Runtime.getRuntime().availableProcessors());
-        cores.addTo(result);
+        if (windowsCores != null) {
+            windowsCores.addTo(result);
+        } else {
+            cores.addTo(result);
+        }
         Runtime runtime = Runtime.getRuntime();
         result.addProperty("memUsedMb", (runtime.totalMemory() - runtime.freeMemory()) / 1048576.0);
         result.addProperty("memMaxMb", runtime.maxMemory() / 1048576.0);
