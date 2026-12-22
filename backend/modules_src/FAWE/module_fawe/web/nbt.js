@@ -108,21 +108,26 @@ export function schematic(root) {
   if (![1, 2, 3].includes(version)) return null;
   const size = [body.Width & 0xffff, body.Height & 0xffff, body.Length & 0xffff];
   const meta = body.Metadata || {};
-  let palette; let data; let blockEntities; let biomePalette; let relative;
+  let palette; let data; let blockEntities; let biomePalette; let biomeData; let relative;
   if (version === 3) {
     const blocks = body.Blocks || {};
     palette = blocks.Palette || {}; data = blocks.Data; blockEntities = blocks.BlockEntities || [];
-    biomePalette = (body.Biomes || {}).Palette || {};
+    biomePalette = (body.Biomes || {}).Palette || {}; biomeData = (body.Biomes || {}).Data;
     relative = body.Offset ? [...body.Offset] : [0, 0, 0];
   } else {
     palette = body.Palette || {}; data = body.BlockData;
     blockEntities = body[version === 2 ? "BlockEntities" : "TileEntities"] || [];
-    biomePalette = body.BiomePalette || {};
+    biomePalette = body.BiomePalette || {}; biomeData = body.BiomeData;
     relative = "WEOffsetX" in meta ? [meta.WEOffsetX | 0, meta.WEOffsetY | 0, meta.WEOffsetZ | 0] : [0, 0, 0];
   }
   const names = [];
   for (const [state, index] of Object.entries(palette)) names[index] = state;
+  const biomeNames = [];
+  for (const [biome, index] of Object.entries(biomePalette)) biomeNames[index] = biome;
+  // v3：每格一个生物群系；v1 / v2：每一列（x + z * 宽）
+  const biomeCells = version === 3 ? size[0] * size[1] * size[2] : size[0] * size[2];
   return { version, dataVersion: body.DataVersion | 0, size, names, data, blockEntities,
     entities: Array.isArray(body.Entities) ? body.Entities : [], biomes: Object.keys(biomePalette),
+    biomeNames, biomeData: biomeData instanceof Uint8Array ? biomeData : null, biomeCells,
     origin: relative.map((v) => -v), meta };
 }

@@ -1,5 +1,6 @@
 """What module_FAWE adds to the website: the widgets 结构文件库 (a player's FAWE schematics: upload, download,
-delete, 3D preview; owners see every library) and 结构文件管理 (FAWE's state per server, the website's quotas,
+delete, 3D preview, editing blocks / biomes / entities and saving as a new file (1.1, plugin 2.12.0-beta.10+);
+owners see every library) and 结构文件管理 (FAWE's state per server, the website's quotas,
 security alerts), and their API under /api/ext/fawe/….
 
 Who may use a library on a server: owners and that server's OPs always; a player their own library when FAWE lets
@@ -18,9 +19,11 @@ import hashlib
 import re
 import time
 from collections import OrderedDict, deque
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .edit import EditError, apply, parse_plan
 from .schem import Report, SchemError, inspect
 
 if TYPE_CHECKING:
@@ -71,6 +74,7 @@ class FaweWeb:
         self._uploads: dict[str, deque[float]] = {}
         self._refused: dict[str, deque[float]] = {}
         self._info: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._registries: dict[str, tuple[float, dict[str, Any]]] = {}
 
     @property
     def version(self) -> str:
@@ -151,6 +155,10 @@ class FaweWeb:
                 return await self._file_info(viewer, query)
             if route == ("POST", "upload"):
                 return await self._upload(viewer, data, query)
+            if route == ("GET", "registry"):
+                return await self._registry(self._server(query, edit=True))
+            if route == ("POST", "edit"):
+                return await self._edit(viewer, data, query)
             if route == ("DELETE", "file"):
                 return await self._delete(viewer, query)
             if route == ("PUT", "quotas"):
@@ -167,7 +175,7 @@ class FaweWeb:
 
     # ------------------------------------------------------------ who / which library
 
-    def _server(self, query: dict[str, str]) -> str:
+    def _server(self, query: dict[str, str], edit: bool = False) -> str:
         server = query.get("server", "")
         known = {s["id"]: s for s in self.module.servers()}
         if server not in known:
@@ -176,6 +184,8 @@ class FaweWeb:
             raise self._error(409, "这台服务器的 MatrixChatBridge 插件版本过旧（结构文件库需要 2.12.0-beta.9+）")
         if not known[server]["fawe"]:
             raise self._error(409, "这台服务器没有安装 FastAsyncWorldEdit")
+        if edit and not known[server].get("edit"):
+            raise self._error(409, "这台服务器的 MatrixChatBridge 插件版本过旧（编辑结构文件需要 2.12.0-beta.10+）")
         return server
 
     def _target(self, viewer: Any, server: str, owner: str) -> tuple[dict[str, Any], bool]:
@@ -349,20 +359,29 @@ class FaweWeb:
         abilities = self._abilities(viewer, server, own, answer)
         if not abilities["upload"]:
             raise self._denied(abilities, "上传")
+        overwrite = query.get("overwrite") in ("1", "true")
+        return await self._save(viewer, server, target, answer, name, body, overwrite)
+
+    async def _save(self, viewer: Any, server: str, target: dict[str, Any], answer: dict[str, Any], name: str,
+                    body: bytes, overwrite: bool, edited: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Checks a file (the same for uploads and edited files) and writes it through the plugin."""
         try:
             report: Report = await asyncio.to_thread(inspect, body, self.module.options.limits)
         except SchemError as error:
+            if edited is not None:
+                raise self._error(400, f"改好的文件没有通过检查：{error}") from error
             self._refused_upload(viewer, server, {"file": name, "reason": str(error)})
             if "压缩炸弹" in str(error) or "NBT" in str(error):
                 self._alert(viewer, server, "bomb", {"file": name, "size": len(body), "reason": str(error)})
             raise self._error(400, f"文件没有通过检查：{error}") from error
         if report.danger and self.module.options.refuse_commands and not viewer.server_op(server):
             self._refused_upload(viewer, server, {"file": name, "reason": "；".join(report.danger)})
-            self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": report.danger})
-            raise self._error(403, "文件含有命令（" + "；".join(report.danger) + "），只有本服 OP 可以上传")
+            self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": report.danger,
+                                                     **({"editedFrom": edited["editedFrom"]} if edited else {})})
+            hint = "（可以在编辑里把这些方块换成别的、或删除这些实体）" if edited is not None else ""
+            raise self._error(403, "文件含有命令（" + "；".join(report.danger) + "），只有本服 OP 可以上传" + hint)
         owner_name = answer.get("name") or viewer.name
         quota = self._quota(owner_name)
-        overwrite = query.get("overwrite") in ("1", "true")
         begin = await self.module.request(server, "fawe.write.begin", {
             **target, "name": name, "size": len(body), "overwrite": overwrite, "quota": quota})
         token = begin["token"]
@@ -380,8 +399,64 @@ class FaweWeb:
             raise
         self._audit(viewer, "fawe.upload", target=f"{server}:{owner_name}:{name}",
                     detail={"size": len(body), "format": report.format, "blocks": report.volume,
-                            **({"danger": report.danger} if report.danger else {})})
+                            **({"danger": report.danger} if report.danger else {}), **(edited or {})})
         return {"ok": True, "name": done.get("name", name), "usage": done.get("usage"), "report": report.json()}
+
+    # ------------------------------------------------------------ editing (2.12.0-beta.10+ plugins)
+
+    async def _registry(self, server: str) -> dict[str, Any]:
+        """The server's block and biome ids (for the editor's suggestions and for checking edits)."""
+        cached = self._registries.get(server)
+        if cached is None or time.monotonic() - cached[0] > 600:
+            answer = await self.module.request(server, "fawe.registry", {}, timeout=30)
+            cached = (time.monotonic(), {"blocks": sorted(str(b) for b in answer.get("blocks") or []),
+                                         "biomes": sorted(str(b) for b in answer.get("biomes") or []),
+                                         "entities": sorted(str(b) for b in answer.get("entities") or []),
+                                         "properties": {str(k): [str(p) for p in v] for k, v in
+                                                        (answer.get("properties") or {}).items() if isinstance(v, list)},
+                                         "dataVersion": answer.get("dataVersion")})
+            self._registries[server] = cached
+        return cached[1]
+
+    async def _edit(self, viewer: Any, data: dict[str, Any], query: dict[str, str]) -> dict[str, Any]:
+        """Applies an edit plan to a file and saves the result (as a new file, or over it) in the same library;
+        a file from the shared folder is saved into the viewer's own."""
+        server = self._server(query, edit=True)
+        _server, source, own, name = await self._checked(viewer, query)
+        try:
+            plan = parse_plan(data.get("plan"))
+            save_as = file_name(str(data.get("saveAs") or ""), sub_folders=False)
+        except (EditError, ValueError) as error:
+            raise self._error(400, str(error)) from error
+        if plan.empty:
+            raise self._error(400, "没有要修改的内容")
+        overwrite = bool(data.get("overwrite"))
+        target, dest_own = (({"player": viewer.name}, True) if source.get("shared") else (source, own))
+        self._rate(viewer)
+        answer = await self.module.request(server, "fawe.access", target)
+        abilities = self._abilities(viewer, server, dest_own, answer)
+        if not abilities["upload"]:
+            raise self._denied(abilities, "保存（上传）")
+        original, _modified = await self._read(server, source, name)
+        registry = await self._registry(server)
+        properties = {k: frozenset(v) for k, v in registry["properties"].items()} if registry["properties"] else None
+        try:
+            edited, summary = await asyncio.to_thread(partial(apply, properties=properties), original, plan,
+                                                      self.module.options.limits)
+        except (EditError, SchemError) as error:
+            raise self._error(400, f"不能编辑：{error}") from error
+        added_blocks, added_biomes = sorted(summary.added_states), sorted(summary.added_biomes)
+        if added_blocks or added_biomes:
+            checked = await self.module.request(server, "fawe.validate",
+                                                {"blocks": added_blocks, "biomes": added_biomes}, timeout=30)
+            invalid = checked.get("invalid") or []
+            if invalid:
+                listed = "；".join(f"{i.get('value')}（{i.get('reason') or '无效'}）" for i in invalid[:10]
+                                  if isinstance(i, dict))
+                raise self._error(400, f"这台服务器不认识：{listed}")
+        result = await self._save(viewer, server, target, answer, save_as, edited, overwrite,
+                                  edited={"editedFrom": name, "changes": summary.json()})
+        return {**result, "changes": summary.json()}
 
     async def _delete(self, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
         server = self._server(query)

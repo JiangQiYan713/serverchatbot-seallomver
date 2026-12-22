@@ -32,6 +32,8 @@ public final class Features {
         features.add("web_perf");
         // 2.12.0-beta.9: fawe.* (module_FAWE: FastAsyncWorldEdit schematic libraries)
         features.add("fawe_files");
+        // 2.12.0-beta.10: fawe.registry / fawe.validate (module_FAWE: editing schematics on the website)
+        features.add("fawe_edit");
         return features;
     }
 }

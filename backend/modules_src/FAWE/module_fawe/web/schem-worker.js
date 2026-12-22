@@ -2,6 +2,7 @@
 // 还有鼠标指向的方块（射线逐格前进）。大结构按 step 取样（每 step³ 格取一格，画成 step 大小的方块）。
 "use strict";
 import { decodeVarints, gunzip, readNbt, schematic } from "./nbt.js";
+import { applyBlockRules } from "./edit-rules.js";
 
 const CHUNK = 32;
 const MAX_FACES = 4_000_000;
@@ -16,14 +17,17 @@ const FACES = [
   { d: [0, 0, -1], shade: 0.82, corners: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
 ];
 
-let state = null;   // { size, blocks, names, skip, solid, group }
+let state = null;   // { size, blocks, names, skip, solid, group, original: { blocks, names } }
 
 self.onmessage = async (event) => {
   const message = event.data;
   try {
     if (message.type === "parse") self.postMessage({ type: "parsed", info: await parse(message.buffer) });
     else if (message.type === "mesh") mesh(message);
-    else if (message.type === "pick") self.postMessage({ type: "picked", id: message.id, hit: pick(message.from, message.dir) });
+    else if (message.type === "edit") self.postMessage({ type: "edited", ...edit(message.rules, message.properties) });
+    else if (message.type === "pick") {
+      self.postMessage({ type: "picked", id: message.id, click: !!message.click, hit: pick(message.from, message.dir) });
+    }
   } catch (error) {
     self.postMessage({ type: "error", error: String(error && error.message || error) });
   }
@@ -44,15 +48,49 @@ async function parse(buffer) {
     if (b >= counts.length) throw new Error("方块数据超出调色板");
     counts[b]++;
   }
-  state = { size: s.size, blocks, names: s.names };
+  state = { size: s.size, blocks, names: s.names, original: { blocks, names: s.names } };
   const entities = [];
-  for (const e of s.entities.slice(0, 5000)) {
+  s.entities.slice(0, 5000).forEach((e, index) => {
     const pos = e.Pos;
-    if (pos && pos.length === 3) entities.push({ id: String(e.Id || e.id || ""), pos: [...pos] });
+    const data = e.Data && typeof e.Data === "object" ? e.Data : e;
+    if (pos && pos.length === 3) {
+      entities.push({ index, id: String(e.Id || e.id || ""), pos: [...pos], name: customName(data.CustomName) });
+    }
+  });
+  // 生物群系：每种占多少格（v3 每格一个，v2 每列一个）
+  let biomeCounts = [];
+  if (s.biomeData && s.biomeNames.length) {
+    try {
+      const cells = decodeVarints(s.biomeData, s.biomeCells);
+      const c = new Float64Array(s.biomeNames.length);
+      for (let i = 0; i < cells.length; i++) if (cells[i] < c.length) c[cells[i]]++;
+      biomeCounts = [...c];
+    } catch { biomeCounts = []; }
   }
   return { version: s.version, dataVersion: s.dataVersion, size: s.size, names: s.names, counts: [...counts],
     origin: s.origin, entities, entityCount: s.entities.length, blockEntities: s.blockEntities.length, biomes: s.biomes,
-    meta: plainMeta(s.meta) };
+    biomeNames: s.biomeNames, biomeCounts, biomeColumns: s.version !== 3, meta: plainMeta(s.meta) };
+}
+
+// 实体的自定义名字（JSON 文字或纯文字），只取文字部分
+function customName(raw) {
+  if (typeof raw !== "string" || !raw) return "";
+  try {
+    const value = JSON.parse(raw);
+    const text = (v) => (typeof v === "string" ? v : Array.isArray(v) ? v.map(text).join("")
+      : v && typeof v === "object" ? (v.text || "") + (v.extra ? text(v.extra) : "") : "");
+    return text(value).slice(0, 80);
+  } catch { return raw.slice(0, 80); }
+}
+
+// 编辑预览：从原文件重新应用全部规则（结果和后台保存的一样）
+function edit(rules, properties) {
+  if (!state) throw new Error("还没有读取文件");
+  const result = applyBlockRules(state.original.names, state.original.blocks, state.size, rules || [], properties || null);
+  state.blocks = result.blocks; state.names = result.names;
+  const counts = new Float64Array(result.names.length);
+  for (let i = 0; i < result.blocks.length; i++) counts[result.blocks[i]]++;
+  return { names: result.names, counts: [...counts], matched: result.matched };
 }
 
 function plainMeta(meta) {

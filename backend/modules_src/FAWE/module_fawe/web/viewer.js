@@ -2,6 +2,7 @@
 // 只画露在外面的面；XOZ 面网格、XYZ 坐标轴、外框、基准点（粘贴时你站的位置）和朝向（东南西北）随视角实时更新。
 "use strict";
 import { el, openDialog } from "/assets/js/core.js";
+import { buildEditor } from "./editor.js";
 
 const WORKER = "/ext/fawe/schem-worker.js";
 const DEG = Math.PI / 180;
@@ -168,9 +169,11 @@ export const SHORTCUTS = [
 
 /**
  * Opens the preview. options: { title, load: async () => ArrayBuffer, iconUrl: (itemId) => url | null,
- * report: the backend's file report (or null), side: extra nodes for the info panel }.
+ * report: the backend's file report (or null), side: extra nodes for the info panel,
+ * editor: { fileName, registry: async () => ({ blocks, biomes }), save: async (plan, saveAs, overwrite) => result }
+ * to show the 编辑 tab (blocks, biomes, entities; saved as a new file through the backend) }.
  */
-export function openViewer({ title, load, iconUrl, report, side = [] }) {
+export function openViewer({ title, load, iconUrl, report, side = [], editor = null }) {
   const view = openDialog(title, { wide: "xl" });
   view.dialog.classList.add("fawe-viewer-dialog");
   const canvas = el("canvas", { class: "fawe-canvas", tabindex: "0", "aria-label": "结构 3D 预览" });
@@ -182,8 +185,21 @@ export function openViewer({ title, load, iconUrl, report, side = [] }) {
   const hover = el("div", { class: "fawe-hover" });
   const status = el("div", { class: "fawe-status" }, el("p", { text: "读取文件…" }));
   const stage = el("div", { class: "fawe-stage" }, canvas, labels, gizmo, hud, hover, status);
-  const info = el("div", { class: "fawe-side" });
-  view.body.append(el("div", { class: "fawe-viewer" }, stage, info));
+  const info = el("div", { class: "fawe-side-info" });
+  const editPane = el("div", { class: "fawe-side-edit", hidden: "" });
+  const tabButtons = editor ? el("div", { class: "fawe-side-tabs", role: "tablist" }, ...[["info", "信息"], ["edit", "编辑"]].map(([key, text]) =>
+    el("button", { type: "button", class: "ghost small", role: "tab", "aria-selected": key === "info" ? "true" : "false", text,
+      "data-tab": key, onclick: () => showTab(key) }))) : null;
+  const sidePanel = el("div", { class: "fawe-side" }, tabButtons, info, editPane);
+  view.body.append(el("div", { class: "fawe-viewer" }, stage, sidePanel));
+  let editing = false;
+  function showTab(key) {
+    editing = key === "edit";
+    info.hidden = editing; editPane.hidden = !editing;
+    for (const b of tabButtons.children) b.setAttribute("aria-selected", b.dataset.tab === key ? "true" : "false");
+    stage.classList.toggle("editing", editing);
+    dirty();
+  }
   const toggles = { grid: true, axes: true, box: true, origin: true, entities: true };
   const toggleBoxes = {};
   const toggleRow = el("div", { class: "fawe-toggles" }, ...[["grid", "网格 G"], ["axes", "坐标轴 X"], ["box", "外框 B"],
@@ -210,7 +226,7 @@ export function openViewer({ title, load, iconUrl, report, side = [] }) {
   const lineProgram = program(gl, `#version 300 es
 in vec3 a_pos; in vec4 a_color; uniform mat4 u_mvp; out vec4 v_color;
 void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLOCK_FS);
-  let meshes = [];          // { vao, count, translucent }
+  let meshes = [];          // { vao, buffer, count, translucent }
   let lineSets = {};        // key → { vao, count }
   let size = [1, 1, 1];
   let origin = [0, 0, 0];
@@ -221,7 +237,19 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   let needsDraw = false;
   let closed = false;
   let pickId = 0;
+  let clickHandler = null;  // the editor: a block clicked (not dragged)
   const worker = new Worker(WORKER, { type: "module" });
+  let waiting = null;
+  worker.onmessage = (e) => {
+    if (e.data.type === "picked") {
+      if (e.data.click) { if (clickHandler) clickHandler(e.data.hit); }
+      else if (e.data.id === pickId) showHover(e.data.hit);
+      return;
+    }
+    const resolve = waiting; waiting = null;
+    if (resolve) resolve(e.data);
+  };
+  const ask = (message, transfer = []) => new Promise((resolve) => { waiting = resolve; worker.postMessage(message, transfer); });
   view.dialog.addEventListener("close", () => {
     closed = true;
     worker.terminate();
@@ -288,7 +316,8 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey || e.button === 1, id: e.pointerId };
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey || e.button === 1, id: e.pointerId,
+      startX: e.clientX, startY: e.clientY };
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.focus();
   });
@@ -321,7 +350,16 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     dirty();
   });
   const release = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; drag = null; };
-  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointerup", (e) => {
+    const d = drag;
+    release(e);
+    // a click (not a drag) while editing: which block
+    if (d && !d.pan && editing && clickHandler && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) {
+      const rect = canvas.getBoundingClientRect();
+      const ray = rayAt((e.clientX - rect.left) / rect.width * 2 - 1, 1 - (e.clientY - rect.top) / rect.height * 2);
+      worker.postMessage({ type: "pick", id: 0, click: true, ...ray });
+    }
+  });
   canvas.addEventListener("pointercancel", release);
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -334,7 +372,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     camera.target = camera.target.map((v, i) => v - right[i] * dx * scale + up[i] * dy * scale);
   }
   view.dialog.addEventListener("keydown", (e) => {
-    if (e.target instanceof HTMLInputElement || e.altKey || e.metaKey) return;
+    if (e.target.closest("input, select, textarea") || e.altKey || e.metaKey) return;
     const key = e.key.toLowerCase();
     const ctrl = e.ctrlKey;
     const actions = {
@@ -369,6 +407,9 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     if (!pickQueued) return;
     const [nx, ny] = pickQueued;
     pickQueued = null;
+    worker.postMessage({ type: "pick", id: ++pickId, ...rayAt(nx, ny) });
+  }
+  function rayAt(nx, ny) {
     const { e, forward, right, up, aspect } = matrices();
     const halfH = Math.tan(FOV / 2);
     let from; let dir;
@@ -379,7 +420,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
       from = e;
       dir = norm(forward.map((v, i) => v + right[i] * nx * halfH * aspect + up[i] * ny * halfH));
     }
-    worker.postMessage({ type: "pick", id: ++pickId, from, dir });
+    return { from, dir };
   }
   function showHover(hit) {
     if (!hit) { hover.textContent = ""; return; }
@@ -389,6 +430,8 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
 
   // ---------------------------------------------------------------- lines (grid, axes, box, origin, entities)
   function lines(key, vertices) {
+    if (lineSets[key]) { gl.deleteVertexArray(lineSets[key].vao); gl.deleteBuffer(lineSets[key].buffer); delete lineSets[key]; }
+    if (!vertices.length) return;
     const data = new Float32Array(vertices);
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -399,7 +442,35 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, 28, 0);
     gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.FLOAT, false, 28, 12);
     gl.bindVertexArray(null);
-    lineSets[key] = { vao, count: data.length / 7 };
+    lineSets[key] = { vao, buffer, count: data.length / 7 };
+  }
+  const line = (list, a, b, c) => list.push(...a, ...c, ...b, ...c);
+  function entityLines(entities) {
+    const ent = [];
+    for (const entity of entities) {
+      const p = entity.pos;
+      const c = [1, 0.4, 0.9, 1];
+      line(ent, [p[0] - 0.3, p[1], p[2]], [p[0] + 0.3, p[1], p[2]], c);
+      line(ent, [p[0], p[1], p[2] - 0.3], [p[0], p[1], p[2] + 0.3], c);
+      line(ent, p, [p[0], p[1] + 0.8, p[2]], c);
+    }
+    lines("entities", ent);
+    dirty();
+  }
+  // the editor's range (both corners included), drawn slightly outside the blocks
+  function selectionLines(box) {
+    const out = [];
+    if (box) {
+      const lo = box[0].map((v, i) => Math.min(v, box[1][i]) - 0.02);
+      const hi = box[0].map((v, i) => Math.max(v, box[1][i]) + 1.02);
+      const c = [0.2, 0.95, 1, 1];
+      const xs = [lo[0], hi[0]]; const ys = [lo[1], hi[1]]; const zs = [lo[2], hi[2]];
+      for (const y of ys) for (const z of zs) line(out, [xs[0], y, z], [xs[1], y, z], c);
+      for (const x of xs) for (const z of zs) line(out, [x, ys[0], z], [x, ys[1], z], c);
+      for (const x of xs) for (const y of ys) line(out, [x, y, zs[0]], [x, y, zs[1]], c);
+    }
+    lines("selection", out);
+    dirty();
   }
   function buildLines(entities) {
     const [w, h, l] = size;
@@ -408,7 +479,6 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     const major = spacing * (spacing < 16 ? 16 / spacing : 4);
     const margin = Math.max(4, Math.ceil(big * 0.15 / spacing) * spacing);
     const grid = [];
-    const line = (list, a, b, c) => list.push(...a, ...c, ...b, ...c);
     const x0 = Math.floor((-margin) / spacing) * spacing; const x1 = Math.ceil((w + margin) / spacing) * spacing;
     const z0 = Math.floor((-margin) / spacing) * spacing; const z1 = Math.ceil((l + margin) / spacing) * spacing;
     for (let x = x0; x <= x1; x += spacing) {
@@ -447,15 +517,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     line(marker, o, [o[0], o[1] + 1.8, o[2]], yellow);
     line(marker, [o[0] - 0.3, o[1] + 1.8, o[2]], [o[0] + 0.3, o[1] + 1.8, o[2]], yellow);
     lines("origin", marker);
-    const ent = [];
-    for (const entity of entities) {
-      const p = entity.pos;
-      const c = [1, 0.4, 0.9, 1];
-      line(ent, [p[0] - 0.3, p[1], p[2]], [p[0] + 0.3, p[1], p[2]], c);
-      line(ent, [p[0], p[1], p[2] - 0.3], [p[0], p[1], p[2] + 0.3], c);
-      line(ent, p, [p[0], p[1] + 0.8, p[2]], c);
-    }
-    lines("entities", ent);
+    entityLines(entities);
   }
 
   // ---------------------------------------------------------------- labels and the corner gizmo
@@ -548,9 +610,9 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(lineProgram);
     gl.uniformMatrix4fv(gl.getUniformLocation(lineProgram, "u_mvp"), false, mvp);
-    for (const key of ["grid", "box", "entities", "axes", "origin"]) {
+    for (const key of ["grid", "box", "entities", "axes", "origin", "selection"]) {
       const set = lineSets[key];
-      if (!set || !toggles[key]) continue;
+      if (!set || (key !== "selection" && !toggles[key]) || (key === "selection" && !editing)) continue;
       gl.bindVertexArray(set.vao);
       gl.drawArrays(gl.LINES, 0, set.count);
     }
@@ -568,12 +630,16 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   // ---------------------------------------------------------------- loading
   let indexBuffer = null;
   function upload(chunks) {
+    for (const m of meshes) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.buffer); }
+    meshes = [];
+    if (indexBuffer) gl.deleteBuffer(indexBuffer);
     let maxQuads = 0;
     for (const c of chunks) maxQuads = Math.max(maxQuads, c.opaque.quads, c.translucent.quads);
     const indices = new Uint32Array(maxQuads * 6);
     for (let q = 0; q < maxQuads; q++) indices.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
     indexBuffer = gl.createBuffer();
     const pos = gl.getAttribLocation(blockProgram, "a_pos"); const color = gl.getAttribLocation(blockProgram, "a_color");
+    let first = true;
     for (const c of chunks) {
       for (const [part, translucent] of [[c.opaque, false], [c.translucent, true]]) {
         if (!part.data) continue;
@@ -585,11 +651,46 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
         gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos, 3, gl.UNSIGNED_SHORT, false, 12, 0);
         gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.UNSIGNED_BYTE, true, 12, 8);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-        if (!meshes.length) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-        meshes.push({ vao, count: part.quads * 6, translucent });
+        if (first) { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); first = false; }
+        meshes.push({ vao, buffer, count: part.quads * 6, translucent });
       }
     }
     gl.bindVertexArray(null);
+  }
+
+  // colors and the 3D model for a palette (again after each edit)
+  const colorOf = new Map();
+  async function render(palette, progress) {
+    const ids = palette.map((n) => baseId(n));
+    const unique = [...new Set(ids)].filter((id) => !INVISIBLE.has(id.split(":")[1]) && !colorOf.has(id));
+    if (unique.length) {
+      progress(`读取方块颜色 0 / ${unique.length}…`);
+      const found = await resolveColors(unique, iconUrl, (n, total) => progress(`读取方块颜色 ${n} / ${total}…`));
+      for (const [id, c] of found) colorOf.set(id, c);
+    }
+    if (closed) return null;
+    const n = palette.length;
+    const rgba = new Uint8Array(n * 4); const skip = new Uint8Array(n); const solid = new Uint8Array(n);
+    const group = new Uint32Array(n);
+    const groups = new Map();
+    ids.forEach((id, i) => {
+      const name = id.split(":")[1];
+      if (!palette[i] || INVISIBLE.has(name)) { skip[i] = 1; return; }
+      const c = colorOf.get(id) || hashColor(name);
+      const glass = /glass/.test(name) && name !== "tinted_glass";
+      rgba.set([c[0], c[1], c[2], TRANSLUCENT[name] || (glass ? 110 : 255)], i * 4);
+      solid[i] = NOT_FULL.test(name) ? 0 : 1;
+      if (!groups.has(id)) groups.set(id, groups.size + 1);
+      group[i] = groups.get(id);
+    });
+    progress("生成 3D 模型…");
+    const meshed = await ask({ type: "mesh", colors: rgba, skip, solid, group });
+    if (meshed.type === "error") throw new Error(meshed.error);
+    if (closed) return null;
+    names = palette;
+    upload(meshed.chunks);
+    dirty();
+    return { ids, colors: colorOf, meshed };
   }
 
   function say(text, cls = "muted") { status.hidden = false; status.replaceChildren(el("p", { class: cls, text })); }
@@ -601,44 +702,36 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     } catch (error) { say(`下载失败：${error.message}`, "error"); return; }
     if (closed) return;
     say("解压并读取方块…");
-    const parsed = await new Promise((resolve) => {
-      worker.onmessage = (e) => resolve(e.data);
-      worker.postMessage({ type: "parse", buffer }, [buffer]);
-    });
+    const parsed = await ask({ type: "parse", buffer }, [buffer]);
     if (parsed.type === "error") { say(`预览失败：${parsed.error}`, "error"); return; }
     const data = parsed.info;
-    size = data.size; origin = data.origin; names = data.names;
-    const ids = names.map((n) => baseId(n));
-    const unique = [...new Set(ids)].filter((id) => !INVISIBLE.has(id.split(":")[1]));
-    say(`读取方块颜色 0 / ${unique.length}…`);
-    const colors = await resolveColors(unique, iconUrl, (n, total) => say(`读取方块颜色 ${n} / ${total}…`));
-    if (closed) return;
-    const n = names.length;
-    const rgba = new Uint8Array(n * 4); const skip = new Uint8Array(n); const solid = new Uint8Array(n);
-    const group = new Uint32Array(n);
-    const groups = new Map();
-    ids.forEach((id, i) => {
-      const name = id.split(":")[1];
-      if (!names[i] || INVISIBLE.has(name)) { skip[i] = 1; return; }
-      const c = colors.get(id) || hashColor(name);
-      const glass = /glass/.test(name) && name !== "tinted_glass";
-      rgba.set([c[0], c[1], c[2], TRANSLUCENT[name] || (glass ? 110 : 255)], i * 4);
-      solid[i] = NOT_FULL.test(name) ? 0 : 1;
-      if (!groups.has(id)) groups.set(id, groups.size + 1);
-      group[i] = groups.get(id);
-    });
-    say("生成 3D 模型…");
-    const meshed = await new Promise((resolve) => {
-      worker.onmessage = (e) => resolve(e.data);
-      worker.postMessage({ type: "mesh", colors: rgba, skip, solid, group });
-    });
-    if (meshed.type === "error") { say(`预览失败：${meshed.error}`, "error"); return; }
-    if (closed) return;
-    worker.onmessage = (e) => { if (e.data.type === "picked" && e.data.id === pickId) showHover(e.data.hit); };
-    upload(meshed.chunks);
+    size = data.size; origin = data.origin;
+    const first = await render(data.names, say);
+    if (!first) return;
     buildLines(data.entities);
     status.hidden = true;
-    info.replaceChildren(...sideInfo(data, ids, colors, meshed, report, iconUrl), ...side);
+    const showInfo = (current, rendered) => info.replaceChildren(
+      ...sideInfo(current, rendered.ids, rendered.colors, rendered.meshed, report, iconUrl), ...side);
+    showInfo(data, first);
+    if (editor) {
+      editPane.replaceChildren(buildEditor({
+        data, editor, iconUrl,
+        // 从原文件重新应用全部方块规则，重新生成模型
+        preview: async (rules, properties) => {
+          const edited = await ask({ type: "edit", rules, properties });
+          if (edited.type === "error") throw new Error(edited.error);
+          const rendered = await render(edited.names, (text) => say(text));
+          status.hidden = true;
+          if (rendered) showInfo({ ...data, names: edited.names, counts: edited.counts }, rendered);
+          return edited;
+        },
+        setSelection: selectionLines,
+        setEntities: entityLines,
+        onClick: (handler) => { clickHandler = handler; },
+        stateOf: (index) => names[index],
+        focus: () => canvas.focus(),
+      }));
+    }
     camera = { target: center(), yaw: VIEWS.home.yaw * DEG, pitch: VIEWS.home.pitch * DEG, dist: fitDistance() };
     dirty();
     canvas.focus();

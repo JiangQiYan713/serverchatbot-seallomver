@@ -32,7 +32,8 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code plugins/}: web.plugins (every plugin, version, enabled);</li>
  *   <li>{@code pack/}: web.pack.list, web.pack.read (resource packs for item icons);</li>
  *   <li>{@code leaderboard/}: web.leaderboards (ajLeaderboards boards, top entries, the player's rank);</li>
- *   <li>{@code fawe/}: fawe.* (FastAsyncWorldEdit schematic libraries, module_FAWE);</li>
+ *   <li>{@code fawe/}: fawe.* (FastAsyncWorldEdit schematic libraries, module_FAWE; fawe.registry /
+ *   fawe.validate for its editor);</li>
  * </ul>
  */
 public final class WebRequestHandler {
@@ -133,6 +134,8 @@ public final class WebRequestHandler {
             case "fawe.write.begin" -> fawe(requestId, data, target -> fawe.begin(target, data));
             case "fawe.write.end" -> fawe(requestId, data, target -> fawe.end(target, data));
             case "fawe.delete" -> fawe(requestId, data, target -> fawe.delete(target, data));
+            case "fawe.registry" -> sync(requestId, dev.serverchatbot.matrixbridge.web.fawe.FaweRegistry::registry);
+            case "fawe.validate" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.fawe.FaweRegistry.validate(data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);
         }
     }

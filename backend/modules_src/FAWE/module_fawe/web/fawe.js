@@ -114,7 +114,8 @@ function renderFiles(data) {
     ...library.files.map((file) => el("tr", {}, el("td", { class: "fawe-name", text: file.name }),
       el("td", { class: "nowrap", text: fileSize(file.size) }), el("td", { class: "nowrap muted small", text: time(file.modified) }),
       el("td", { class: "fawe-actions" },
-        el("button", { type: "button", class: "ghost small", text: "预览", onclick: () => preview(library, file) }),
+        el("button", { type: "button", class: "ghost small", text: current.edit && (can.upload || library.shared) ? "预览 / 编辑" : "预览",
+          onclick: () => preview(library, file) }),
         el("a", { class: "button ghost small", text: "下载",
           href: BASE + "file?" + query({ server: current.id, owner, name: file.name, download: 1 }) }),
         can.delete ? el("button", { type: "button", class: "ghost small danger", text: "删除", onclick: async () => {
@@ -177,8 +178,20 @@ function renderFiles(data) {
       openViewerError(file.name, report.notes.join("；") || "这个文件不能预览");
       return;
     }
+    // 编辑（插件 2.12.0-beta.10+）：存回同一个文件库；公共文件夹的文件存到自己的文件库
+    const canEdit = current.edit && (library.abilities.upload || library.shared) && report && report.preview;
+    const editor = canEdit ? {
+      fileName: file.name,
+      saveTo: library.shared ? "我的文件库" : library.own ? "我的文件库" : `${library.name} 的文件库`,
+      registry: () => call("GET", "registry?" + query({ server })),
+      save: async (plan, saveAs, overwrite) => {
+        const result = await call("POST", "edit?" + query(params), { plan, saveAs, overwrite });
+        load();
+        return result;
+      },
+    } : null;
     openViewer({ title: `${file.name} · ${current.name}${library.own ? "" : ` · ${library.name || "公共文件夹"}`}`,
-      load: (onProgress) => download(BASE + "file?" + query(params), onProgress), iconUrl, report });
+      load: (onProgress) => download(BASE + "file?" + query(params), onProgress), iconUrl, report, editor });
   }
   return box;
 }

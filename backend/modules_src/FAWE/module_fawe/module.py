@@ -1,4 +1,5 @@
-"""module_FAWE: FastAsyncWorldEdit schematic libraries on the website (upload, download, delete, 3D preview),
+"""module_FAWE: FastAsyncWorldEdit schematic libraries on the website (upload, download, delete, 3D preview,
+editing),
 quotas that FAWE's own limits cannot be widened by, and security alerts for OPs / owners."""
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from .schem import Limits
 from .store import FaweStore
 
 FEATURE = "fawe_files"          # 2.12.0-beta.9+ plugins answer fawe.*
+EDIT_FEATURE = "fawe_edit"      # 2.12.0-beta.10+: fawe.registry / fawe.validate (checking edited files)
 PLUGIN = "FastAsyncWorldEdit"
 
 
@@ -92,7 +94,8 @@ class FaweModule(BridgeModule):
             integrations = server.get("integrations") or {}
             result.append({"id": server["serverId"], "name": server.get("displayName") or server["serverId"],
                            "fawe": integrations.get(PLUGIN), "worldedit": integrations.get("WorldEdit"),
-                           "supported": FEATURE in (server.get("features") or [])})
+                           "supported": FEATURE in (server.get("features") or []),
+                           "edit": EDIT_FEATURE in (server.get("features") or [])})
         return result
 
     async def request(self, server: str, action: str, data: dict[str, Any], timeout: float = 15) -> dict[str, Any]:

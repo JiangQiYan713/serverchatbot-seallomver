@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.12.0-beta.10 - 2026-12-22
+
+Pre-release. Shell 2.12.0-beta.10 (translations only), plugin 2.12.0-beta.10 (Paper code changed; proxy as
+2.12.0-beta.4), module_FAWE 1.1.0-beta.1.
+
+- module_FAWE 1.1.0-beta.1: editing schematics on the website (the 编辑 tab of the preview), saved as a new file
+  (or over one) in the same library; files from the shared folder go into the viewer's own library.
+  - Blocks: ordered replace rules `from → to`; `from` is a block id (every state), one full state or `*`;
+    "keep the state" carries properties the new block also has (the server's registry says which); optionally
+    only inside a range (typed, or two blocks clicked in 3D). Clicking a block fills in `from`. The 3D preview
+    and the material list follow every rule (same rules in `edit-rules.js` and `edit.py`); each rule shows how
+    many blocks it changes. Block entities whose block becomes another block are dropped.
+  - Biomes: per-biome or all-at-once replacement (v3 per block, v1 / v2 per column).
+  - Entities: remove by type or one by one (removed ones disappear from the preview).
+  - Saving: `POST /api/ext/fawe/edit` applies the plan with typed NBT (everything else in the file, its
+    format and version stay as they were), asks the plugin to confirm new block states / biomes exist, then
+    runs the upload checks (size, command blocks with silent alerts, quotas) and writes it like an upload
+    (audited as `fawe.upload` with `editedFrom`). `GET /api/ext/fawe/registry` gives the server's block,
+    biome and entity ids and block property names (cached 10 minutes).
+- Plugin: `fawe.registry` and `fawe.validate` (feature `fawe_edit`; `Bukkit.createBlockData` decides).
+- Tests: generated test schematics use a fixed gzip time (a test compared two files made in different seconds).
+
 ## 2.12.0-beta.9 - 2026-12-22
 
 Pre-release. Shell 2.12.0-beta.9, plugin 2.12.0-beta.9 (Paper code changed; proxy as 2.12.0-beta.4),

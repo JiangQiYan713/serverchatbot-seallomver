@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.9**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.10**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -311,7 +311,7 @@ server-names:                 # 消息里显示的子服名
 | `MCwebsite` | 玩家网页（HTTPS）：AuthMe 密码或游客登录，账号信息、3D 皮肤库、背包、OP / owner 组件、设置同步、自定义 CSS。会开放一个端口，需要先配置 | `config_MCwebsite.yml` |
 | `jcoin` | 游戏代币与任务（前置模组：MCwebsite）：余额与游戏名绑定，转账（可设税率），任务满足条件自动完成并发放代币，游戏内变量 `%jcoin_value%` `%jcoin_top%`；见下面的“游戏代币” | `config_jcoin.yml` |
 | `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
-| `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览；见下面的“结构文件库” | `config_FAWE.yml` |
+| `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件，编辑需要 2.12.0-beta.10+）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览，按方块 / 生物群系 / 实体编辑后另存；见下面的“结构文件库” | `config_FAWE.yml` |
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 | `--fake` | **调试用**（仓库 `backend/modules_src/--fake`，不发布）：假的游戏服务器、玩家和插件回答，代替 MCserver 测试网页；见下面的“未启用的模块” | `config_fake.yml` |
@@ -364,6 +364,11 @@ server-names:                 # 消息里显示的子服名
 - **上传检查**（`config_FAWE.yml` 的 `upload`）：只收 gzip 的 NBT 结构文件；解压时边解边数，超过 `max_raw_mb`（默认 256 MB）就停（FAWE 本身没有压缩炸弹防护）；NBT 嵌套和标签数有上限；尺寸不超过 `max_volume` 格；方块数据长度要和尺寸对得上。含命令方块、命令方块矿车、点击执行命令的文字的结构，非 OP 不能上传（`refuse_commands`）。每人每小时最多 `uploads_per_hour` 次。
 - **安全提醒**（OP / owner 的“结构文件管理”）：可疑上传（压缩炸弹、含命令）、越权请求（看别人的文件库、伪造参数）、短时间内多次被拒，静默记下来给这台服务器的 OP 和 owner 看（也写进敏感操作记录）；玩家只看到被拒的原因。OP 可以标为已读，owner 可以删除。
 - **3D 预览**：几乎全屏的弹窗，方块按材质图标的平均颜色画成立方体（只画露在外面的面，很大的结构按比例抽样），实时显示 XOZ 面网格、XYZ 坐标轴（X+ 东、Y+ 上、Z+ 南）、外框、东南西北、实体和**基准点**（复制时你站的位置，`//paste` 时对齐到脚下）。快捷键：R / 0 / Home 回到初始视角，1 正视（从南看）、3 侧视（从东看）、7 俯视（加 Ctrl 看反面），F 填满画面，P 透视 / 正交，G / X / B / O / E 开关网格、坐标轴、外框、基准点、实体，方向键转 15°，+ / − 缩放；左键拖动转动，右键或 Shift 拖动平移，滚轮或双指缩放。鼠标指着的方块显示坐标（以及相对基准点的坐标）和方块名。右边列出尺寸、格式、游戏版本、作者、复制时的世界坐标、检查结果和用料清单。
+- **编辑**（module_FAWE 1.1.0+，插件 2.12.0-beta.10+）：预览弹窗右侧的“编辑”页，改完另存为新文件（或覆盖），存回同一个文件库（公共文件夹的文件存到自己的文件库）；需要上传权限（`worldedit.schematic.save`）。
+  - **方块**：“把 A 换成 B”，可以加很多条，按顺序生效。A 可以是方块（所有状态）、某一个完整状态（`minecraft:oak_stairs[facing=east,…]`）或 `*`（所有方块，含空气，用来清空 / 填充）；“保留方块状态”会把朝向、半砖上下等带到新方块上（只保留新方块也有的状态，例如橡木楼梯换云杉楼梯保留朝向，换成石头就不带）。可以只改一个范围：填两个角的坐标，或在 3D 里点两个方块；单击 3D 里的方块会把它填到“要替换的方块”。每条规则显示改了多少格，3D 预览和右边的用料清单实时更新。被换成别的方块的位置上的方块实体（箱子内容、告示牌文字等）会一起去掉。
+  - **生物群系**：列出文件里的每种生物群系和格数，逐个换或全部换成一种（文件要用 `//copy -b` 复制才有生物群系；粘贴时用 `//paste -b`）。
+  - **实体**：按类型列出，可以整类删除或逐个勾选删除，删除的实体从预览里消失。
+  - 输入时提示这台服务器的全部方块和生物群系；保存时后台按同样的规则改文件（保持原来的 Sponge v1 / v2 / v3 格式和其它内容），新出现的方块状态和生物群系由插件确认服务器认识（`Bukkit.createBlockData`），再和上传一样检查大小、命令方块（非 OP 加进命令方块会被拒绝并提醒 OP / owner）和限额，记进敏感操作记录（“编辑自 …”）。调色板超过 127 种、又超过 1600 万格的结构不能在网页上编辑。
 - 结构文件管理还显示每台服务器 FAWE 自己的设置：是否每人独立文件夹、默认限额、领地限制（`region-restrictions`：玩家只能在自己有权限的领地里用 FAWE，领地外 / 他人领地需要绕过权限）、限额组和 default 组的背包模式（`inventory-mode` 0 / 1 / 2）。网页只管理文件，不在世界里粘贴。
 
 ### 社交（module_social）

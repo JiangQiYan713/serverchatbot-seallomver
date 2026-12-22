@@ -9,7 +9,7 @@ import uuid
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
 from tests.support import module
-from module_fawe import schem
+from module_fawe import edit, schem
 
 import tests.test_web_roles_owner_social as social_tests
 
@@ -54,7 +54,7 @@ def _payload(value):
 
 
 def nbt(root, name=""):
-    return gzip.compress(b"\x0a" + _name(name) + _payload(root)[1])
+    return gzip.compress(b"\x0a" + _name(name) + _payload(root)[1], mtime=0)
 
 
 def varints(values):
@@ -161,6 +161,112 @@ class SchemTest(unittest.TestCase):
         self.assertEqual(("mcedit", False, ["含有命令方块"]), (report.format, report.preview, report.danger))
 
 
+class EditTest(unittest.TestCase):
+    """module_FAWE 1.1: blocks, biomes and entities edited, written back in the same format."""
+
+    @staticmethod
+    def blocks(data):
+        _name, root = schem.read_nbt(schem.decompress(data, 1 << 26), schem.Limits())
+        body = root.get("Schematic", root)
+        holder = body["Blocks"] if "Blocks" in body else body
+        palette = holder.get("Palette")
+        names = {i: s for s, i in palette.items()}
+        raw = holder.get("Data", holder.get("BlockData"))
+        values, pos = [], 0
+        while pos < len(raw):
+            value = shift = 0
+            while True:
+                byte = raw[pos]
+                pos += 1
+                value |= (byte & 0x7F) << shift
+                shift += 7
+                if not byte & 0x80:
+                    break
+            values.append(value)
+        return [names[v] for v in values], body
+
+    def test_blocks_everywhere_and_in_a_box(self) -> None:
+        stairs = "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"
+        palette = {"minecraft:air": 0, "minecraft:stone": 1, stairs: 2}
+        chest = {"Pos": ("ints", [1, 0, 0]), "Id": "minecraft:chest", "Data": {"Items": []}}
+        sign = {"Pos": ("ints", [2, 0, 0]), "Id": "minecraft:oak_sign", "Data": {}}
+        blocks = [(i % 3) for i in range(24)]       # x = 0 air, 1 stone, 2 stairs
+        data = v3(palette=palette, blocks=blocks, block_entities=[chest, sign])
+        plan = edit.parse_plan({"blocks": [
+            {"from": "minecraft:oak_stairs", "to": "spruce_stairs", "keepState": True},
+            {"from": "stone", "to": "minecraft:glass", "box": [[0, 0, 0], [2, 0, 1]]}]})
+        out, summary = edit.apply(data, plan, now_ms=5)
+        names, body = self.blocks(out)
+        spruce = stairs.replace("oak", "spruce")
+        self.assertEqual(spruce, names[2])
+        # stone → glass only at y = 0, z = 0..1 (x = 1)
+        self.assertEqual("minecraft:glass", names[1])           # (1, 0, 0)
+        self.assertEqual("minecraft:glass", names[1 + 3])       # (1, 0, 1)
+        self.assertEqual("minecraft:stone", names[1 + 6])       # (1, 0, 2)
+        self.assertEqual("minecraft:stone", names[1 + 12])      # (1, 1, 0)
+        self.assertEqual([8, 2], summary.rules)
+        self.assertEqual(10, summary.blocks)
+        # the chest stood on stone (now glass): dropped; the sign's block (stairs → stairs) is a different block too
+        self.assertEqual(2, summary.block_entities)
+        self.assertEqual([], body["Blocks"]["BlockEntities"])
+        self.assertEqual(5, body["Metadata"]["Date"])
+        self.assertEqual({spruce, "minecraft:glass"}, summary.added_states)
+        # keepState with the server's property names: only those the new block has
+        known = {"minecraft:spruce_stairs": frozenset({"facing", "half", "shape", "waterlogged"}),
+                 "minecraft:oak_slab": frozenset({"type", "waterlogged"})}
+        out2, _ = edit.apply(data, edit.parse_plan({"blocks": [{"from": "*", "to": "oak_slab", "keepState": True,
+                                                               "box": [[0, 1, 0], [2, 1, 3]]},
+                                                              {"from": "oak_stairs", "to": "stone", "keepState": True}]}),
+                             properties=known)
+        names2, _ = self.blocks(out2)
+        self.assertEqual(("minecraft:stone", "minecraft:oak_slab[waterlogged=false]", "minecraft:oak_slab"),
+                         (names2[2], names2[2 + 12 + 3], names2[1 + 12]))
+        report = schem.inspect(out)
+        self.assertEqual(((3, 2, 4), (1, 0, 2), (100, 64, -20), 4), (report.size, report.origin, report.copied_at, report.palette))
+        # the rest of the file is unchanged: types kept (Width stays a short, Date a long)
+        again, _ = edit.apply(out, edit.parse_plan({"entities": {"removeAll": True}}), now_ms=5)
+        self.assertEqual(schem.decompress(out, 1 << 26), schem.decompress(again, 1 << 26))
+
+    def test_merging_states_and_many_palette_entries(self) -> None:
+        palette = {f"minecraft:wool_{i}": i for i in range(200)}
+        blocks = [i % 200 for i in range(400)]
+        data = v3(size=(10, 4, 10), palette=palette, blocks=blocks)
+        out, summary = edit.apply(data, edit.parse_plan({"blocks": [{"from": "*", "to": "minecraft:stone"}]}))
+        names, body = self.blocks(out)
+        self.assertEqual(["minecraft:stone"] * 400, names)
+        self.assertEqual({"minecraft:stone": 0}, body["Blocks"]["Palette"])
+        self.assertEqual(400, summary.blocks)
+
+    def test_biomes_entities_and_v2(self) -> None:
+        zombie = {"Id": "minecraft:zombie", "Pos": [1.5, 0.0, 1.5], "Data": {}}
+        cow = {"Id": "minecraft:cow", "Pos": [0.5, 0.0, 0.5], "Data": {}}
+        data = v3(entities=[zombie, cow, dict(zombie)])
+        plan = edit.parse_plan({"biomes": [{"from": "*", "to": "desert"}],
+                                "entities": {"remove": [1], "removeTypes": ["zombie"]}})
+        out, summary = edit.apply(data, plan)
+        _names, body = self.blocks(out)
+        self.assertEqual({"minecraft:desert": 0}, body["Biomes"]["Palette"])
+        self.assertEqual((24, 3, []), (summary.biomes, summary.entities, body["Entities"]))
+        self.assertEqual({"minecraft:desert"}, summary.added_biomes)
+        out, _ = edit.apply(v2(), edit.parse_plan({"blocks": [{"from": "glass", "to": "minecraft:white_stained_glass"}]}))
+        names, body = self.blocks(out)
+        self.assertEqual(["minecraft:white_stained_glass"] * 8, names)
+        self.assertEqual(("sponge-2", 1), (schem.inspect(out).format, body["PaletteMax"]))
+        with self.assertRaisesRegex(edit.EditError, "生物群系"):
+            edit.apply(v2(), edit.parse_plan({"biomes": [{"from": "*", "to": "desert"}]}))
+
+    def test_bad_plans(self) -> None:
+        for plan in ({"blocks": [{"from": "stone", "to": "Stone Bricks!"}]}, {"blocks": [{"from": "stone"}]},
+                     {"blocks": [{"from": "stone", "to": "dirt", "box": [[0, 0], [1, 1, 1]]}]},
+                     {"entities": {"remove": [-1]}}, {"blocks": [{"from": "a", "to": "b"}] * 201}, []):
+            with self.assertRaises(edit.EditError, msg=plan):
+                edit.parse_plan(plan)
+        legacy = nbt({"Width": ("short", 1), "Height": ("short", 1), "Length": ("short", 1),
+                      "Blocks": ("bytes", b"\x01"), "Data": ("bytes", b"\x00")}, name="Schematic")
+        with self.assertRaisesRegex(edit.EditError, "MCEdit"):
+            edit.apply(legacy, edit.parse_plan({"entities": {"removeAll": True}}))
+
+
 # ---------------------------------------------------------------- the website
 
 STEVE = str(uuid.UUID(int=1))
@@ -183,7 +289,7 @@ class FaweMinecraft(social_tests.SocialMinecraft):
         result = super().servers()
         for server in result:
             if server["serverId"] == "survival":
-                server["features"] = [*server["features"], "fawe_files"]
+                server["features"] = [*server["features"], "fawe_files", "fawe_edit"]
                 server["integrations"] = {**server["integrations"], "FastAsyncWorldEdit": "2.16.3"}
         return result
 
@@ -239,6 +345,16 @@ class FaweMinecraft(social_tests.SocialMinecraft):
         if action == "fawe.write.abort":
             self.uploads.pop(data["token"], None)
             return {}
+        if action == "fawe.registry":
+            return {"blocks": ["minecraft:air", "minecraft:stone", "minecraft:glass", "minecraft:command_block"],
+                    "properties": {"minecraft:command_block": ["conditional", "facing"]},
+                    "biomes": ["minecraft:plains", "minecraft:desert"], "entities": ["minecraft:cow"],
+                    "dataVersion": 3955}
+        if action == "fawe.validate":
+            known = {"minecraft:air", "minecraft:stone", "minecraft:glass", "minecraft:command_block"}
+            return {"invalid": [{"value": b, "reason": "没有这个方块"} for b in data["blocks"] if b.split("[")[0] not in known]
+                    + [{"value": b, "reason": "没有这个生物群系"} for b in data["biomes"]
+                       if b not in ("minecraft:plains", "minecraft:desert")]}
         owner, described = self._describe(data)
         library = self.libraries.setdefault(owner, {})
         if action == "fawe.access":
@@ -416,6 +532,49 @@ class FaweWebTest(social_tests.Website210Test):
         actions = [e["action"] for e in self.web.store.audit_entries(limit=50)]
         for action in ("fawe.upload", "fawe.download", "fawe.alert"):
             self.assertIn(action, actions)
+
+    async def test_edit_and_save(self) -> None:
+        steve = await self.as_player("steve", elevate=False)
+        self.minecraft.online.add("steve")
+        base = "/api/ext/fawe/edit?server=survival&name=old.schem"
+        plan = {"blocks": [{"from": "oak_planks", "to": "glass"}], "biomes": [{"from": "*", "to": "desert"}]}
+        result = await self.api(steve, "POST", base, {"plan": plan, "saveAs": "old_edited.schem"})
+        self.assertEqual(("old_edited.schem", 8, 24), (result["name"], result["changes"]["blocks"], result["changes"]["biomes"]))
+        names, _ = EditTest.blocks(self.minecraft.libraries[STEVE]["old_edited.schem"])
+        self.assertEqual(["minecraft:air", "minecraft:stone", "minecraft:glass"], names[:3])
+        self.assertIn("old.schem", self.minecraft.libraries[STEVE])
+        # the same name again: only with overwrite
+        await self.api(steve, "POST", base, {"plan": plan, "saveAs": "old_edited.schem"}, expect=409)
+        await self.api(steve, "POST", base, {"plan": plan, "saveAs": "old.schem", "overwrite": True})
+        # unknown to the server, nothing to do, bad names
+        bad = await self.api(steve, "POST", base, {"plan": {"blocks": [{"from": "stone", "to": "minecraft:stoen"}]},
+                                                   "saveAs": "x.schem"}, expect=400)
+        self.assertIn("minecraft:stoen", bad["error"])
+        await self.api(steve, "POST", base, {"plan": {}, "saveAs": "x.schem"}, expect=400)
+        await self.api(steve, "POST", base, {"plan": plan, "saveAs": "../x.schem"}, expect=400)
+        # command blocks put in by editing: refused for a player like an upload, and recorded
+        cmd = await self.api(steve, "POST", base, {"plan": {"blocks": [{"from": "stone", "to": "command_block"}]},
+                                                   "saveAs": "c.schem"}, expect=403)
+        self.assertIn("命令方块", cmd["error"])
+        opal = await self.as_player("opal", elevate=False)
+        alerts = (await self.api(opal, "GET", "/api/widget/fawe_admin"))["alerts"]
+        self.assertEqual(["commands"], [a["kind"] for a in alerts])
+        # saving needs worldedit.schematic.save; the registry is for the editor
+        self.minecraft.perms["steve"]["save"] = False
+        await self.api(steve, "POST", base, {"plan": plan, "saveAs": "y.schem"}, expect=403)
+        registry = await self.api(steve, "GET", "/api/ext/fawe/registry?server=survival")
+        self.assertIn("minecraft:desert", registry["biomes"])
+        # an owner editing the shared folder's file: saved into their own library
+        boss = await self.as_player("boss")
+        self.minecraft.online.add("boss")
+        result = await self.api(boss, "POST", "/api/ext/fawe/edit?server=survival&owner=shared&name=spawn.schem",
+                                {"plan": {"entities": {"removeAll": True}}, "saveAs": "spawn2.schem"})
+        self.assertIn("spawn2.schem", self.minecraft.libraries[self.minecraft.uuids["boss"]])
+        self.assertNotIn("spawn2.schem", self.minecraft.libraries["shared"])
+        # an old plugin cannot check edits
+        entries = [e for e in self.web.store.audit_entries(limit=50) if e["action"] == "fawe.upload"]
+        self.assertTrue(any((e.get("detail") or {}).get("editedFrom") == "old.schem" for e in entries), entries)
+
 
 if __name__ == "__main__":
     unittest.main()

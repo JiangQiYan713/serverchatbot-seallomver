@@ -18,7 +18,7 @@
 /* 3D 预览：接近全屏的弹窗；左边画面，右边信息；窄屏上下排列 */
 dialog.fawe-viewer-dialog { width: 98vw; max-width: 98vw; height: 94vh; max-height: 94vh; }
 .fawe-viewer-dialog .dialog-body { display: flex; padding: 0; overflow: hidden; }
-.fawe-viewer { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; width: 100%; }
+.fawe-viewer { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; width: 100%; }
 .fawe-stage { position: relative; min-height: 0; overflow: hidden; background: #1c1f26; }
 .fawe-canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 .fawe-canvas:active { cursor: grabbing; }
@@ -49,6 +49,31 @@ dialog.fawe-viewer-dialog { width: 98vw; max-width: 98vw; height: 94vh; max-heig
 .fawe-keys summary { cursor: pointer; margin-top: 10px; }
 .fawe-toolbar { margin: 0; }
 .fawe-views, .fawe-toggles { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+/* 编辑页 */
+.fawe-side-tabs { display: flex; gap: 4px; margin-bottom: 8px; position: sticky; top: -10px; z-index: 1; padding: 4px 0;
+  background: var(--panel, var(--bg)); border-bottom: 1px solid var(--border); }
+.fawe-side-tabs [aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.fawe-side-info[hidden], .fawe-side-edit[hidden] { display: none; }
+.fawe-stage.editing .fawe-canvas { cursor: crosshair; }
+.fawe-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.fawe-box .row { flex-wrap: wrap; }
+.fawe-side label.check { white-space: normal; align-items: flex-start; }
+.fawe-form > label:not(.check) { display: grid; gap: 2px; }
+.fawe-form input[type="text"] { width: 100%; min-width: 0; box-sizing: border-box; }
+.fawe-box { display: grid; gap: 4px; }
+.fawe-box[hidden] { display: none; }
+.fawe-num { width: 5.2em; min-width: 0; }
+.fawe-rules, .fawe-biome-list, .fawe-entity-types, .fawe-entity-list { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.fawe-rules li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center;
+  padding: 4px 6px; border-left: 3px solid var(--accent); background: rgba(127, 127, 127, .06); border-radius: 4px; }
+.fawe-rule { overflow-wrap: anywhere; }
+.fawe-biome-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 9em); gap: 6px; align-items: center; }
+.fawe-biome-all { display: grid; gap: 2px; }
+.fawe-biome-all input { width: 100%; min-width: 0; box-sizing: border-box; }
+.fawe-biome-list input { width: 100%; min-width: 0; box-sizing: border-box; }
+.fawe-entity-types li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.fawe-material.removed { text-decoration: line-through; opacity: .6; }
+.fawe-entity-list { max-height: 240px; overflow: auto; }
 @media (max-width: 860px) {
   .fawe-viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 62%) minmax(0, 1fr); }
   .fawe-side { border-left: 0; border-top: 1px solid var(--border); }
