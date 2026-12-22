@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.12.0-beta.9 - 2026-12-22
+
+Pre-release. Shell 2.12.0-beta.9, plugin 2.12.0-beta.9 (Paper code changed; proxy as 2.12.0-beta.4),
+module_MCwebsite 2.11.0-beta.9, new module_FAWE 1.0.0-beta.1.
+
+- module_FAWE 1.0.0-beta.1 (FastAsyncWorldEdit 2.16.3+): 结构文件库 and 结构文件管理.
+  - Players list, upload (drag and drop), download and delete the schematics in their FAWE folder
+    (`schematics/<uuid>/`, needs `paths.per-player-schematics: true`) per server, by their FAWE permissions
+    (`worldedit.schematic.save / load / list / delete`; offline: as last seen online). Owners and the server's
+    OPs see every library and the shared folder.
+  - Quotas: the stricter of the website quota (default 20 MB / 50 files, per player) and FAWE's own
+    `limits.<group>.schem-file-size-limit / schem-file-num-limit` (`fawe.limit.<group>`), checked by the
+    backend and again by the plugin when the file is written.
+  - Upload checks (FAWE has none): gzip only, streaming decompression with a cap (compression bombs), NBT depth
+    / tag / string limits, size and block data length, command blocks and click commands (refused for non-OPs).
+    Suspicious uploads and forged / out-of-permission requests are recorded silently (alerts for the server's
+    OPs and owners, audit log).
+  - 3D preview in a near full-screen dialog (WebGL2, a module worker builds the mesh): block colours from the
+    server's item icons, XOZ grid, XYZ axes, box, compass, entities, the paste origin; keys R/0/Home, 1/3/7
+    (Ctrl: opposite), F, P, G/X/B/O/E, arrows, +/−; hover shows block and position relative to the origin.
+  - The management widget shows FAWE's own settings per server: per-player folders, default limits, region
+    restrictions (mode), limit groups, the default group's inventory mode.
+- Plugin: `fawe.info / access / list / read / write.begin / write.chunk / write.end / write.abort / delete /
+  owners` (feature `fawe_files`), chunked (32 KB) with SHA-256, atomic writes and the quota checked again.
+- 用户反馈 → 查看关系: a map of the backend modules (requires / optional / replaces) including modules that are
+  only released on GitHub (grey); too-old versions are marked. Shell: `module.yml` `requires` / `optional` /
+  `replaces`, `context.modules()` gives `relations`, `context.module_catalog()`; module release notes may carry
+  `<!-- module-relations: requires=A,B@1.0.0 optional=C -->`.
+
 ## 2.12.0-beta.8 - 2026-12-21
 
 Pre-release. Shell 2.12.0-beta.8 (translations only), plugin code unchanged (Paper as 2.12.0-beta.6, proxy as

@@ -61,6 +61,12 @@ ACTIONS = {
     "social.bridge": "修改公共频道的服务器桥接",
     "social.group": "修改互通组名称",
     "social.team": "管理团队（解散、贡献库记录）",
+    # module_FAWE
+    "fawe.upload": "上传结构文件（FAWE）",
+    "fawe.delete": "删除结构文件（FAWE）",
+    "fawe.download": "下载其他玩家的结构文件（FAWE）",
+    "fawe.quota": "修改结构文件上传限额",
+    "fawe.alert": "删除结构文件安全提醒",
 }
 
 

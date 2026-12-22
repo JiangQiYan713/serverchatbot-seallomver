@@ -1,0 +1,15 @@
+# module_FAWE：FastAsyncWorldEdit 结构文件库（网页上传、下载、删除、3D 预览、上传限额、安全提醒）
+name: FAWE
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.9
+package: module_fawe
+description: FastAsyncWorldEdit 结构文件库：玩家在网页上管理自己的 schem 文件（上传、下载、删除、3D 预览），网页限额和 FAWE 限额取更严的，可疑上传提醒 OP / owner（需要 module_MCwebsite 2.11.0-beta.9+、module_MCserver 和 2.12.0-beta.9+ 插件，服务器装有 FAWE）
+config_example: config_FAWE.example.yml
+# 前置模组：MCwebsite（网页组件）、MCserver（和插件通信）
+after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCserver, for: 读写服务器上的结构文件}
+  - {name: MCwebsite, min: 2.11.0-beta.9, for: 网页组件}

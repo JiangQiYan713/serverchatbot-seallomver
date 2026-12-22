@@ -2,6 +2,7 @@
 // OP / owner 还能看到最新的 issue，新的会标出来。
 "use strict";
 import { api, el, kv, me, time } from "../core.js";
+import { openModuleMap } from "./module-map.js";
 
 export function renderFeedback(data) {
   const box = el("div", { class: "feedback" });
@@ -10,7 +11,9 @@ export function renderFeedback(data) {
   const modules = data.modules || [{ name: "MCwebsite", version: v.website }, { name: "MCserver", version: v.mcserver }];
   const plugin = (s) => `${s.plugin || "?"} · ${s.platform || "?"}${s.minecraft ? " · MC " + s.minecraft : ""}`;
   box.append(el("h3", { text: "后台外壳" }), kv([["版本", v.shell || "—"]]));
-  box.append(el("h3", { text: "后台模块" }), modules.length
+  box.append(el("div", { class: "row gap feedback-head" }, el("h3", { text: "后台模块" }),
+    el("button", { type: "button", class: "ghost small", text: "查看关系", title: "各模块之间的依赖关系图（含 GitHub 上有、但没有安装的模块）",
+      onclick: () => openModuleMap() })), modules.length
     ? kv(modules.map((m) => [m.name, (m.version || "?") + (STATE[m.state] || "")]))
     : el("p", { class: "muted small", text: "没有加载模块。" }));
   box.append(el("h3", { text: "前端插件" }), data.servers.length

@@ -4,7 +4,7 @@
 
 把 Minecraft 服务器和 Matrix 聊天室连起来：游戏里的聊天、上下线、死亡、进度会推送到 Matrix，Matrix 房间里的消息也会显示在游戏里；多台服务器之间还能互通聊天。
 
-> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.8**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
+> 当前版本：后台外壳与插件 **2.11.0**（正式版），预发布 **2.12.0-beta.9**；各模块单独发布，版本见[模块发布页](https://github.com/JiangQiYan713/serverchatbot-seallomver/releases?q=bridgemodule&expanded=true)。插件适用于 Minecraft 1.21.1 及以上的 Paper / Purpur / Leaf / Spigot，同一个 jar 也可以装在 BungeeCord / Waterfall 代理上（代理版），需要 Java 21；后端需要 Python 3.11+。
 >
 > 1.0 起后端改为“外壳 + 模块”：外壳负责 Matrix 登录、主房间、管理员、监听端口、线路检测和自动更新；Minecraft 功能在 `module_MCserver` 模块里，小游戏在 `module_game` 里。1.2 起外壳安装包**不再自带模块**，模块各自发布、用控制台 `module install` / `module update` 安装和更新，见[后端模块](#后端模块)。从 0.x 升级见[从 0.x 升级到 1.0](#从-0x-升级到-10)。
 
@@ -311,6 +311,7 @@ server-names:                 # 消息里显示的子服名
 | `MCwebsite` | 玩家网页（HTTPS）：AuthMe 密码或游客登录，账号信息、3D 皮肤库、背包、OP / owner 组件、设置同步、自定义 CSS。会开放一个端口，需要先配置 | `config_MCwebsite.yml` |
 | `jcoin` | 游戏代币与任务（前置模组：MCwebsite）：余额与游戏名绑定，转账（可设税率），任务满足条件自动完成并发放代币，游戏内变量 `%jcoin_value%` `%jcoin_top%`；见下面的“游戏代币” | `config_jcoin.yml` |
 | `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
+| `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览；见下面的“结构文件库” | `config_FAWE.yml` |
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 | `--fake` | **调试用**（仓库 `backend/modules_src/--fake`，不发布）：假的游戏服务器、玩家和插件回答，代替 MCserver 测试网页；见下面的“未启用的模块” | `config_fake.yml` |
@@ -353,6 +354,17 @@ server-names:                 # 消息里显示的子服名
 - **奖励命令**（1.3.0，插件 2.3.0+）：完成后由控制台在选定的服务器（默认是完成任务的那台）执行一组命令，写法同生日礼物（每行一条、`#` 注释、`wait 秒数`），可以用 `{player}` `{task}` `{server}` `{date}` 和该玩家的 PlaceholderAPI 变量，例如 `scoreboard players add {player} points 1`。可以设置“等玩家在那台服务器上线时才执行”；暂时执行不了的命令放进“等待执行的奖励命令”，下次检测时再发，30 天后丢弃。
 - **限时任务**（1.3.0）：填写开放日期（`12-24~12-26` 每年、`2027-01-01`、`2027-02-16~2027-02-20`，可以跨年，逗号或换行隔开），只在这些日子检测，玩家在开放期间和开始前 7 天（预告）看到它，带“限时”标记；“一次性”的限时任务每次开放都能再完成一次。新增示例标签“节日”和示例任务“圣诞节在线 10 分钟”（默认不启用）。
 - 游戏内变量（需要 PlaceholderAPI）：`%jcoin_value%` 余额、`%jcoin_top%` 排名（管理员不参与排名：服务器 OP 和网页 owner）、`%jcoin_name%` 代币名称、`%jcoin_top_<1-10>_name%` / `%jcoin_top_<1-10>_value%`。数值由后台推送给插件缓存，有变化时立即更新。
+
+### 结构文件库（module_FAWE）
+
+安装：`module install FAWE`（需要 MCserver 和 MCwebsite 2.11.0-beta.9+；服务器装 FastAsyncWorldEdit（以 2.16.3 测试）和 2.12.0-beta.9+ 插件）。玩家各自的文件库是 FAWE 的 `schematics/<UUID>/`，需要在 FAWE 的 `config.yml` 打开 `paths.per-player-schematics: true`；游戏里 `//schem save` / `//schem load` 用的就是同一个文件夹。
+
+- **结构文件库**（玩家）：按服务器列出自己的文件（大小、修改时间），上传（可拖放，`.schem` / `.schematic`）、下载、删除、3D 预览。能做什么按玩家在这台服务器上的 FAWE 权限：`worldedit.schematic.save`（上传）、`.load` / `.list`（查看）、`.delete`（删除）；玩家不在线时用上次在线时的权限，从没进过服务器的不能用。owner 和这台服务器的 OP 可以看所有玩家的文件库和公共文件夹（`schematics/` 本身），也能替玩家上传。
+- **限额**：每次上传取“网页限额”（结构文件管理里设置，默认 20 MB、50 个，可以按玩家单独设）和 FAWE 自己的限额（`limits.<组>.schem-file-size-limit` / `schem-file-num-limit`，玩家有 `fawe.limit.<组>` 时取最大的组，`fawe.limit.unlimited` 不限）里更严的一个；后台和插件各检查一次，不能通过改插件设置绕过。FAWE 自己只在 `//schem save` 时检查限额，默认不限。
+- **上传检查**（`config_FAWE.yml` 的 `upload`）：只收 gzip 的 NBT 结构文件；解压时边解边数，超过 `max_raw_mb`（默认 256 MB）就停（FAWE 本身没有压缩炸弹防护）；NBT 嵌套和标签数有上限；尺寸不超过 `max_volume` 格；方块数据长度要和尺寸对得上。含命令方块、命令方块矿车、点击执行命令的文字的结构，非 OP 不能上传（`refuse_commands`）。每人每小时最多 `uploads_per_hour` 次。
+- **安全提醒**（OP / owner 的“结构文件管理”）：可疑上传（压缩炸弹、含命令）、越权请求（看别人的文件库、伪造参数）、短时间内多次被拒，静默记下来给这台服务器的 OP 和 owner 看（也写进敏感操作记录）；玩家只看到被拒的原因。OP 可以标为已读，owner 可以删除。
+- **3D 预览**：几乎全屏的弹窗，方块按材质图标的平均颜色画成立方体（只画露在外面的面，很大的结构按比例抽样），实时显示 XOZ 面网格、XYZ 坐标轴（X+ 东、Y+ 上、Z+ 南）、外框、东南西北、实体和**基准点**（复制时你站的位置，`//paste` 时对齐到脚下）。快捷键：R / 0 / Home 回到初始视角，1 正视（从南看）、3 侧视（从东看）、7 俯视（加 Ctrl 看反面），F 填满画面，P 透视 / 正交，G / X / B / O / E 开关网格、坐标轴、外框、基准点、实体，方向键转 15°，+ / − 缩放；左键拖动转动，右键或 Shift 拖动平移，滚轮或双指缩放。鼠标指着的方块显示坐标（以及相对基准点的坐标）和方块名。右边列出尺寸、格式、游戏版本、作者、复制时的世界坐标、检查结果和用料清单。
+- 结构文件管理还显示每台服务器 FAWE 自己的设置：是否每人独立文件夹、默认限额、领地限制（`region-restrictions`：玩家只能在自己有权限的领地里用 FAWE，领地外 / 他人领地需要绕过权限）、限额组和 default 组的背包模式（`inventory-mode` 0 / 1 / 2）。网页只管理文件，不在世界里粘贴。
 
 ### 社交（module_social）
 
@@ -447,7 +459,7 @@ server-names:                 # 消息里显示的子服名
 - **生日管理** 组件（`management.birthdays`）：列出所有人的生日（“距离生日”一栏和“生日”组件一样，过去 `birthdays.past_days` 天内的显示“N 天前”），修改、清除（清除后玩家可以重新设置一次）或替玩家设置。
   - **生日礼物**：玩家生日当天在选定的服务器上线时，由控制台依次执行一组命令（每台服务器每天一次；不选服务器 = 全部）。写法和 mcfunction 相似但有区别：每行一条命令（开头的 / 可写可不写），`#` 开头是注释，`wait 秒数` 表示等几秒再执行后面的命令（合计最多 600 秒），`{player}` `{server}` `{date}` 会被替换。“放入示例”提供原版标题、聊天栏全服公告、粒子、烟花、PlayerParticles 联动和送蛋糕的写法；“试发”立即为一名在线玩家执行一次。
   - 礼物以控制台身份执行命令，`birthdays.gift_role` 决定谁可以编辑（`op` 或只有 `owner`），每次修改和试发都记在敏感操作记录里。
-- **用户反馈** 组件：显示后台外壳、各模块和各服务器插件的版本（“复制版本信息”），“前往反馈”打开本仓库的 issue 模板（反馈类型 / 版本 / 问题描述 / 期望效果）。OP / owner 打开网页时会显示新的 issue（`feedback.check_minutes`），有新反馈时所在标签页会出现红点。
+- **用户反馈** 组件：显示后台外壳、各模块和各服务器插件的版本（“复制版本信息”），“前往反馈”打开本仓库的 issue 模板（反馈类型 / 版本 / 问题描述 / 期望效果）。OP / owner 打开网页时会显示新的 issue（`feedback.check_minutes`），有新反馈时所在标签页会出现红点。“查看关系”打开后台模块关系图：箭头从模块指向它需要的模块（实线必需、虚线可选联动、红色点线替代），没有安装或已卸载、但 GitHub 上有发布的模块显示为灰色半透明；点一个模块列出它需要什么、被谁需要，已安装的版本不够时标红。关系写在每个模块的 `module.yml`（`requires` / `optional` / `replaces`，外壳 2.12.0-beta.9+）。
 - **地图** 组件：把 dynmap 网页嵌在组件里，可以拖动、缩放、切换世界，并列出 dynmap 联动插件。地图上方列出所有服务器，点击切换到那台服务器的地图。服务器装了 Residence 时，地图下方固定一栏列出你在这台服务器能看到的**领地**（自己的和自己是成员的；OP / owner 看到全部）：领地名、领地主、成员（只列前两个，悬停展开全部）、我的权限；点“传送”，地图按领地的维度、位置和大小定位过去并选合适的缩放（只移动网页地图，不会在游戏里传送）。需要 2.0.0-alpha.3 或更新的插件（已在 Residence 5.1.7.7 和 6.0.4.2 上测试）。dynmap 页面经本网页转发，所以 HTTPS 页面里也能显示 http 的 dynmap，dynmap 端口也不必公开；它在沙箱里运行，碰不到本站的登录和接口。地址：`dynmap.url`，留空时使用插件报告的 dynmap 端口和 MC 服务器连接后台时的 IP。
 - 连续输错密码会按 IP 和账号限制（默认 15 分钟内 10 次 / 5 次）。密码只用于让插件调用 AuthMe 校验，后台不保存、不写日志；但它会经过后台和 MC 服之间的 WebSocket，两者不在同一台机器时请让 `bridge.url` 走 `wss://` 或内网 / VPN。插件 `website.enabled: false` 可以拒绝全部网页请求。
 - 网页文件在 `DataAndConfig/data_MCwebsite/web/`，可以直接修改；模块更新时只替换你没改过的文件。

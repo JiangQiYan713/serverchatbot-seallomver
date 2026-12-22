@@ -9,3 +9,9 @@ description: 社交：个人主页（Markdown + 变量）、公共频道（与�
 config_example: config_social.example.yml
 # 前置模组：MCwebsite（网页组件）；可选：MCserver（游戏聊天 / 悄悄话互通）、jcoin（红包、团队）
 after: [MCserver, MCwebsite, jcoin]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.1.0, for: 网页组件}
+optional:
+  - {name: MCserver, min: 1.5.0, for: 与游戏聊天、悄悄话互通}
+  - {name: jcoin, for: 代币红包和团队代币}

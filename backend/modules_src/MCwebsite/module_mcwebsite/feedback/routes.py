@@ -134,6 +134,43 @@ class FeedbackRoutes:
                    {"name": "MCwebsite", "version": self.version, "state": "running"}]
         return [m for m in modules if m["version"]]
 
+    async def feedback_modules(self, request: web.Request) -> web.StreamResponse:
+        """The module map: installed modules (running, failed, "--" disabled) and the ones only on GitHub,
+        with what each needs. Shells before 2.12.0-beta.9 give no relations and no GitHub list."""
+        self._require(request, player=True)
+        modules: dict[str, dict[str, Any]] = {}
+        listing = getattr(self, "loaded_modules", None)
+        for entry in (listing() if callable(listing) else []):
+            modules[str(entry["name"]).casefold()] = {
+                "name": str(entry["name"]), "version": str(entry.get("version", "")), "state": str(entry.get("state", "")),
+                "description": str(entry.get("description", "")), "relations": entry.get("relations")}
+        off = getattr(self, "disabled_modules", None)
+        for entry in (off() if callable(off) else []):
+            name = str(entry.get("name", "?"))
+            modules.setdefault(name.casefold(), {
+                "name": name, "version": str(entry.get("version", "")), "state": "disabled", "origin": str(entry.get("origin", "")),
+                "description": str(entry.get("description", "")), "relations": entry.get("relations")})
+        catalog_error, has_catalog = "", False
+        catalog = getattr(self, "module_catalog", None)
+        if callable(catalog):
+            try:
+                releases = await asyncio.wait_for(catalog(), 20)
+                has_catalog = True
+            except Exception as error:  # noqa: BLE001 - shown in the dialog
+                releases, catalog_error = [], str(error) or type(error).__name__
+            for release in releases:
+                key = str(release["name"]).casefold()
+                if key in modules:
+                    modules[key]["latest"] = str(release.get("version", ""))
+                    modules[key]["url"] = str(release.get("url", ""))
+                    if not modules[key].get("relations"):
+                        modules[key]["relations"] = release.get("relations")
+                    continue
+                modules[key] = {"name": str(release["name"]), "version": "", "latest": str(release.get("version", "")),
+                                "state": "available", "url": str(release.get("url", "")),
+                                "description": str(release.get("description", "")), "relations": release.get("relations")}
+        return web.json_response({"modules": list(modules.values()), "catalog": has_catalog, "catalogError": catalog_error})
+
     def _mcserver_version(self) -> str:
         api = self.minecraft()
         module = getattr(api, "_module", None)

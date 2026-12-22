@@ -7,3 +7,6 @@ description: "#game 掷骰、抛硬币、猜数字"
 config_example: config_game.example.yml
 # 若同时安装了 module_MCserver，先加载它，游戏内才能使用 #game
 after: [MCserver]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+optional:
+  - {name: MCserver, for: "游戏内 #game 命令"}

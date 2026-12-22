@@ -77,6 +77,7 @@ class WebsiteModule(BridgeModule):
         self.app.service = self.context.service     # other modules' services (jcoin: paid downloads)
         self.app.loaded_modules = getattr(self.context, "modules", None)
         self.app.disabled_modules = getattr(self.context, "disabled_modules", None)   # shell 2.9.0+
+        self.app.module_catalog = getattr(self.context, "module_catalog", None)       # shell 2.12.0-beta.9+
         # 服务器性能历史 of the bot backend itself (2.11.0-beta.3); shells before 2.12.0-beta.3 have no layout
         self.app.route_monitor = lambda: getattr(self.context, "route_monitor", None)
         try:

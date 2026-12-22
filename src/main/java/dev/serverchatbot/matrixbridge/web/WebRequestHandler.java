@@ -32,13 +32,15 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code plugins/}: web.plugins (every plugin, version, enabled);</li>
  *   <li>{@code pack/}: web.pack.list, web.pack.read (resource packs for item icons);</li>
  *   <li>{@code leaderboard/}: web.leaderboards (ajLeaderboards boards, top entries, the player's rank);</li>
+ *   <li>{@code fawe/}: fawe.* (FastAsyncWorldEdit schematic libraries, module_FAWE);</li>
  * </ul>
  */
 public final class WebRequestHandler {
     /** Plugins reported to the backend in hello.integrations. */
     public static final List<String> INTEGRATIONS = List.of(
             "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards",
-            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour", "LuckPerms");
+            "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour", "LuckPerms",
+            "FastAsyncWorldEdit", "WorldEdit");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
@@ -47,6 +49,7 @@ public final class WebRequestHandler {
     private final ResourcePacks packs;
     private final dev.serverchatbot.matrixbridge.jcoin.Jcoin jcoin;
     private final dev.serverchatbot.matrixbridge.web.perf.Performance performance;
+    private final dev.serverchatbot.matrixbridge.web.fawe.FaweFiles fawe;
 
     public WebRequestHandler(MatrixBridgePlugin plugin) {
         this.performance = new dev.serverchatbot.matrixbridge.web.perf.Performance(plugin);
@@ -56,6 +59,7 @@ public final class WebRequestHandler {
         this.skins = new SkinRequests(plugin, this);
         this.packs = new ResourcePacks(plugin);
         this.jcoin = new dev.serverchatbot.matrixbridge.jcoin.Jcoin(plugin);
+        this.fawe = new dev.serverchatbot.matrixbridge.web.fawe.FaweFiles(plugin.getDataFolder().toPath());
     }
 
     public static JsonObject integrations() {
@@ -119,6 +123,16 @@ public final class WebRequestHandler {
             case "social.tell" -> sync(requestId, () -> plugin.social().tell(data));
             case "web.files.list" -> files(requestId, data, PlayerFiles::list);
             case "web.files.read" -> files(requestId, data, id -> PlayerFiles.read(id, data));
+            case "fawe.info" -> async(requestId, fawe::info);
+            case "fawe.owners" -> async(requestId, fawe::owners);
+            case "fawe.write.chunk" -> async(requestId, () -> fawe.chunk(data));
+            case "fawe.write.abort" -> async(requestId, () -> fawe.abort(data));
+            case "fawe.access" -> fawe(requestId, data, fawe::access);
+            case "fawe.list" -> fawe(requestId, data, fawe::list);
+            case "fawe.read" -> fawe(requestId, data, target -> fawe.read(target, data));
+            case "fawe.write.begin" -> fawe(requestId, data, target -> fawe.begin(target, data));
+            case "fawe.write.end" -> fawe(requestId, data, target -> fawe.end(target, data));
+            case "fawe.delete" -> fawe(requestId, data, target -> fawe.delete(target, data));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);
         }
     }
@@ -177,6 +191,29 @@ public final class WebRequestHandler {
                 return;
             }
             async(requestId, () -> action.run(id));
+        });
+    }
+
+    private interface FaweAction {
+        JsonObject run(dev.serverchatbot.matrixbridge.web.fawe.FaweFiles.Target target) throws Exception;
+    }
+
+    /** Works out the player (permissions, FAWE limit) on the server thread, does the file work off it. */
+    private void fawe(String requestId, JsonObject data, FaweAction action) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            dev.serverchatbot.matrixbridge.web.fawe.FaweFiles.Target target;
+            try {
+                target = fawe.target(data);
+            } catch (IllegalArgumentException error) {
+                plugin.sendModuleResponse(requestId, null, error.getMessage());
+                return;
+            } catch (Exception | LinkageError error) {
+                respond(requestId, () -> {
+                    throw error instanceof Exception exception ? exception : new IllegalStateException(error);
+                });
+                return;
+            }
+            async(requestId, () -> action.run(target));
         });
     }
 

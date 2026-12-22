@@ -156,6 +156,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get("/api/admin/https", self.get_https)
         app.router.add_put("/api/admin/https", self.put_https)
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
+        app.router.add_get("/api/feedback/modules", self.feedback_modules)
         app.router.add_get("/api/leaderboards", self.leaderboards)
         app.router.add_get("/api/leaderboards/web", self.web_leaderboards)
         app.router.add_get("/api/leaderboards/parkour", self.parkour_leaderboards)

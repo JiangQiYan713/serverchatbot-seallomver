@@ -30,6 +30,8 @@ public final class Features {
         features.add("proxied_chat");
         // 2.11.0: web.perf (服务器性能历史) and web.leaderboard.page up to 500 rows (多服运算排行)
         features.add("web_perf");
+        // 2.12.0-beta.9: fawe.* (module_FAWE: FastAsyncWorldEdit schematic libraries)
+        features.add("fawe_files");
         return features;
     }
 }

@@ -1,0 +1,21 @@
+# module_FAWE 配置（DataAndConfig/config_FAWE.yml）
+# 每个玩家的网页上传限额、安全提醒在网页的“结构文件管理”组件里设置和查看（owner），保存在后台数据库里；
+# 这里只有上传检查的上限。修改后在后台控制台输入 reload 生效。
+config_version: 1
+
+# 玩家自己的文件库需要 FAWE 开启每个玩家独立的结构文件夹：
+#   plugins/FastAsyncWorldEdit/config.yml → paths: per-player-schematics: true
+# FAWE 自己的限额（limits.<组>.schem-file-size-limit（kB）/ schem-file-num-limit，默认 -1 不限，
+# 只在 per-player 模式下生效）在游戏里 //schem save 时检查；网页上传时取“网页限额”和“FAWE 限额”里更严的一个。
+
+upload:
+  # 单个文件最大多少 MB（压缩后；插件最多接受 64）
+  max_file_mb: 20
+  # 解压后最多多少 MB（超过就当作压缩炸弹拒绝）
+  max_raw_mb: 256
+  # 结构最多多少格（长 × 宽 × 高）
+  max_volume: 64000000
+  # 含命令方块、命令方块矿车、点击执行命令的文字时，拒绝没有本服 OP 的玩家上传（并提醒 OP / owner）
+  refuse_commands: true
+  # 每个玩家每小时最多上传几次（owner 不受限）
+  uploads_per_hour: 30

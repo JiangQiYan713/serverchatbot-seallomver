@@ -6,3 +6,5 @@ api: 1
 package: module_demo
 description: 示例模块（默认不启用任何功能，供开发参考）
 config_example: config_demo.yml
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires: []

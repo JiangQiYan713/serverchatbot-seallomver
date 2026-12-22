@@ -1,6 +1,6 @@
 # module_MCwebsite：玩家网页（HTTPS），用游戏账号 + AuthMe 密码或游客身份登录
 name: MCwebsite
-version: 2.11.0-beta.8
+version: 2.11.0-beta.9
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
 min_shell: 1.3.0-alpha.1
@@ -8,3 +8,6 @@ package: module_mcwebsite
 description: 玩家网页：AuthMe 登录 / 游客、多服务器账号信息、3D 皮肤库、背包、数据导出、文件分享、改密码、敏感操作记录（需要 module_MCserver 和 1.3.0+ 插件）
 config_example: config_MCwebsite.example.yml
 after: [MCserver]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCserver, for: 连接游戏服务器}

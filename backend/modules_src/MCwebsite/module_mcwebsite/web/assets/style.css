@@ -582,6 +582,8 @@ table.audit td, table.audit th { font-size: 13px; }
 .issue-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; font-size: 14px; }
 .issue-list li.new a { font-weight: 600; }
 .feedback .kv { margin-bottom: 8px; }
+.feedback .feedback-head { align-items: center; justify-content: space-between; }
+.feedback .feedback-head h3 { margin-bottom: 0; }
 .map-widget { display: flex; flex-direction: column; gap: 6px; height: 100%; }
 .map-frame { flex: 1; min-height: 200px; border-radius: 8px; overflow: hidden; background: var(--bg); }
 .map-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
@@ -936,3 +938,51 @@ button.perf-legend-item[aria-pressed="true"] { outline: 1px solid currentColor; 
 .perf-line.front { stroke-width: 2.5; }
 .perf-line.right { stroke-dasharray: 6 3; }
 .perf-axis-line { stroke: var(--border); }
+
+/* 用户反馈 →“查看关系”：后台模块关系图（2.11.0-beta.9） */
+.module-map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.module-map-picture { min-width: 0; }
+.module-map { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.module-map-details { font-size: 13px; max-height: 70vh; overflow: auto; }
+.module-map-details h3 { margin: 0 0 4px; }
+.module-map-details h4 { margin: 10px 0 2px; font-size: 13px; }
+.module-map-details ul { margin: 0; padding-left: 18px; }
+.mm-edges g { transition: opacity .15s; }
+.mm-requires { stroke: var(--accent); fill: var(--accent); }
+.mm-optional { stroke: var(--muted); fill: var(--muted); }
+.mm-replaces, .mm-old { stroke: var(--danger); fill: var(--danger); }
+path.mm-edge { fill: none; stroke-width: 2.2; }
+path.mm-edge.mm-optional { stroke-dasharray: 7 5; }
+path.mm-edge.mm-replaces { stroke-dasharray: 2 5; stroke-linecap: round; }
+.mm-head { stroke: none; }
+text.mm-edge-label { stroke: var(--bg); stroke-width: 3px; paint-order: stroke; font-size: 12px; }
+.mm-node { cursor: pointer; transition: opacity .15s; outline: none; }
+.mm-node circle:first-child { fill: var(--card); stroke: var(--accent); stroke-width: 2.5; }
+.mm-node:hover circle:first-child, .mm-node:focus-visible circle:first-child { stroke-width: 4; }
+.mm-node.mm-focus circle:first-child { fill: var(--accent); }
+.mm-node.mm-focus text { fill: var(--accent-text); }
+.mm-node text { fill: var(--text); pointer-events: none; }
+.mm-name { font-size: 13px; font-weight: 700; }
+.mm-version { font-size: 10px; fill: var(--muted); }
+.mm-node.mm-state-failed circle:first-child { stroke: var(--danger); }
+.mm-node.mm-state-stopped circle:first-child, .mm-node.mm-state-loaded circle:first-child { stroke: var(--warn); }
+.mm-node.mm-state-disabled circle:first-child { stroke: var(--muted); stroke-dasharray: 5 4; }
+.mm-node.mm-ghost { opacity: .42; }
+.mm-node.mm-ghost circle:first-child { stroke: var(--muted); fill: var(--bg); }
+.mm-node.mm-ghost.mm-focus { opacity: .8; }
+.mm-update { fill: var(--ok); stroke: var(--card); stroke-width: 2; }
+.mm-dim { opacity: .12; }
+.mm-node.mm-ghost.mm-dim { opacity: .08; }
+.module-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--muted); }
+.mm-key::before { content: ""; display: inline-block; width: 22px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2px solid var(--accent); }
+.mm-key-optional::before { border-top: 2px dashed var(--muted); }
+.mm-key-replaces::before { border-top: 2px dotted var(--danger); }
+.mm-key-old::before { border-top-color: var(--danger); }
+.mm-key-ghost::before, .mm-key-disabled::before, .mm-key-update::before { width: 12px; height: 12px; border: 2px solid var(--muted); border-radius: 50%; }
+.mm-key-ghost::before { opacity: .42; }
+.mm-key-disabled::before { border-style: dashed; }
+.mm-key-update::before { width: 8px; height: 8px; background: var(--ok); border-color: var(--ok); }
+@media (max-width: 800px) {
+  .module-map-wrap { grid-template-columns: minmax(0, 1fr); }
+  .module-map-details { max-height: none; }
+}

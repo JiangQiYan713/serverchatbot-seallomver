@@ -1,0 +1,56 @@
+/* module_FAWE：结构文件库、结构文件管理、3D 预览 */
+.fawe-table td.fawe-name { overflow-wrap: anywhere; }
+.fawe-actions { white-space: nowrap; text-align: right; }
+.fawe-actions > * { margin-left: 4px; }
+.fawe-quota { display: grid; gap: 4px; margin: 6px 0 10px; }
+.fawe-quota .progress-track { height: 6px; }
+.fawe-quota .progress-bar.danger { background: var(--danger); }
+.fawe-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding: 10px;
+  border: 1px dashed var(--border); border-radius: var(--radius); }
+.fawe-drop.over { border-color: var(--accent); }
+.fawe-server { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.fawe-alert-list { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.fawe-alert-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 6px 8px;
+  border-left: 3px solid var(--danger); background: rgba(127, 127, 127, .06); border-radius: 4px; }
+.fawe-alert-list li.seen { border-left-color: var(--border); opacity: .75; }
+.fawe-detail { flex: 1 1 100%; overflow-wrap: anywhere; }
+
+/* 3D 预览：接近全屏的弹窗；左边画面，右边信息；窄屏上下排列 */
+dialog.fawe-viewer-dialog { width: 98vw; max-width: 98vw; height: 94vh; max-height: 94vh; }
+.fawe-viewer-dialog .dialog-body { display: flex; padding: 0; overflow: hidden; }
+.fawe-viewer { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; width: 100%; }
+.fawe-stage { position: relative; min-height: 0; overflow: hidden; background: #1c1f26; }
+.fawe-canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
+.fawe-canvas:active { cursor: grabbing; }
+.fawe-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fawe-label { position: absolute; left: 0; top: 0; font: 600 12px/1.2 system-ui, sans-serif; color: #e8eaf0;
+  text-shadow: 0 0 3px #000, 0 0 2px #000; white-space: nowrap; }
+.fawe-label.axis-x { color: #ff7a7a; } .fawe-label.axis-y { color: #7dff7d; } .fawe-label.axis-z { color: #8fb0ff; }
+.fawe-label.compass { color: #c9cdd8; font-size: 14px; }
+.fawe-label.origin { color: #ffd84a; }
+.fawe-gizmo { position: absolute; right: 10px; bottom: 10px; width: 90px; height: 90px; pointer-events: none;
+  background: rgba(0, 0, 0, .25); border-radius: 50%; }
+.fawe-hud, .fawe-hover { position: absolute; left: 10px; color: #dfe3ea; font-size: 12px; text-shadow: 0 0 3px #000;
+  pointer-events: none; }
+.fawe-hud { bottom: 10px; right: 110px; }
+.fawe-hover { top: 10px; right: 10px; }
+.fawe-status { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 22, 28, .7); color: #e8eaf0; }
+.fawe-status[hidden] { display: none; }
+.fawe-side { overflow: auto; padding: 10px 14px; border-left: 1px solid var(--border); font-size: 13px; }
+.fawe-side h4 { margin: 12px 0 4px; }
+.fawe-side h4:first-child { margin-top: 0; }
+.fawe-kv { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.fawe-kv dt { color: var(--muted); } .fawe-kv dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
+.fawe-materials { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+.fawe-materials li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.fawe-materials img { image-rendering: pixelated; }
+.fawe-swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+.fawe-material { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fawe-keys summary { cursor: pointer; margin-top: 10px; }
+.fawe-toolbar { margin: 0; }
+.fawe-views, .fawe-toggles { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+@media (max-width: 860px) {
+  .fawe-viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 62%) minmax(0, 1fr); }
+  .fawe-side { border-left: 0; border-top: 1px solid var(--border); }
+  .fawe-hud { right: 104px; font-size: 11px; }
+}

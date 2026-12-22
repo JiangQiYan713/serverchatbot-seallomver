@@ -9,3 +9,6 @@ package: module_fake
 description: --fake module：调试用的假游戏服务器、玩家和插件回答（代替 module_MCserver，只用于测试网页）
 config_example: config_fake.example.yml
 after: [MCserver]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+replaces:
+  - {name: MCserver, for: 调试用的假服务器}

@@ -11,6 +11,8 @@ Each module is either ``module/<anything>.zip`` or a folder
     after: [MCserver]         # optional: load after these modules
     config_example: config_game.example.yml   # optional
     min_shell: 1.2.0-alpha.1  # optional: earliest shell version it was tested with
+    requires: [MCserver]      # optional (2.12.0-beta.9+): see relations.py — requires / optional /
+    optional: []              # replaces, shown on the website's module map
 
 Zips are unpacked into ``module/.unpacked/`` on every load, so replacing a
 zip and typing ``reload`` is enough to update a module.
@@ -34,6 +36,7 @@ from types import ModuleType
 from typing import Any
 
 from ..modapi import API_VERSION, ModuleError
+from . import relations
 
 LOGGER = logging.getLogger("matrix_bridge.modules")
 MANIFEST = "module.yml"
@@ -131,7 +134,8 @@ def disabled(module_dir: Path) -> list[dict[str, str]]:
             manifest = {}
         result.append({"origin": entry.name, "name": str(manifest.get("name", "") or "?"),
                        "version": str(manifest.get("version", "") or "?"),
-                       "description": str(manifest.get("description", "") or "")})
+                       "description": str(manifest.get("description", "") or ""),
+                       "relations": relations.from_manifest(manifest) if manifest else {}})
     return result
 
 

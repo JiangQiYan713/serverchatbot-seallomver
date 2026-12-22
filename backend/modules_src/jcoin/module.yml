@@ -9,3 +9,8 @@ description: 游戏代币与任务：余额、转账（可设税率）、任务�
 config_example: config_jcoin.example.yml
 # 前置模组：MCwebsite（网页组件）、MCserver（检测任务、同步变量）
 after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, for: 网页组件}
+optional:
+  - {name: MCserver, for: 任务检测和 %jcoin_*% 变量}

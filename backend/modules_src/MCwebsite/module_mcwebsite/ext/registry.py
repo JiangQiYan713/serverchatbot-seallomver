@@ -183,6 +183,24 @@ class WebsiteAPI:
         if self._audit is not None:
             self._audit(viewer.name, viewer.role, action, target=target, ip=viewer.ip, detail=detail or {})
 
+    async def icon_set(self, server_id: str) -> dict[str, str]:
+        """2.11.0-beta.9: the item-icon set (``/api/icon?set=…``) of a connected server's version and resource
+        packs, ``{key, status}`` (status "就绪" when icons can be drawn; its download starts when needed), e.g. for
+        module_FAWE colouring blocks in its 3D preview with the icons' average colour. ``{}`` when unknown."""
+        app = self._app
+        if app is None or not hasattr(app, "_assets_for") or not hasattr(app, "_overview_data"):
+            return {}
+        try:
+            server = app.server_for(server_id)
+            overview = await app._overview_data(server)
+            if overview is None:
+                return {}
+            assets = await app._assets_for(server, overview[1])
+        except Exception:     # not connected, no answer: no icons
+            LOGGER.debug("读取 %s 的物品材质失败", server_id, exc_info=True)
+            return {}
+        return {"key": str(assets.key or ""), "status": str(assets.info().get("status", ""))}
+
     def owners(self) -> frozenset[str]:
         """Case-folded owner IDs (``owner id add``), elevated or not."""
         return self._owners()

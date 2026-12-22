@@ -9,3 +9,5 @@ description: Minecraft 服务器 ⇄ Matrix（插件连接、绑定、#list/#onl
 config_example: config_MCserver.example.yml
 # 旧版（未迁移）布局下，本模块直接读取根目录的 config.yml
 legacy_config: shell
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires: []

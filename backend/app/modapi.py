@@ -244,10 +244,31 @@ class ModuleContext:
     def shutting_down(self) -> bool:
         return self._core.shutting_down
 
-    def modules(self) -> list[dict[str, str]]:
-        """Every module the shell loaded (2.8.0+): name, version, description and state, in load order."""
+    def modules(self) -> list[dict[str, Any]]:
+        """Every module the shell loaded (2.8.0+): name, version, description and state, in load order;
+        2.12.0-beta.9+ also ``relations`` ({"requires" / "optional" / "replaces": [{name, min, for}]})."""
+        from .modules.relations import from_manifest
+
         return [{"name": m.source.name, "version": m.source.version, "description": m.source.description,
-                 "state": m.state} for m in getattr(self._core, "modules", [])]
+                 "state": m.state, "relations": from_manifest({"name": m.source.name, "after": list(m.source.after),
+                                                               **m.source.manifest})}
+                for m in getattr(self._core, "modules", [])]
+
+    async def module_catalog(self) -> list[dict[str, Any]]:
+        """2.12.0-beta.9+: the newest GitHub release of every module (``name``, ``version``, ``url``,
+        ``prerelease``, ``description`` (the notes' first line), ``relations``); cached like ``module check``.
+        Raises on network errors."""
+        from .modules.relations import from_notes
+
+        catalog = await self._core.module_updater.catalog()
+        result = []
+        for release in catalog.values():
+            notes = release.release.notes or ""
+            first = next((line.strip().lstrip("#").strip() for line in notes.splitlines() if line.strip()), "")
+            result.append({"name": release.name, "version": release.version, "url": release.release.url,
+                           "prerelease": bool(getattr(release.release, "prerelease", False)),
+                           "description": first[:200], "relations": from_notes(release.name, notes)})
+        return result
 
     def disabled_modules(self) -> list[dict[str, str]]:
         """2.9.0+: modules switched off by a leading ``--`` in their file / folder name
