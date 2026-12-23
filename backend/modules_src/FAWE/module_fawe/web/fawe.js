@@ -134,26 +134,45 @@ function renderFiles(data) {
     const input = el("input", { type: "file", accept: ".schem,.schematic", multiple: "", hidden: "" });
     const overwrite = el("input", { type: "checkbox" });
     const progress = el("span", { class: "muted small", role: "status" });
+    const bar = el("div", { class: "progress-bar", style: "width: 0%" });
+    const track = el("div", { class: "progress-track fawe-upload-track", hidden: "" }, bar);
     const zone = el("div", { class: "fawe-drop" },
       el("button", { type: "button", text: "上传结构文件", onclick: () => input.click() }),
       el("span", { class: "muted small", text: `拖到这里也可以 · .schem / .schematic，单个最大 ${fileSize(data.maxFile)}` }),
-      el("label", { class: "check small" }, overwrite, el("span", { text: "覆盖同名文件" })), input, progress);
+      el("label", { class: "check small" }, overwrite, el("span", { text: "覆盖同名文件" })), input, track, progress);
+    // 1.2：上传后在后台检查，这里跟着显示解压进度
+    const follow = async (job, file) => {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 400));
+        const answer = await call("GET", "job?" + query({ id: job }));
+        if (answer.state === "done") return answer.result;
+        if (answer.state === "error") throw new Error(answer.error);
+        const share = answer.total ? Math.min(1, answer.read / answer.total) : 0;
+        bar.style.width = `${Math.round(share * 100)}%`;
+        progress.replaceChildren(el("span", { text: answer.state === "inflate" ? "解压" : answer.state === "check" ? "检查" : "保存" }),
+          el("span", { text: ` ${file.name} · ${Math.round(share * 100)}% · ` }),
+          el("span", { text: "已解压" }), el("span", { text: ` ${fileSize(answer.inflated)}` }));
+      }
+    };
     const send = async (list) => {
       message.textContent = "";
       for (const file of list) {
         if (file.size > data.maxFile) { message.textContent = `${file.name} 超过 ${fileSize(data.maxFile)}`; continue; }
         progress.textContent = `上传 ${file.name}…`;
+        bar.style.width = "0%"; track.hidden = false;
         try {
-          const response = await fetch(BASE + "upload?" + query({ server: current.id, owner, overwrite: overwrite.checked ? 1 : "" }), {
+          const response = await fetch(BASE + "upload?" + query({ server: current.id, owner, overwrite: overwrite.checked ? 1 : "", job: 1 }), {
             method: "POST", credentials: "same-origin", body: file,
             headers: { "X-Requested-With": "mcweb", "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) } });
-          const result = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(result.error || `上传失败（${response.status}）`);
+          const started = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(started.error || `上传失败（${response.status}）`);
+          const result = started.job ? await follow(started.job, file) : started;
+          track.hidden = true;
           const notes = [...(result.report.danger || []), ...(result.report.notes || [])];
           progress.textContent = `已上传 ${result.name}` + (notes.length ? `（${notes.join("；")}）` : "");
         } catch (error) {
           message.textContent = `${file.name}：${error.message}`;
-          progress.textContent = "";
+          progress.textContent = ""; track.hidden = true;
         }
       }
       if (!message.textContent) load();
@@ -190,8 +209,14 @@ function renderFiles(data) {
         return result;
       },
     } : null;
+    // 1.2：用这台服务器的版本和材质包画方块（后台读材质，可以取消）
+    const textures = {
+      start: async (blocks) => (await call("POST", "textures?" + query({ server }), { blocks })).job,
+      poll: (job) => call("GET", "job?" + query({ id: job })),
+      cancel: (job) => { call("DELETE", "job?" + query({ id: job })).catch(() => {}); },
+    };
     openViewer({ title: `${file.name} · ${current.name}${library.own ? "" : ` · ${library.name || "公共文件夹"}`}`,
-      load: (onProgress) => download(BASE + "file?" + query(params), onProgress), iconUrl, report, editor });
+      load: (onProgress) => download(BASE + "file?" + query(params), onProgress), iconUrl, report, editor, textures });
   }
   return box;
 }
@@ -244,9 +269,19 @@ function renderAdmin(data, { reload }) {
   box.append(el("h4", { text: "网页上传限额" }), quotaView(data, reload));
   // alerts
   box.append(el("h4", { text: "安全提醒" }), alertView(data));
+  box.append(el("h4", { text: "上传锁定" }), lockView(data));
   const o = data.options;
-  box.append(el("p", { class: "muted small", text: `上传检查（config_FAWE.yml）：单个文件 ≤ ${o.maxFileMb} MB，解压后 ≤ ${o.maxRawMb} MB，≤ ${o.maxVolume.toLocaleString()} 格；` +
-    `${o.refuseCommands ? "非 OP 不能上传含命令的结构" : "允许上传含命令的结构"}；每人每小时 ${o.uploadsPerHour} 次。` }));
+  const POLICY = { strip: "非 OP 上传含命令方块、基岩等的结构时只保存合法的部分（静默提醒）",
+    refuse: "非 OP 不能上传含命令的结构", allow: "允许上传含命令的结构" };
+  box.append(el("p", { class: "muted small" },
+    el("span", { text: "上传检查（config_FAWE.yml）：" }),
+    el("span", { text: `单个文件 ≤ ${o.maxFileMb} MB，解压后 ≤ ${o.maxRawMb} MB，≤ ${o.maxVolume.toLocaleString()} 格；` }),
+    el("span", { text: POLICY[o.commandPolicy || (o.refuseCommands ? "refuse" : "allow")] }),
+    el("span", { text: `；每人每小时 ${o.uploadsPerHour} 次。` })));
+  if (o.commandPolicy === "strip" && o.stripBlocks) {
+    box.append(el("details", { class: "small" }, el("summary", { text: "非 OP 上传时换成空气的方块" }),
+      el("p", { class: "muted small", text: o.stripBlocks.map((b) => b.replace(/^minecraft:/, "")).join("、") })));
+  }
   return box;
 }
 
@@ -288,13 +323,36 @@ function quotaView(data, reload) {
   return wrap;
 }
 
+// 1.2：上传压缩炸弹的玩家和他用过的 IP 不能再上传（玩家只看到“队列正忙”）；只有 owner 可以解除
+function lockView(data) {
+  const wrap = el("div", { class: "fawe-locks" });
+  const draw = (locks) => {
+    if (!locks.length) { wrap.replaceChildren(el("p", { class: "muted small", text: "没有被锁定上传的玩家。" })); return; }
+    wrap.replaceChildren(
+      el("p", { class: "muted small", text: "这些玩家和 IP 上传时只会看到“服务器文件处理队列正忙”。只有 owner 可以解除。" }),
+      el("ul", { class: "fawe-alert-list" }, ...locks.map((lock) => el("li", {},
+        el("span", { class: "nowrap muted small", text: time(lock.at * 1000) }),
+        el("strong", { text: lock.player }), el("span", { class: "muted small", text: lock.server }),
+        el("span", { class: "muted small fawe-detail" },
+          el("span", { text: `${lock.detail.file || ""} · ` }),
+          el("span", { text: "解压到" }), el("span", { text: ` ${lock.detail.inflatedMb} MB · ` }),
+          el("span", { text: "IP" }), el("span", { text: ` ${lock.ips.length ? lock.ips.join("、") : lock.ipCount ?? "-"}` })),
+        data.owner ? el("button", { type: "button", class: "ghost small", text: "解除", onclick: async () => {
+          if (!(await confirmDialog("解除上传锁定", `解除 ${lock.player} 和 ${lock.ips.length} 个 IP 的上传锁定？`, { ok: "解除" }))) return;
+          draw((await call("POST", "locks/remove", { id: lock.id })).locks);
+        } }) : null))));
+  };
+  draw(data.locks || []);
+  return wrap;
+}
+
 function alertView(data) {
   const wrap = el("div", { class: "fawe-alerts" });
   const draw = (alerts) => {
     if (!alerts.length) { wrap.replaceChildren(el("p", { class: "muted small", text: "没有安全提醒。" })); return; }
     const unseen = alerts.filter((a) => !a.seen).map((a) => a.id);
     wrap.replaceChildren(
-      el("p", { class: "muted small", text: "玩家不会看到这些记录：上传被拒时他们只看到原因。" }),
+      el("p", { class: "muted small", text: "玩家不会看到这些记录：上传被拒时他们只看到原因，被去掉的内容不会告诉他们。" }),
       el("ul", { class: "fawe-alert-list" }, ...alerts.map((a) => el("li", { class: a.seen ? "seen" : "" },
         el("span", { class: "nowrap muted small", text: time(a.at * 1000) }),
         el("strong", { text: a.player }), el("span", { class: "muted small", text: a.server }),

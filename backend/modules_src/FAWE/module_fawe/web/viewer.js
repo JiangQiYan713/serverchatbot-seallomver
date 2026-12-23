@@ -3,6 +3,7 @@
 "use strict";
 import { el, openDialog } from "/assets/js/core.js";
 import { buildEditor } from "./editor.js";
+import { detailNodes } from "./details.js";
 
 const WORKER = "/ext/fawe/schem-worker.js";
 const DEG = Math.PI / 180;
@@ -128,12 +129,41 @@ function orthographic(halfW, halfH, near, far) {
 
 // ------------------------------------------------------------------ WebGL
 
+// 方块：颜色，或材质图集里的一格（a_tex：编号 14 位 + 角的 u、v 各 1 位；0 = 只用颜色）
 const BLOCK_VS = `#version 300 es
-in vec3 a_pos; in vec4 a_color; uniform mat4 u_mvp; out vec4 v_color;
-void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`;
+in vec3 a_pos; in vec4 a_color; in uint a_tex; uniform mat4 u_mvp; out vec4 v_color; out vec2 v_uv; flat out uint v_tile;
+void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; v_tile = a_tex & 16383u;
+  v_uv = vec2(float((a_tex >> 14u) & 1u), float((a_tex >> 15u) & 1u)); }`;
 const BLOCK_FS = `#version 300 es
+precision mediump float; in vec4 v_color; in vec2 v_uv; flat in uint v_tile; uniform sampler2D u_atlas;
+uniform vec2 u_grid; out vec4 o;
+void main() {
+  if (v_tile == 0u) { o = v_color; return; }
+  float t = float(v_tile - 1u);
+  vec2 cell = vec2(mod(t, u_grid.x), floor(t / u_grid.x));
+  vec4 c = texture(u_atlas, (cell + clamp(v_uv, 0.002, 0.998)) / u_grid);
+  if (c.a < 0.1) discard;
+  o = vec4(c.rgb * v_color.rgb, c.a * v_color.a);
+}`;
+const LINE_FS = `#version 300 es
 precision mediump float; in vec4 v_color; out vec4 o;
 void main() { o = v_color; }`;
+// 生物群系的颜色（常见的按游戏里的感觉，其它按名字算）
+const BIOME_COLORS = { plains: [141, 179, 96], sunflower_plains: [181, 219, 136], forest: [5, 102, 33],
+  birch_forest: [48, 116, 68], dark_forest: [64, 81, 26], taiga: [11, 102, 89], snowy_taiga: [49, 85, 74],
+  snowy_plains: [240, 250, 255], ice_spikes: [180, 220, 220], desert: [250, 148, 24], badlands: [217, 69, 21],
+  savanna: [189, 178, 95], jungle: [83, 123, 9], swamp: [7, 249, 178], mangrove_swamp: [103, 182, 92],
+  ocean: [0, 0, 112], deep_ocean: [0, 0, 48], warm_ocean: [0, 0, 172], lukewarm_ocean: [0, 0, 144], cold_ocean: [32, 32, 112],
+  frozen_ocean: [112, 112, 214], river: [0, 0, 255], frozen_river: [160, 160, 255], beach: [250, 222, 85],
+  stony_shore: [162, 162, 132], mushroom_fields: [255, 0, 255], meadow: [96, 164, 69], cherry_grove: [255, 145, 200],
+  windswept_hills: [96, 96, 96], stony_peaks: [123, 143, 116], jagged_peaks: [220, 220, 200], frozen_peaks: [176, 179, 206],
+  dripstone_caves: [134, 96, 67], lush_caves: [40, 100, 30], deep_dark: [3, 31, 41], nether_wastes: [191, 59, 59],
+  crimson_forest: [221, 8, 8], warped_forest: [73, 144, 123], soul_sand_valley: [94, 56, 48], basalt_deltas: [64, 54, 54],
+  the_end: [128, 128, 255], the_void: [0, 0, 0], pale_garden: [190, 190, 180] };
+export function biomeColor(name) {
+  const key = String(name || "").replace(/^minecraft:/, "");
+  return BIOME_COLORS[key] || hashColor(key);
+}
 
 function program(gl, vs, fs) {
   const p = gl.createProgram();
@@ -163,17 +193,20 @@ export const SHORTCUTS = [
   ["R / 0 / Home", "回到初始视角"], ["1", "正视（从南往北看）"], ["Ctrl+1", "背视（从北往南看）"],
   ["3", "侧视（从东往西看）"], ["Ctrl+3", "侧视（从西往东看）"], ["7", "俯视"], ["Ctrl+7", "仰视"],
   ["F", "让结构填满画面"], ["P", "透视 / 正交切换"], ["G", "XOZ 网格"], ["X", "坐标轴"], ["B", "外框"],
-  ["O", "基准点"], ["E", "实体"], ["方向键", "转动 15°"], ["+ / −", "放大 / 缩小"],
+  ["O", "基准点"], ["E", "实体"], ["M", "生物群系（混进方块颜色）"], ["T", "材质包渲染 / 颜色"], ["方向键", "转动 15°"], ["+ / −", "放大 / 缩小"],
   ["左键拖动", "转动"], ["右键 / Shift + 左键拖动", "平移"], ["滚轮 / 双指", "缩放"],
+  ["指向容器 / 告示牌 / 实体", "显示数据和物品栏；单击固定（编辑时单击是选方块）"], ["Esc", "关掉固定的数据"],
 ];
 
 /**
  * Opens the preview. options: { title, load: async () => ArrayBuffer, iconUrl: (itemId) => url | null,
  * report: the backend's file report (or null), side: extra nodes for the info panel,
  * editor: { fileName, registry: async () => ({ blocks, biomes }), save: async (plan, saveAs, overwrite) => result }
- * to show the 编辑 tab (blocks, biomes, entities; saved as a new file through the backend) }.
+ * to show the 编辑 tab (blocks, biomes, entities; saved as a new file through the backend),
+ * textures: { start: async (blockIds) => job id, poll: async (job) => answer, cancel: (job) => void } to draw
+ * the server's resource pack (1.2) }.
  */
-export function openViewer({ title, load, iconUrl, report, side = [], editor = null }) {
+export function openViewer({ title, load, iconUrl, report, side = [], editor = null, textures = null }) {
   const view = openDialog(title, { wide: "xl" });
   view.dialog.classList.add("fawe-viewer-dialog");
   const canvas = el("canvas", { class: "fawe-canvas", tabindex: "0", "aria-label": "结构 3D 预览" });
@@ -184,7 +217,13 @@ export function openViewer({ title, load, iconUrl, report, side = [], editor = n
   const hud = el("div", { class: "fawe-hud" });
   const hover = el("div", { class: "fawe-hover" });
   const status = el("div", { class: "fawe-status" }, el("p", { text: "读取文件…" }));
-  const stage = el("div", { class: "fawe-stage" }, canvas, labels, gizmo, hud, hover, status);
+  const popup = el("div", { class: "fawe-popup", hidden: "" });
+  const taskText = el("span", { class: "small" });
+  const taskBar = el("div", { class: "progress-bar", style: "width: 0%" });
+  const taskCancel = el("button", { type: "button", class: "ghost small", text: "取消" });
+  const task = el("div", { class: "fawe-task", hidden: "", role: "status" }, taskText,
+    el("div", { class: "progress-track" }, taskBar), taskCancel);
+  const stage = el("div", { class: "fawe-stage" }, canvas, labels, gizmo, hud, hover, popup, task, status);
   const info = el("div", { class: "fawe-side-info" });
   const editPane = el("div", { class: "fawe-side-edit", hidden: "" });
   const tabButtons = editor ? el("div", { class: "fawe-side-tabs", role: "tablist" }, ...[["info", "信息"], ["edit", "编辑"]].map(([key, text]) =>
@@ -200,13 +239,13 @@ export function openViewer({ title, load, iconUrl, report, side = [], editor = n
     stage.classList.toggle("editing", editing);
     dirty();
   }
-  const toggles = { grid: true, axes: true, box: true, origin: true, entities: true };
+  const toggles = { grid: true, axes: true, box: true, origin: true, entities: true, biomes: false };
   const toggleBoxes = {};
   const toggleRow = el("div", { class: "fawe-toggles" }, ...[["grid", "网格 G"], ["axes", "坐标轴 X"], ["box", "外框 B"],
-    ["origin", "基准点 O"], ["entities", "实体 E"]].map(([key, text]) => {
+    ["origin", "基准点 O"], ["entities", "实体 E"], ["biomes", "生物群系 M"]].map(([key, text]) => {
     const box = el("input", { type: "checkbox" });
-    box.checked = true;
-    box.addEventListener("change", () => { toggles[key] = box.checked; dirty(); });
+    box.checked = toggles[key];
+    box.addEventListener("change", () => { toggles[key] = box.checked; if (key === "biomes") biomesChanged(); dirty(); });
     toggleBoxes[key] = box;
     return el("label", { class: "check" }, box, el("span", { text }));
   }));
@@ -215,6 +254,9 @@ export function openViewer({ title, load, iconUrl, report, side = [], editor = n
     onclick: () => { setView(key); canvas.focus(); } })),
   el("button", { type: "button", class: "ghost small", text: "适应 F", onclick: () => { fit(); canvas.focus(); } }),
   el("button", { type: "button", class: "ghost small", text: "透视/正交 P", onclick: () => { ortho = !ortho; dirty(); canvas.focus(); } }));
+  const textureButton = textures ? el("button", { type: "button", class: "ghost small", text: "材质包渲染 T",
+    title: "用这台服务器的版本和材质包（服务器资源包、插件生成的资源包）画方块", onclick: () => { toggleTextures(); canvas.focus(); } }) : null;
+  if (textureButton) viewButtons.append(textureButton);
   view.tools.append(el("div", { class: "row gap wrap fawe-toolbar" }, viewButtons, toggleRow));
 
   const gl = canvas.getContext("webgl2", { antialias: true });
@@ -225,7 +267,14 @@ export function openViewer({ title, load, iconUrl, report, side = [], editor = n
   const blockProgram = program(gl, BLOCK_VS, BLOCK_FS);
   const lineProgram = program(gl, `#version 300 es
 in vec3 a_pos; in vec4 a_color; uniform mat4 u_mvp; out vec4 v_color;
-void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLOCK_FS);
+void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, LINE_FS);
+  // 材质图集（没有时是一格白色）
+  const atlas = gl.createTexture();
+  let atlasGrid = [1, 1];
+  gl.bindTexture(gl.TEXTURE_2D, atlas);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   let meshes = [];          // { vao, buffer, count, translucent }
   let lineSets = {};        // key → { vao, count }
   let size = [1, 1, 1];
@@ -238,12 +287,14 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   let closed = false;
   let pickId = 0;
   let clickHandler = null;  // the editor: a block clicked (not dragged)
+  let pinned = false;       // the popup stays (clicked) until Esc / its close button
   const worker = new Worker(WORKER, { type: "module" });
   let waiting = null;
   worker.onmessage = (e) => {
     if (e.data.type === "picked") {
-      if (e.data.click) { if (clickHandler) clickHandler(e.data.hit); }
-      else if (e.data.id === pickId) showHover(e.data.hit);
+      if (e.data.click && editing) { if (clickHandler) clickHandler(e.data.hit); }
+      else if (e.data.click) pin(e.data.details);
+      else if (e.data.id === pickId) showHover(e.data.hit, e.data.entity, e.data.details);
       return;
     }
     const resolve = waiting; waiting = null;
@@ -353,11 +404,11 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   canvas.addEventListener("pointerup", (e) => {
     const d = drag;
     release(e);
-    // a click (not a drag) while editing: which block
-    if (d && !d.pan && editing && clickHandler && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) {
+    // a click (not a drag): while editing which block, else pin what it points at
+    if (d && !d.pan && (editing ? clickHandler : true) && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) {
       const rect = canvas.getBoundingClientRect();
       const ray = rayAt((e.clientX - rect.left) / rect.width * 2 - 1, 1 - (e.clientY - rect.top) / rect.height * 2);
-      worker.postMessage({ type: "pick", id: 0, click: true, ...ray });
+      worker.postMessage({ type: "pick", id: 0, click: true, details: !editing, ...ray });
     }
   });
   canvas.addEventListener("pointercancel", release);
@@ -380,6 +431,8 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
       1: () => setView(ctrl ? "back" : "front"), 3: () => setView(ctrl ? "left" : "right"),
       7: () => setView(ctrl ? "bottom" : "top"), f: fit, p: () => { ortho = !ortho; },
       g: () => flip("grid"), x: () => flip("axes"), b: () => flip("box"), o: () => flip("origin"), e: () => flip("entities"),
+      m: () => { flip("biomes"); biomesChanged(); }, t: () => { if (textures) toggleTextures(); },
+      escape: () => { if (!pinned) return false; unpin(); return true; },
       arrowleft: () => { camera.yaw += 15 * DEG; }, arrowright: () => { camera.yaw -= 15 * DEG; },
       arrowup: () => { camera.pitch = Math.min(89.9 * DEG, camera.pitch + 15 * DEG); },
       arrowdown: () => { camera.pitch = Math.max(-89.9 * DEG, camera.pitch - 15 * DEG); },
@@ -388,6 +441,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     };
     const action = actions[key];
     if (!action || (ctrl && !["1", "3", "7"].includes(key))) return;
+    if (key === "escape") { if (action()) { e.preventDefault(); e.stopPropagation(); } return; }
     e.preventDefault();
     if (key.startsWith("arrow") || ["+", "=", "-"].includes(key)) viewName = "自由视角";
     action();
@@ -397,17 +451,20 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
 
   // ---------------------------------------------------------------- picking (in the worker)
   let pickQueued = null;
+  let pointer = [0, 0];
   function schedulePick(e) {
     if (!meshes.length) return;
     const rect = canvas.getBoundingClientRect();
+    pointer = [e.clientX - rect.left, e.clientY - rect.top];
     pickQueued = [(e.clientX - rect.left) / rect.width * 2 - 1, 1 - (e.clientY - rect.top) / rect.height * 2];
     dirty();
   }
+  canvas.addEventListener("pointerleave", () => { if (!drag) { showHover(null); } });
   function sendPick() {
     if (!pickQueued) return;
     const [nx, ny] = pickQueued;
     pickQueued = null;
-    worker.postMessage({ type: "pick", id: ++pickId, ...rayAt(nx, ny) });
+    worker.postMessage({ type: "pick", id: ++pickId, details: !pinned, ...rayAt(nx, ny) });
   }
   function rayAt(nx, ny) {
     const { e, forward, right, up, aspect } = matrices();
@@ -422,11 +479,61 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     }
     return { from, dir };
   }
-  function showHover(hit) {
+  let hoverKey = "";
+  function showHover(hit, entity = null, details = null) {
+    const key = hit ? `b${hit.pos}` : entity ? `e${entity.index}` : "";
+    if (key !== hoverKey) { hoverKey = key; hoverLines(hit, entity); }
+    if (!pinned) showPopup(details && (details.data || details.kind === "entity") ? details : null);
+    if (entity) {
+      const p = entity.pos.map((v) => v.toFixed(1));
+      hover.textContent = `${p.join(", ")}  ${entity.id}`;
+      return;
+    }
     if (!hit) { hover.textContent = ""; return; }
     const [x, y, z] = hit.pos;
-    hover.textContent = `${x}, ${y}, ${z}（相对基准点 ${x - origin[0]}, ${y - origin[1]}, ${z - origin[2]}）  ${names[hit.index] || "?"}`;
+    hover.textContent = `${x}, ${y}, ${z}（相对基准点 ${x - origin[0]}, ${y - origin[1]}, ${z - origin[2]}）  ${names[hit.index] || "?"}` +
+      (hit.biome ? `  · ${hit.biome.replace(/^minecraft:/, "")}` : "");
   }
+  // 鼠标指向的方块 / 实体：描出边框
+  function hoverLines(hit, entity) {
+    const out = [];
+    const c = [1, 1, 0.55, 1];
+    const cube = (lo, hi) => {
+      const xs = [lo[0], hi[0]]; const ys = [lo[1], hi[1]]; const zs = [lo[2], hi[2]];
+      for (const y of ys) for (const z of zs) line(out, [xs[0], y, z], [xs[1], y, z], c);
+      for (const x of xs) for (const z of zs) line(out, [x, ys[0], z], [x, ys[1], z], c);
+      for (const x of xs) for (const y of ys) line(out, [x, y, zs[0]], [x, y, zs[1]], c);
+    };
+    if (entity) cube([entity.pos[0] - 0.35, entity.pos[1], entity.pos[2] - 0.35], [entity.pos[0] + 0.35, entity.pos[1] + 1, entity.pos[2] + 0.35]);
+    else if (hit) cube(hit.pos.map((v) => v - 0.004), hit.pos.map((v) => v + 1.004));
+    lines("hover", out);
+    dirty();
+  }
+  function placePopup() {
+    const width = stage.clientWidth; const height = stage.clientHeight;
+    const w = popup.offsetWidth; const h = popup.offsetHeight;
+    let x = pointer[0] + 18; let y = pointer[1] + 18;
+    if (x + w > width - 8) x = Math.max(8, pointer[0] - w - 18);
+    if (y + h > height - 8) y = Math.max(8, height - h - 8);
+    popup.style.transform = `translate(${x}px, ${y}px)`;
+  }
+  function showPopup(details) {
+    if (!details) { popup.hidden = true; popup.replaceChildren(); return; }
+    popup.classList.remove("pinned");
+    popup.replaceChildren(...detailNodes(details, iconUrl, { origin }));
+    popup.hidden = false;
+    placePopup();
+  }
+  function pin(details) {
+    if (!details || !(details.data || details.kind === "entity")) { if (pinned) unpin(); return; }
+    pinned = true;
+    popup.classList.add("pinned");
+    popup.replaceChildren(el("button", { type: "button", class: "ghost small fawe-popup-close", text: "关闭 Esc", onclick: () => { unpin(); canvas.focus(); } }),
+      ...detailNodes(details, iconUrl, { full: true, origin }));
+    popup.hidden = false;
+    popup.style.transform = "";
+  }
+  function unpin() { pinned = false; popup.classList.remove("pinned"); showPopup(null); }
 
   // ---------------------------------------------------------------- lines (grid, axes, box, origin, entities)
   function lines(key, vertices) {
@@ -605,14 +712,18 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     gl.depthMask(true);
     gl.useProgram(blockProgram);
     gl.uniformMatrix4fv(gl.getUniformLocation(blockProgram, "u_mvp"), false, mvp);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, atlas);
+    gl.uniform1i(gl.getUniformLocation(blockProgram, "u_atlas"), 0);
+    gl.uniform2f(gl.getUniformLocation(blockProgram, "u_grid"), atlasGrid[0], atlasGrid[1]);
     for (const m of meshes) if (!m.translucent) { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(lineProgram);
     gl.uniformMatrix4fv(gl.getUniformLocation(lineProgram, "u_mvp"), false, mvp);
-    for (const key of ["grid", "box", "entities", "axes", "origin", "selection"]) {
+    for (const key of ["grid", "box", "entities", "axes", "origin", "selection", "hover"]) {
       const set = lineSets[key];
-      if (!set || (key !== "selection" && !toggles[key]) || (key === "selection" && !editing)) continue;
+      if (!set || (key in toggles && !toggles[key]) || (key === "selection" && !editing)) continue;
       gl.bindVertexArray(set.vao);
       gl.drawArrays(gl.LINES, 0, set.count);
     }
@@ -639,6 +750,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     for (let q = 0; q < maxQuads; q++) indices.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
     indexBuffer = gl.createBuffer();
     const pos = gl.getAttribLocation(blockProgram, "a_pos"); const color = gl.getAttribLocation(blockProgram, "a_color");
+    const tex = gl.getAttribLocation(blockProgram, "a_tex");
     let first = true;
     for (const c of chunks) {
       for (const [part, translucent] of [[c.opaque, false], [c.translucent, true]]) {
@@ -650,6 +762,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
         gl.bufferData(gl.ARRAY_BUFFER, part.data, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos, 3, gl.UNSIGNED_SHORT, false, 12, 0);
         gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+        gl.enableVertexAttribArray(tex); gl.vertexAttribIPointer(tex, 1, gl.UNSIGNED_SHORT, 12, 6);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
         if (first) { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); first = false; }
         meshes.push({ vao, buffer, count: part.quads * 6, translucent });
@@ -660,7 +773,11 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
 
   // colors and the 3D model for a palette (again after each edit)
   const colorOf = new Map();
+  let faces = null;          // material pack: block id → { faces: [tile + 1] × 6, tints: [rgb | -1] × 6 }
+  let biomeColors = null;    // RGB per biome palette entry
+  let currentPalette = null;
   async function render(palette, progress) {
+    currentPalette = palette;
     const ids = palette.map((n) => baseId(n));
     const unique = [...new Set(ids)].filter((id) => !INVISIBLE.has(id.split(":")[1]) && !colorOf.has(id));
     if (unique.length) {
@@ -683,8 +800,22 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
       if (!groups.has(id)) groups.set(id, groups.size + 1);
       group[i] = groups.get(id);
     });
+    let tiles = null; let faceColors = null;
+    if (faces) {
+      tiles = new Uint16Array(n * 6); faceColors = new Uint8Array(n * 24);
+      ids.forEach((id, i) => {
+        const f = faces.get(id);
+        if (!f || skip[i]) return;
+        for (let k = 0; k < 6; k++) {
+          tiles[i * 6 + k] = f.faces[k];
+          const t = f.tints[k];
+          faceColors.set(t >= 0 ? [(t >> 16) & 255, (t >> 8) & 255, t & 255, 255] : [255, 255, 255, 255], (i * 6 + k) * 4);
+        }
+      });
+    }
     progress("生成 3D 模型…");
-    const meshed = await ask({ type: "mesh", colors: rgba, skip, solid, group });
+    const meshed = await ask({ type: "mesh", colors: rgba, skip, solid, group, tiles, faceColors,
+      biomeColors: toggles.biomes ? biomeColors : null });
     if (meshed.type === "error") throw new Error(meshed.error);
     if (closed) return null;
     names = palette;
@@ -694,6 +825,92 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
   }
 
   function say(text, cls = "muted") { status.hidden = false; status.replaceChildren(el("p", { class: cls, text })); }
+  async function rerender() {
+    if (!currentPalette) return;
+    try { await render(currentPalette, (text) => showTask(text, null)); } catch (error) { showTask(`预览失败：${error.message}`, null, true); return; }
+    hideTask();
+  }
+  // 生物群系：和方块颜色混在一起（默认关）
+  function biomesChanged() {
+    if (toggles.biomes && !biomeColors) {
+      toggles.biomes = false; toggleBoxes.biomes.checked = false;
+      showTask("这个结构文件没有保存生物群系（复制时没有用 //copy -b）", null, true);
+      setTimeout(hideTask, 3000);
+      return;
+    }
+    rerender();
+  }
+  // ---------------------------------------------------------------- the server's resource pack (1.2)
+  let taskJob = null;
+  let taskRun = 0;
+  function showTask(text, share, error = false) {
+    task.hidden = false;
+    task.classList.toggle("error", error);
+    // text: a string or a list of pieces (each translated on its own)
+    taskText.replaceChildren(...(Array.isArray(text) ? text : [text]).filter(Boolean).map((t) => el("span", { text: t })));
+    taskBar.parentElement.hidden = share === null || share === undefined;
+    if (share !== null && share !== undefined) taskBar.style.width = `${Math.round(share * 100)}%`;
+    taskCancel.hidden = !taskJob && !error;
+    taskCancel.textContent = error ? "关闭" : "取消";
+  }
+  function hideTask() { task.hidden = true; }
+  taskCancel.addEventListener("click", () => {
+    taskRun++;
+    if (taskJob) { textures.cancel(taskJob); taskJob = null; }
+    hideTask();
+    if (textureButton) textureButton.setAttribute("aria-pressed", faces ? "true" : "false");
+    canvas.focus();
+  });
+  async function toggleTextures() {
+    if (!currentPalette || taskJob) return;
+    if (faces) {     // back to colours
+      faces = null; atlasGrid = [1, 1];
+      textureButton.setAttribute("aria-pressed", "false");
+      await rerender();
+      return;
+    }
+    const run = ++taskRun;
+    const ids = [...new Set(currentPalette.map((n) => baseId(n)))].filter((id) => !INVISIBLE.has(id.split(":")[1]));
+    try {
+      showTask("准备材质…", 0);
+      taskJob = await textures.start(ids);
+      showTask("准备材质…", 0);
+      let answer;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (run !== taskRun || closed) return;
+        answer = await textures.poll(taskJob);
+        if (run !== taskRun || closed) return;
+        if (answer.state === "done") break;
+        if (answer.state === "error") throw new Error(answer.error);
+        if (answer.state === "cancelled") return;
+        if (answer.state === "download") showTask("服务器正在下载这个版本的材质和材质包（第一次需要一会儿）…", null);
+        else showTask(`读取方块材质 ${answer.read} / ${answer.total}`, answer.total ? answer.read / answer.total * 0.7 : 0);
+      }
+      taskJob = null;
+      const result = answer.result;
+      showTask("载入材质图集…", 0.75);
+      const bytes = Uint8Array.from(atob(result.png), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      if (run !== taskRun || closed) return;
+      gl.bindTexture(gl.TEXTURE_2D, atlas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      atlasGrid = [result.columns, result.rows];
+      faces = new Map(Object.entries(result.blocks));
+      showTask("生成 3D 模型…", 0.85);
+      await render(currentPalette, () => {});
+      if (run !== taskRun || closed) return;
+      textureButton.setAttribute("aria-pressed", "true");
+      const packs = result.packs.length ? `材质包：${result.packs.join("、")}` : "原版材质（服务器没有材质包）";
+      showTask([`${result.version} · `, packs, result.missing.length ? ` · ${result.missing.length} 种方块没有找到材质，仍用颜色` : ""], 1);
+      taskCancel.hidden = false; taskCancel.textContent = "关闭";
+      setTimeout(() => { if (run === taskRun) hideTask(); }, 5000);
+    } catch (error) {
+      taskJob = null;
+      if (run === taskRun) showTask(`材质包渲染失败：${error.message}`, null, true);
+    }
+  }
   worker.onerror = (e) => say(`预览失败：${e.message || "后台线程出错"}`, "error");
   (async () => {
     let buffer;
@@ -706,6 +923,10 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, BLO
     if (parsed.type === "error") { say(`预览失败：${parsed.error}`, "error"); return; }
     const data = parsed.info;
     size = data.size; origin = data.origin;
+    if (data.biomeNames && data.biomeNames.length && data.biomeCounts.length) {
+      biomeColors = new Uint8Array(data.biomeNames.length * 3);
+      data.biomeNames.forEach((name, i) => biomeColors.set(biomeColor(name), i * 3));
+    }
     const first = await render(data.names, say);
     if (!first) return;
     buildLines(data.entities);
@@ -790,6 +1011,15 @@ function sideInfo(data, ids, colors, meshed, report, iconUrl) {
     parts.push(el("button", { type: "button", class: "ghost small", text: `显示全部 ${sorted.length} 种`, onclick: (e) => {
       list.replaceChildren(...listed(sorted.length)); e.target.remove();
     } }));
+  }
+  if (data.biomeNames && data.biomeNames.length && data.biomeCounts && data.biomeCounts.length) {
+    const biomes = data.biomeNames.map((name, i) => [name, data.biomeCounts[i] || 0]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
+    parts.push(el("h4", { text: "生物群系" }),
+      el("p", { class: "muted small", text: "勾选工具栏的“生物群系 M”在 3D 里显示（混进方块的颜色）。" }),
+      el("ol", { class: "fawe-materials" }, ...biomes.slice(0, 40).map(([name, count]) => el("li", {},
+        el("span", { class: "fawe-swatch", style: `background: rgb(${biomeColor(name).join(",")})` }),
+        el("span", { class: "fawe-material", text: name.replace(/^minecraft:/, "") }),
+        el("span", { class: "muted", text: count.toLocaleString() })))));
   }
   parts.push(el("details", { class: "fawe-keys" }, el("summary", { text: "快捷键" }),
     el("dl", { class: "fawe-kv" }, ...SHORTCUTS.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]))));

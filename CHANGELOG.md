@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.12.0-beta.11 - 2026-12-23
+
+Pre-release. Shell 2.12.0-beta.11 (translations only), plugin code unchanged (Paper as 2.12.0-beta.10, proxy as
+2.12.0-beta.4), module_FAWE 1.2.0-beta.1, module_MCwebsite 2.11.0-beta.10.
+
+- module_FAWE 1.2.0-beta.1:
+  - Silent auditing instead of refusing: uploads (and edited files) by players without OP keep only what they
+    may place (`upload.command_policy: strip`, the default; `refuse` / `allow` as before, `refuse_commands:
+    false` still means `allow`): blocks in `upload.strip_blocks` (command blocks, structure / jigsaw blocks,
+    bedrock, barrier, light, end portal (frame), reinforced deepslate, budding amethyst, spawners, vaults…)
+    become air with their block entities, command block minecarts are removed, `run_command` click events (JSON
+    text, 1.21.5+ NBT text, books, item names) and `Command` fields are emptied. The upload succeeds; a
+    `stripped` alert tells the server's OPs and owners what was taken out.
+  - Uploads are jobs (`POST upload?job=1`, then `GET job?id=`): the page shows how far inflating got. A file
+    inflating past `max_raw_mb`: inflating stops, a `locked` alert is recorded, the player and every IP they used
+    (website logins / sessions via `website.known_ips`, and IPs seen by the library) are locked out of uploads
+    and edits until an owner lifts it (结构文件管理 → 上传锁定, audited `fawe.unlock`); the uploader's page keeps
+    seeing a growing count, later attempts only hear that the file queue is busy (503).
+  - 3D preview: the hovered block (or entity) is outlined; containers, signs and entities show their data as
+    JSON in a popup with inventory slots (chests, barrels, shulker boxes, hoppers, dispensers, furnaces, brewing
+    stands, item frames, armor stands / mob equipment, minecarts…) and sign text; click pins it (Esc closes).
+    `材质包渲染 T` draws block faces from the server's resource packs over vanilla (`POST textures`, a job with
+    progress that can be cancelled with `DELETE job`); `生物群系 M` (off by default) mixes biome colours into
+    the blocks, with a legend.
+- module_MCwebsite 2.11.0-beta.10: `website.block_textures(server, block ids)` (block faces from the item-icon
+  layers into one atlas; `inventory/icons/blocks.py`), `website.known_ips(name)`, the audit type `fawe.unlock`;
+  查看关系: circles keep apart, other circles move off lines, each line takes the bend that passes no circle
+  and version labels sit where they cover nothing (30 test graphs: 63 line-through-circle cases → 0).
+
 ## 2.12.0-beta.10 - 2026-12-22
 
 Pre-release. Shell 2.12.0-beta.10 (translations only), plugin 2.12.0-beta.10 (Paper code changed; proxy as

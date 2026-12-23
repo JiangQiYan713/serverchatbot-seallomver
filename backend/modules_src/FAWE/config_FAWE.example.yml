@@ -11,11 +11,36 @@ config_version: 1
 upload:
   # 单个文件最大多少 MB（压缩后；插件最多接受 64）
   max_file_mb: 20
-  # 解压后最多多少 MB（超过就当作压缩炸弹拒绝）
+  # 解压后最多多少 MB（超过就当作压缩炸弹：停止解压，静默提醒 OP / owner，并锁定这位玩家和他用过的
+  # 所有 IP 的上传，玩家只会看到“服务器文件处理队列正忙”；在“结构文件管理”里由 owner 解除）
   max_raw_mb: 256
   # 结构最多多少格（长 × 宽 × 高）
   max_volume: 64000000
-  # 含命令方块、命令方块矿车、点击执行命令的文字时，拒绝没有本服 OP 的玩家上传（并提醒 OP / owner）
-  refuse_commands: true
+  # 没有本服 OP 的玩家上传（或编辑后保存）含命令方块、基岩等、命令方块矿车、点击执行命令的文字的结构时：
+  #   strip：只保存合法的部分（下面 strip_blocks 里的方块换成空气，命令方块矿车删掉，点击执行的命令和
+  #          Command 写成空值），上传照常成功，静默提醒本服 OP 和 owner（默认）
+  #   refuse：整个文件拒绝（并提醒 OP / owner）
+  #   allow：不检查
+  # （旧版的 refuse_commands: false 等于 allow）
+  command_policy: strip
+  # strip 时换成空气的方块（生存拿不到、或能执行命令的）
+  strip_blocks:
+    - minecraft:command_block
+    - minecraft:chain_command_block
+    - minecraft:repeating_command_block
+    - minecraft:structure_block
+    - minecraft:jigsaw
+    - minecraft:bedrock
+    - minecraft:barrier
+    - minecraft:light
+    - minecraft:structure_void
+    - minecraft:end_portal_frame
+    - minecraft:end_portal
+    - minecraft:end_gateway
+    - minecraft:reinforced_deepslate
+    - minecraft:budding_amethyst
+    - minecraft:spawner
+    - minecraft:trial_spawner
+    - minecraft:vault
   # 每个玩家每小时最多上传几次（owner 不受限）
   uploads_per_hour: 30

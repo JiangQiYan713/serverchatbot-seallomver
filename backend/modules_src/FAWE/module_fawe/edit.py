@@ -19,6 +19,7 @@ touches changes.
 from __future__ import annotations
 
 import gzip
+import json
 import re
 import struct
 import time
@@ -27,7 +28,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from .schem import Limits, SchemError, decompress
+from .schem import Limits, SchemError, click_commands, decompress
 
 BLOCK_STATE = re.compile(r"(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+(?:\[[a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*\])?")
 RESOURCE = re.compile(r"(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+")
@@ -440,6 +441,7 @@ class Summary:
     biome_ids: set[str] = field(default_factory=set)
     old_states: set[str] = field(default_factory=set)   # … and in the file before (not checked again)
     old_biomes: set[str] = field(default_factory=set)
+    commands: int = 0           # click commands / Command fields emptied (clean_commands)
 
     @property
     def added_states(self) -> set[str]:
@@ -451,15 +453,17 @@ class Summary:
 
     def json(self) -> dict[str, Any]:
         return {"blocks": self.blocks, "rules": self.rules, "biomes": self.biomes, "entities": self.entities,
-                "blockEntities": self.block_entities, "palette": self.palette}
+                "blockEntities": self.block_entities, "palette": self.palette,
+                **({"commands": self.commands} if self.commands else {})}
 
 
 # ---------------------------------------------------------------- applying
 
 def apply(data: bytes, plan: Plan, limits: Limits = Limits(), *, now_ms: int | None = None,
-          properties: dict[str, frozenset[str]] | None = None) -> tuple[bytes, Summary]:
+          properties: dict[str, frozenset[str]] | None = None, clean_commands: bool = False) -> tuple[bytes, Summary]:
     """The edited file (gzip, same format and version) and what changed. EditError / SchemError when it cannot.
-    properties: the server's block state property names (for keepState)."""
+    properties: the server's block state property names (for keepState). clean_commands: empties every click
+    command (run_command in signs, books, item names…) and Command field left in block entities and entities."""
     name, root = read_typed(decompress(data, limits.max_raw), limits)
     wrapped = "Schematic" in root.value and root.value["Schematic"].kind == COMPOUND
     body: dict[str, Tag] = root.value["Schematic"].value if wrapped else root.value
@@ -560,6 +564,10 @@ def apply(data: bytes, plan: Plan, limits: Limits = Limits(), *, now_ms: int | N
     summary.states = {normalize_state(s) for s in states}
     _biomes(body, version, size, plan, summary)
     _entities(body, plan, summary)
+    if clean_commands:
+        for key in ("BlockEntities", "TileEntities", "Entities", "Blocks"):
+            if key in body:
+                summary.commands += _clean(body[key], 0)
     _touch(body, now_ms)
     return gzip.compress(write_typed(name, root), compresslevel=6, mtime=0), summary
 
@@ -624,3 +632,75 @@ def _touch(body: dict[str, Tag], now_ms: int | None) -> None:
     meta = body.get("Metadata")
     if meta is not None and meta.kind == COMPOUND:
         meta.value["Date"] = Tag(LONG, int(time.time() * 1000) if now_ms is None else now_ms)
+
+
+# ---------------------------------------------------------------- what players without OP may not upload
+
+def strip_plan(ids: set[str] | frozenset[str], strip: frozenset[str], entities: frozenset[str]) -> Plan:
+    """Blocks in ``strip`` become air (their block entities go with them), ``entities`` are removed."""
+    return Plan(blocks=[BlockRule(block, "minecraft:air", False, None) for block in sorted(set(ids) & strip)],
+                remove_types=entities)
+
+
+_RUN = re.compile(r"run_command", re.IGNORECASE)
+
+
+def _clean_json(value: Any) -> int:
+    """Text components (JSON): click events that run commands get an empty command."""
+    count = 0
+    if isinstance(value, list):
+        return sum(_clean_json(v) for v in value)
+    if isinstance(value, dict):
+        for key in ("clickEvent", "click_event"):
+            event = value.get(key)
+            if isinstance(event, dict) and str(event.get("action", "")).lower() == "run_command":
+                for field_name in ("value", "command"):
+                    if field_name in event and event[field_name] != "":
+                        event[field_name] = ""
+                        count += 1
+                if "value" not in event and "command" not in event:
+                    event["value"] = ""
+                    count += 1
+        for inner in value.values():
+            count += _clean_json(inner)
+    return count
+
+
+def _clean(tag: Tag, depth: int) -> int:
+    """Empties commands in an NBT value (in place); how many."""
+    if depth > 64:
+        return 0
+    count = 0
+    if tag.kind == COMPOUND:
+        action = tag.value.get("action")
+        if action is not None and action.kind == STRING and action.value.lower() == "run_command":
+            for field_name in ("value", "command"):     # 1.21.5+ text components as NBT: click_event.command
+                inner = tag.value.get(field_name)
+                if inner is not None and inner.kind == STRING and inner.value:
+                    inner.value = ""
+                    count += 1
+        for name, inner in tag.value.items():
+            if name == "action" and inner.kind == STRING:     # the event stays, its command is emptied above
+                continue
+            if name == "Command" and inner.kind == STRING:
+                if inner.value:
+                    inner.value = ""
+                    count += 1
+                continue
+            count += _clean(inner, depth + 1)
+    elif tag.kind == LIST and isinstance(tag.value[1], list):
+        for inner in tag.value[1]:
+            count += _clean(inner, depth + 1)
+    elif tag.kind == STRING and _RUN.search(tag.value):
+        try:
+            parsed = json.loads(tag.value)
+        except ValueError:
+            parsed = None
+        found = _clean_json(parsed) if isinstance(parsed, (dict, list)) else 0
+        if found:
+            tag.value = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+            count += found
+        if click_commands(tag.value):     # not JSON (SNBT text and the like), or still there: written empty
+            tag.value = ""
+            count += 1
+    return count

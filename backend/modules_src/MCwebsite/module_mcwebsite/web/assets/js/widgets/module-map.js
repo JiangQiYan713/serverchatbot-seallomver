@@ -1,6 +1,7 @@
 // 用户反馈 →“查看关系”：后台模块的关系图（星链图）。每个模块一个圆点，箭头从模块指向它需要的模块：
 // 实线 = 必需（前置），虚线 = 可选（联动），红色点线 = 替代（不要同时启用）。没有安装、只在 GitHub 上有发布的模块是灰色、半透明的。
 // 点一个模块：只突出它和它的关系，右边列出详情。
+// 2.11.0-beta.10：圆点之间留够距离、圆点躲开别人的连线，每条线选一条不穿过其他圆点的弧，版本标签放在线上空着的地方。
 "use strict";
 import { api, el, openDialog } from "../core.js";
 
@@ -95,6 +96,21 @@ function layout(nodes, edges) {
       const pull = (d - 220) * 0.04;
       force.get(e.from).x += dx / d * pull; force.get(e.from).y += dy / d * pull;
       force.get(e.to).x -= dx / d * pull; force.get(e.to).y -= dy / d * pull;
+      // other modules move off this line (the later steps, once the picture has settled a little)
+      if (step < 120) continue;
+      for (const n of nodes) {
+        if (n.key === e.from || n.key === e.to) continue;
+        const p = at.get(n.key);
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (d * d)));
+        const qx = a.x + dx * t; const qy = a.y + dy * t;
+        let ox = p.x - qx; let oy = p.y - qy;
+        const gap = Math.hypot(ox, oy);
+        if (gap > 70) continue;
+        if (gap < 1e-3) { ox = -dy / d; oy = dx / d; }
+        const shove = (70 - gap) * 0.25;
+        const g = Math.max(gap, 1e-3);
+        force.get(n.key).x += ox / g * shove; force.get(n.key).y += oy / g * shove;
+      }
     }
     for (const n of nodes) {
       const p = at.get(n.key); const f = force.get(n.key);
@@ -106,7 +122,49 @@ function layout(nodes, edges) {
       p.y = Math.max(60, Math.min(H - 60, p.y + f.y * scale));
     }
   }
+  // finally: no two circles closer than their size and a gap
+  for (let round = 0; round < 60; round++) {
+    let moved = false;
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const a = at.get(nodes[i].key); const b = at.get(nodes[j].key);
+      const dx = b.x - a.x; const dy = b.y - a.y; const d = Math.max(1e-3, Math.hypot(dx, dy));
+      const need = 100;
+      if (d >= need) continue;
+      const push = (need - d) / 2;
+      const ux = d > 1e-2 ? dx / d : 1; const uy = d > 1e-2 ? dy / d : 0;
+      a.x = Math.max(50, Math.min(W - 50, a.x - ux * push)); a.y = Math.max(45, Math.min(H - 45, a.y - uy * push));
+      b.x = Math.max(50, Math.min(W - 50, b.x + ux * push)); b.y = Math.max(45, Math.min(H - 45, b.y + uy * push));
+      moved = true;
+    }
+    if (!moved) break;
+  }
   return at;
+}
+
+// A point on the quadratic curve a → (control) c → b.
+const curveAt = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0],
+  (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
+
+/** The bend (control point) of an edge that passes the fewest other circles: tried both ways round, from gentle
+ * to strong. obstacles: [{x, y, r}] (the edge's own two ends left out). */
+export function route(a, b, obstacles, taken = []) {
+  const dx = b[0] - a[0]; const dy = b[1] - a[1]; const d = Math.max(1, Math.hypot(dx, dy));
+  let best = null;
+  for (const bend of [0.12, -0.12, 0.25, -0.25, 0.4, -0.4, 0.6, -0.6, 0]) {
+    const c = [(a[0] + b[0]) / 2 - dy / d * bend * d, (a[1] + b[1]) / 2 + dx / d * bend * d];
+    let cost = Math.abs(bend) * 2;      // straighter is better
+    for (let i = 1; i < 24; i++) {
+      const p = curveAt(a, c, b, i / 24);
+      for (const o of obstacles) {
+        const gap = Math.hypot(p[0] - o.x, p[1] - o.y) - o.r - 6;
+        if (gap < 0) cost += 10 + -gap * 0.2;
+      }
+      for (const q of taken) if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 8) cost += 0.6;   // other lines
+      if (p[0] < 10 || p[1] < 10 || p[0] > W - 10 || p[1] > H - 10) cost += 4;
+    }
+    if (!best || cost < best.cost) best = { c, cost };
+  }
+  return best.c;
 }
 
 export async function openModuleMap() {
@@ -137,20 +195,34 @@ export async function openModuleMap() {
   const nodeLayer = svg("g", { class: "mm-nodes" });
   picture.append(edgeLayer, nodeLayer);
   const radius = (n) => (["available", "missing"].includes(n.state) ? 30 : 38);
+  const taken = [];       // points on the lines drawn so far
+  const labels = [];      // label boxes so far
   const edgeNodes = edges.map((e) => {
     const a = at.get(e.from); const b = at.get(e.to);
     const from = nodes.find((n) => n.key === e.from); const to = nodes.find((n) => n.key === e.to);
-    const dx = b.x - a.x; const dy = b.y - a.y; const d = Math.max(1, Math.hypot(dx, dy));
-    // a gentle curve, so two modules that point at each other do not draw over one another
-    const bend = 0.12 * d;
-    const mx = (a.x + b.x) / 2 - dy / d * bend; const my = (a.y + b.y) / 2 + dx / d * bend;
+    // a curve round the other circles (and not on top of a line going the other way)
+    const obstacles = nodes.filter((n) => n.key !== e.from && n.key !== e.to)
+      .map((n) => ({ x: at.get(n.key).x, y: at.get(n.key).y, r: radius(n) }));
+    const [mx, my] = route([a.x, a.y], [b.x, b.y], obstacles, taken);
+    for (let i = 1; i < 24; i++) taken.push(curveAt([a.x, a.y], [mx, my], [b.x, b.y], i / 24));
     const start = [a.x + (mx - a.x) / Math.hypot(mx - a.x, my - a.y) * radius(from), a.y + (my - a.y) / Math.hypot(mx - a.x, my - a.y) * radius(from)];
     const end = [b.x + (mx - b.x) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4), b.y + (my - b.y) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4)];
     const kind = e.tooOld ? "old" : e.kind;
     const text = `${from.name} ${KIND[e.kind]} ${to.name}${e.min ? ` ${e.min}+` : ""}${e.purpose ? `：${e.purpose}` : ""}${e.tooOld ? `（已安装的 ${to.version} 太旧）` : ""}`;
     const path = svg("path", { d: `M${start[0]},${start[1]} Q${mx},${my} ${end[0]},${end[1]}`, class: `mm-edge mm-${kind}`,
       "marker-end": `url(#mm-arrow-${kind})` }, svg("title", {}, text));
-    const label = e.min ? svg("text", { x: mx, y: my - 4, class: `mm-edge-label mm-${kind}`, "text-anchor": "middle" }, `${e.min}+`) : null;
+    // the version label: on the line, where it covers no circle and no other label
+    let label = null;
+    if (e.min) {
+      const width = 7 * (e.min.length + 1); const height = 14;
+      const clear = (p) => obstacles.concat([{ x: a.x, y: a.y, r: radius(from) }, { x: b.x, y: b.y, r: radius(to) }])
+        .every((o) => Math.abs(p[0] - o.x) > width / 2 + o.r * 0.8 || Math.abs(p[1] - o.y) > height / 2 + o.r * 0.8)
+        && labels.every((q) => Math.abs(p[0] - q[0]) > width || Math.abs(p[1] - q[1]) > height);
+      const spot = [0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75].map((t) => curveAt([a.x, a.y], [mx, my], [b.x, b.y], t)).find(clear)
+        || curveAt([a.x, a.y], [mx, my], [b.x, b.y], 0.5);
+      labels.push(spot);
+      label = svg("text", { x: spot[0], y: spot[1] + 4, class: `mm-edge-label mm-${kind}`, "text-anchor": "middle" }, `${e.min}+`);
+    }
     const group = svg("g", { "data-from": e.from, "data-to": e.to }, path, label);
     edgeLayer.append(group);
     return group;

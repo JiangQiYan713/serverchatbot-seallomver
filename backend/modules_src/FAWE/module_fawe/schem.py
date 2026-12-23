@@ -20,17 +20,26 @@ Block data is a varint per block, ordered ``x + z * Width + y * Width * Length``
 """
 from __future__ import annotations
 
+import json
 import re
 import struct
 import zlib
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 GZIP_MAGIC = b"\x1f\x8b"
 
 
 class SchemError(ValueError):
     """Not a schematic we accept (broken, too big, not gzip / NBT)."""
+
+
+class BombError(SchemError):
+    """Inflates past the limit (a decompression bomb)."""
+
+
+class Cancelled(Exception):
+    """The progress callback asked to stop."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,27 +54,33 @@ class Limits:
 
 # ---------------------------------------------------------------- gzip / NBT
 
-def decompress(data: bytes, limit: int) -> bytes:
-    """gzip, at most ``limit`` bytes out (a small file may expand enormously: checked while inflating)."""
+def decompress(data: bytes, limit: int, progress: Callable[[int, int], bool | None] | None = None) -> bytes:
+    """gzip, at most ``limit`` bytes out (a small file may expand enormously: checked while inflating).
+    ``progress(read, inflated)`` after each step (compressed bytes read, bytes out); returning False stops
+    (Cancelled)."""
     if not data.startswith(GZIP_MAGIC):
         raise SchemError("不是 gzip 压缩的结构文件")
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
     out = bytearray()
     view = memoryview(data)
-    step = 1 << 20
+    step = 1 << 18
+    out_step = 8 << 20
     try:
         for start in range(0, len(view), step):
             chunk = view[start:start + step]
+            end = start + len(chunk)
             while chunk:
-                out += inflater.decompress(chunk, limit + 1 - len(out))
-                if len(out) > limit:
-                    raise SchemError(f"解压后超过 {limit // 1024 // 1024} MB（可能是压缩炸弹）")
+                out += inflater.decompress(chunk, min(out_step, limit + 1 - len(out)))
                 chunk = inflater.unconsumed_tail
+                if progress is not None and progress(end - len(chunk), len(out)) is False:
+                    raise Cancelled()
+                if len(out) > limit:
+                    raise BombError(f"解压后超过 {limit // 1024 // 1024} MB（可能是压缩炸弹）")
         out += inflater.flush()
     except zlib.error as error:
         raise SchemError("gzip 数据损坏") from error
     if len(out) > limit:
-        raise SchemError(f"解压后超过 {limit // 1024 // 1024} MB（可能是压缩炸弹）")
+        raise BombError(f"解压后超过 {limit // 1024 // 1024} MB（可能是压缩炸弹）")
     if not inflater.eof:
         raise SchemError("gzip 数据不完整")
     return bytes(out)
@@ -224,6 +239,7 @@ class Report:
     preview: bool
     danger: list[str] = field(default_factory=list)     # refused for players without OP
     notes: list[str] = field(default_factory=list)      # shown, not refused
+    ids: frozenset[str] = frozenset()                   # block ids in the palette (not sent)
 
     def json(self) -> dict[str, Any]:
         return {"format": self.format, "version": self.version, "dataVersion": self.data_version, "game": self.game,
@@ -243,21 +259,6 @@ def _triple(value: Any) -> tuple[int, int, int] | None:
     return None
 
 
-def _strings(value: Any, depth: int = 0):
-    """Every string in an NBT value (for click-event commands hidden in signs, books, item names…)."""
-    if depth > 40:
-        return
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for key, inner in value.items():
-            yield key
-            yield from _strings(inner, depth + 1)
-    elif isinstance(value, list):
-        for inner in value:
-            yield from _strings(inner, depth + 1)
-
-
 def _id(entry: dict[str, Any]) -> str:
     raw = entry.get("Id", entry.get("id", ""))
     return raw if isinstance(raw, str) else ""
@@ -268,11 +269,12 @@ def _block_id(state: str) -> str:
     return base if ":" in base else f"minecraft:{base}"
 
 
-def inspect(data: bytes, limits: Limits = Limits()) -> Report:
-    """Checks a whole file (gzip, NBT, layout, limits) and reports what is in it. SchemError when refused."""
+def inspect(data: bytes, limits: Limits = Limits(), progress: Callable[[int, int], bool | None] | None = None) -> Report:
+    """Checks a whole file (gzip, NBT, layout, limits) and reports what is in it. SchemError when refused
+    (BombError: inflates past the limit). progress: see decompress."""
     if len(data) > limits.max_file:
         raise SchemError(f"文件超过 {limits.max_file // 1024 // 1024} MB")
-    _name, root = read_nbt(decompress(data, limits.max_raw), limits)
+    _name, root = read_nbt(decompress(data, limits.max_raw, progress), limits)
     body = root.get("Schematic") if isinstance(root.get("Schematic"), dict) else root
     version = _int(body.get("Version"), 0)
     if "Blocks" in body and isinstance(body.get("Blocks"), bytes):
@@ -346,6 +348,7 @@ def _meta(meta: dict[str, Any], worldedit: dict[str, Any]) -> dict[str, Any]:
 
 def _scan(report: Report, palette: dict[str, int], block_entities: list[Any], entities: list[Any]) -> None:
     ids = {_block_id(state) for state in palette}
+    report.ids = frozenset(ids)
     commands = sorted(ids & COMMAND_BLOCKS)
     if commands:
         report.danger.append("含有命令方块：" + "、".join(commands))
@@ -363,16 +366,64 @@ def _scan(report: Report, palette: dict[str, int], block_entities: list[Any], en
     for entry in [*block_entities, *entities]:
         if not isinstance(entry, dict):
             continue
-        for text in _strings(entry):
-            if text == "Command":
-                commands_in_data += 1
-            elif _CLICK.search(text):
-                clicks += 1
-                break
+        commands_in_data += _commands(entry)
+        if click_commands(entry):
+            clicks += 1
     if clicks:
         report.danger.append(f"有 {clicks} 处点击后执行命令的文字（告示牌、书、物品名等）")
     if commands_in_data and not commands:
         report.danger.append("方块或实体数据里写有命令")
+
+
+def _live_click(event: Any) -> bool:
+    return (isinstance(event, dict) and str(event.get("action", "")).lower() == "run_command"
+            and any(isinstance(event.get(k), str) and event.get(k) for k in ("value", "command")))
+
+
+def _json_clicks(value: Any, depth: int = 0) -> bool:
+    if depth > 40:
+        return False
+    if isinstance(value, list):
+        return any(_json_clicks(v, depth + 1) for v in value)
+    if isinstance(value, dict):
+        if _live_click(value.get("clickEvent")) or _live_click(value.get("click_event")):
+            return True
+        return any(_json_clicks(v, depth + 1) for v in value.values())
+    return False
+
+
+def click_commands(value: Any, depth: int = 0) -> bool:
+    """Whether a click event that runs a (non-empty) command is in an NBT value: text components as JSON
+    strings, as NBT (1.21.5+), or anything else mentioning run_command that is not JSON."""
+    if depth > 40:
+        return False
+    if isinstance(value, str):
+        if not _CLICK.search(value):
+            return False
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return True
+        return _json_clicks(parsed) if isinstance(parsed, (dict, list)) else True
+    if isinstance(value, dict):
+        if _live_click(value):
+            return True
+        return any(click_commands(inner, depth + 1) for key, inner in value.items() if key != "action")
+    if isinstance(value, list):
+        return any(click_commands(inner, depth + 1) for inner in value)
+    return False
+
+
+def _commands(value: Any, depth: int = 0) -> int:
+    """Non-empty Command fields (command blocks and their minecarts)."""
+    if depth > 40:
+        return 0
+    if isinstance(value, dict):
+        return sum(1 if key == "Command" and isinstance(inner, str) and inner else _commands(inner, depth + 1)
+                   for key, inner in value.items())
+    if isinstance(value, list):
+        return sum(_commands(inner, depth + 1) for inner in value)
+    return 0
 
 
 def _mcedit(body: dict[str, Any], limits: Limits) -> Report:

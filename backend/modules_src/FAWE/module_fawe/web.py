@@ -10,6 +10,12 @@ they are online (remembered for when they are not). Other players' libraries and
 Uploads are checked here (gzip / NBT limits, layout, command blocks and click commands) before the plugin writes
 them; quotas: the stricter of the website's (per player) and FAWE's own per-player limits, checked again by the
 plugin. Refused uploads that look deliberate are recorded silently as alerts for that server's OPs and owners.
+
+1.2: an upload is a job the page follows (``GET upload/job``: how far inflating got). Players without OP: what
+they may not place (command blocks, bedrock…, click commands) is taken out and the rest saved, silently reported
+(``command_policy: strip``). A file inflating past ``max_raw_mb``: inflating stops, OPs / owners are told, the
+player and every IP they used are locked out of uploading (only owners lift it) and the page keeps showing a
+growing count; later uploads only hear that the file queue is busy.
 """
 from __future__ import annotations
 
@@ -23,19 +29,34 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .edit import EditError, apply, parse_plan
-from .schem import Report, SchemError, inspect
+from .edit import EditError, apply, parse_plan, strip_plan
+from .schem import BombError, Report, SchemError, inspect
 
 if TYPE_CHECKING:
     from .module import FaweModule
 
 _BRIDGE = "MatrixChatBridge"
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+BLOCK_ID = re.compile(r"[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}")
 SEGMENT = re.compile(r"[^\\/:*?\"<>|\x00-\x1f\x7f]{1,64}")
 CHUNK = 32 * 1024
 CACHE_BYTES = 128 * 1024 * 1024
 ALERT_KINDS = {"bomb": "可疑文件（压缩炸弹 / 结构损坏）", "commands": "上传含命令的结构被拒绝",
-               "forged": "越权或伪造的请求", "flood": "短时间内多次上传被拒绝"}
+               "forged": "越权或伪造的请求", "flood": "短时间内多次上传被拒绝",
+               "stripped": "上传含越权内容（已去掉，只保存了合法的部分）",
+               "locked": "压缩炸弹：已停止解压，锁定这位玩家和他的 IP 的上传"}
+COMMAND_ENTITIES = frozenset({"minecraft:command_block_minecart"})
+BUSY = "服务器文件处理队列正忙，请稍后再试"
+JOB_SECONDS = 6 * 3600
+
+
+class _Bomb(Exception):
+    """Inflating went past the limit (the upload job then pretends to go on)."""
+
+    def __init__(self, read: int, inflated: int):
+        super().__init__("bomb")
+        self.read = read
+        self.inflated = inflated
 
 
 def file_name(name: str, sub_folders: bool = True) -> str:
@@ -75,6 +96,9 @@ class FaweWeb:
         self._refused: dict[str, deque[float]] = {}
         self._info: dict[str, tuple[float, dict[str, Any]]] = {}
         self._registries: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._jobs: dict[str, dict[str, Any]] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._ips_seen: dict[tuple[str, str], float] = {}
 
     @property
     def version(self) -> str:
@@ -118,10 +142,19 @@ class FaweWeb:
         visible = [s for s in servers if viewer.server_op(s["id"])]
         return {"servers": visible, "owner": viewer.is_owner, "manageQuotas": self._can_quota(viewer),
                 "defaultQuota": self.store.default_quota(), "quotas": self.store.quotas(),
-                "alerts": self._alerts(viewer), "kinds": ALERT_KINDS, "options": {
+                "alerts": self._alerts(viewer), "kinds": ALERT_KINDS, "locks": self._locks(viewer), "options": {
                     "maxFileMb": self.module.options.max_file_mb, "maxRawMb": self.module.options.max_raw_mb,
                     "maxVolume": self.module.options.max_volume, "refuseCommands": self.module.options.refuse_commands,
+                    "commandPolicy": self.module.options.command_policy,
+                    "stripBlocks": sorted(self.module.options.strip_blocks),
                     "uploadsPerHour": self.module.options.uploads_per_hour}}
+
+    def _locks(self, viewer: Any) -> list[dict[str, Any]]:
+        """Upload locks: owners see all, OPs those from their servers without the IPs (only owners lift them)."""
+        locks = self.store.locks()
+        if viewer.is_owner:
+            return locks
+        return [{**lock, "ips": [], "ipCount": len(lock["ips"])} for lock in locks if viewer.server_op(lock["server"])]
 
     def _can_quota(self, viewer: Any) -> bool:
         can = getattr(viewer, "can", None)
@@ -138,6 +171,7 @@ class FaweWeb:
                      query: dict[str, str]) -> Any:
         if viewer.guest:
             raise self._error(403, "游客不能使用结构文件库")
+        self._seen(viewer)
         route = (method, path)
         try:
             if route == ("GET", "status"):
@@ -155,6 +189,14 @@ class FaweWeb:
                 return await self._file_info(viewer, query)
             if route == ("POST", "upload"):
                 return await self._upload(viewer, data, query)
+            if route == ("GET", "job"):
+                return self._job(viewer, query)
+            if route == ("DELETE", "job"):
+                return self._cancel_job(viewer, query)
+            if route == ("POST", "textures"):
+                return await self._textures(viewer, data, query)
+            if route == ("POST", "locks/remove"):
+                return self._unlock(viewer, data)
             if route == ("GET", "registry"):
                 return await self._registry(self._server(query, edit=True))
             if route == ("POST", "edit"):
@@ -225,6 +267,163 @@ class FaweWeb:
 
     def _quota(self, name: str) -> dict[str, int]:
         return self.store.quota(name)
+
+    # ------------------------------------------------------------ IPs and upload locks (1.2)
+
+    def _seen(self, viewer: Any) -> None:
+        """Remembers which IPs a player used the library from (written at most once an hour per IP)."""
+        ip = str(getattr(viewer, "ip", "") or "")
+        key = (viewer.name.casefold(), ip)
+        now = time.monotonic()
+        if ip and now - self._ips_seen.get(key, -1e9) > 3600:
+            self._ips_seen[key] = now
+            self.store.record_ip(viewer.name, ip)
+
+    def _known_ips(self, viewer: Any) -> list[str]:
+        ips = [str(getattr(viewer, "ip", "") or "")] + self.store.ips(viewer.name)
+        known = getattr(self._website(), "known_ips", None)     # module_MCwebsite 2.12.0-beta.11+: logins
+        if callable(known):
+            try:
+                ips += [str(ip) for ip in known(viewer.name)]
+            except Exception:
+                self.module.context.logger.debug("读取 %s 的登录 IP 失败", viewer.name, exc_info=True)
+        return list(dict.fromkeys(ip for ip in ips if ip))
+
+    def _check_lock(self, viewer: Any) -> None:
+        """Locked players and IPs only hear that the queue is busy (not that they were caught)."""
+        if viewer.is_owner:
+            return
+        if self.store.locked(viewer.name, str(getattr(viewer, "ip", "") or "")) is not None:
+            raise self._error(503, BUSY)
+
+    def _lock_bomb(self, viewer: Any, server: str, name: str, size: int, read: int, inflated: int) -> None:
+        detail = {"file": name, "size": size, "inflatedMb": inflated // (1024 * 1024),
+                  "limitMb": self.module.options.max_raw_mb}
+        if viewer.is_owner:     # an owner is not locked out of their own website
+            self._alert(viewer, server, "bomb", detail)
+            return
+        ips = self._known_ips(viewer)
+        self.store.lock(viewer.name, ips, server, "bomb", detail)
+        self._alert(viewer, server, "locked", {**detail, "ips": ips})
+
+    def _unlock(self, viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
+        if not viewer.is_owner:
+            raise self._error(403, "只有 owner 可以解除上传锁定")
+        lock_id = data.get("id")
+        if isinstance(lock_id, bool) or not isinstance(lock_id, int):
+            raise self._error(400, "锁定无效")
+        if self.store.unlock(lock_id):
+            self._audit(viewer, "fawe.unlock", target=str(lock_id))
+        return {"ok": True, "locks": self._locks(viewer)}
+
+    # ------------------------------------------------------------ upload jobs (1.2)
+
+    def _job(self, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+        self._expire_jobs()
+        job = self._jobs.get(query.get("id", ""))
+        if job is None or job["player"] != viewer.name.casefold():
+            raise self._error(503, BUSY)
+        if job.get("fake"):
+            # inflating "goes on": a count that keeps growing, a share that creeps towards (never reaches) the end
+            fake = job["fake"]
+            elapsed = max(0.0, time.monotonic() - fake["at"])
+            share = fake["share"] + (0.995 - fake["share"]) * (1 - 2.718281828 ** (-elapsed / 900))
+            return {"state": "inflate", "read": int(job["total"] * share), "total": job["total"],
+                    "inflated": fake["inflated"] + int(elapsed * fake["rate"])}
+        answer = {"state": job["state"], "read": job["read"], "total": job["total"], "inflated": job["inflated"],
+                  "kind": job["kind"]}
+        if job["state"] == "done":
+            answer["result"] = job["result"]
+        elif job["state"] == "error":
+            answer["error"] = job["error"]
+            answer["status"] = job["status"]
+        return answer
+
+    def _cancel_job(self, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+        job = self._jobs.get(query.get("id", ""))
+        if job is not None and job["player"] == viewer.name.casefold() and job["kind"] == "textures":
+            job["cancel"] = True
+            task = job.get("task")
+            if task is not None and job["state"] == "download":
+                task.cancel()
+        return {"ok": True}
+
+    def _expire_jobs(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, job in self._jobs.items() if now - job["started"] > JOB_SECONDS]:
+            del self._jobs[key]
+
+    def _start_job(self, viewer: Any, size: int, work: Any, kind: str = "upload") -> dict[str, Any]:
+        self._expire_jobs()
+        running = [j for j in self._jobs.values() if j["player"] == viewer.name.casefold() and j["kind"] == kind
+                   and j["state"] in ("inflate", "check", "save", "download", "resolve") and not j.get("fake")]
+        if len(running) >= 3:
+            raise self._error(429, "同时进行的任务太多，请稍后再试")
+        key = base64.urlsafe_b64encode(hashlib.sha256(f"{time.time_ns()}{id(work)}{viewer.name}".encode()
+                                                      + bytes(8)).digest()[:12]).decode()
+        job = {"player": viewer.name.casefold(), "state": "inflate" if kind == "upload" else "resolve", "read": 0,
+               "total": size, "inflated": 0, "started": time.monotonic(), "result": None, "error": "", "status": 0,
+               "kind": kind}
+
+        async def run() -> None:
+            try:
+                job["result"] = await work(job)
+                job["state"] = "done"
+            except asyncio.CancelledError:
+                job["state"] = "cancelled"
+            except _Bomb as bomb:
+                job["fake"] = {"at": time.monotonic(), "inflated": bomb.inflated, "rate": 23 * 1024 * 1024,
+                               "share": min(0.95, bomb.read / max(1, job["total"]))}
+            except Exception as error:     # noqa: BLE001 — shown to the player like a refused request
+                if job.get("cancel"):
+                    job["state"] = "cancelled"
+                    return
+                job["state"] = "error"
+                job["status"] = int(getattr(error, "status", 0) or 400)
+                job["error"] = str(getattr(error, "message", "") or error) or "上传失败"
+                if not hasattr(error, "status") and not isinstance(error, LookupError):
+                    self.module.context.logger.warning("结构文件上传失败", exc_info=True)
+
+        task = asyncio.create_task(run())
+        job["task"] = task
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        self._jobs[key] = job
+        return {"job": key, "total": size}
+
+    # ------------------------------------------------------------ textured preview (1.2, module_MCwebsite 2.11.0-beta.10+)
+
+    async def _textures(self, viewer: Any, data: dict[str, Any], query: dict[str, str]) -> dict[str, Any]:
+        """The faces of a schematic's blocks in this server's resource packs (over vanilla), as an atlas; a job
+        the page follows (downloading the textures may take a while) and may cancel."""
+        server = self._server(query)
+        helper = getattr(self._website(), "block_textures", None)
+        if not callable(helper):
+            raise self._error(409, "需要 module_MCwebsite 2.11.0-beta.10+ 才能用材质包渲染")
+        blocks = data.get("blocks")
+        if (not isinstance(blocks, list) or not blocks or len(blocks) > 5000
+                or not all(isinstance(b, str) and BLOCK_ID.fullmatch(b) for b in blocks)):
+            raise self._error(400, "方块列表无效")
+        ids = sorted(set(blocks))
+
+        async def work(job: dict[str, Any]) -> dict[str, Any]:
+            def progress(done: int, total: int) -> bool:
+                job["state"], job["read"], job["total"] = "resolve", done, total
+                return not job.get("cancel")
+            for _ in range(300):        # downloading the client jar / packs: up to 10 minutes
+                answer = await helper(server, ids, progress)
+                status = answer.get("status")
+                if status == "就绪":
+                    return {"tile": answer["tile"], "columns": answer["columns"], "rows": answer["rows"],
+                            "png": base64.b64encode(answer["png"]).decode(), "blocks": answer["blocks"],
+                            "missing": answer["missing"], "packs": answer.get("packs") or [],
+                            "version": answer.get("version", "")}
+                if status == "失败":
+                    raise self._error(502, f"材质不可用：{answer.get('error') or '下载失败'}")
+                job["state"] = "download"
+                await asyncio.sleep(2)
+            raise self._error(504, "材质下载太久，请稍后再试")
+        return self._start_job(viewer, len(ids), work, kind="textures")
 
     # ------------------------------------------------------------ reading
 
@@ -354,32 +553,57 @@ class FaweWeb:
             name = file_name(raw_name, sub_folders=False)
         except ValueError as error:
             raise self._error(400, str(error)) from error
+        self._check_lock(viewer)
         self._rate(viewer)
         answer = await self.module.request(server, "fawe.access", target)
         abilities = self._abilities(viewer, server, own, answer)
         if not abilities["upload"]:
             raise self._denied(abilities, "上传")
         overwrite = query.get("overwrite") in ("1", "true")
-        return await self._save(viewer, server, target, answer, name, body, overwrite)
+        if query.get("job") not in ("1", "true"):     # an older page: answered when done
+            return await self._save(viewer, server, target, answer, name, body, overwrite)
+
+        async def work(job: dict[str, Any]) -> dict[str, Any]:
+            return await self._save(viewer, server, target, answer, name, body, overwrite, job=job)
+        return self._start_job(viewer, len(body), work)
 
     async def _save(self, viewer: Any, server: str, target: dict[str, Any], answer: dict[str, Any], name: str,
-                    body: bytes, overwrite: bool, edited: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Checks a file (the same for uploads and edited files) and writes it through the plugin."""
+                    body: bytes, overwrite: bool, edited: dict[str, Any] | None = None,
+                    job: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Checks a file (the same for uploads and edited files) and writes it through the plugin. job: an
+        upload job (how far inflating got)."""
+        progress = None
+        if job is not None:
+            def progress(read: int, inflated: int) -> None:
+                job["read"], job["inflated"] = read, inflated
         try:
-            report: Report = await asyncio.to_thread(inspect, body, self.module.options.limits)
+            report: Report = await asyncio.to_thread(inspect, body, self.module.options.limits, progress)
         except SchemError as error:
             if edited is not None:
                 raise self._error(400, f"改好的文件没有通过检查：{error}") from error
+            if isinstance(error, BombError) and job is not None:
+                self._lock_bomb(viewer, server, name, len(body), job["read"], job["inflated"])
+                raise _Bomb(job["read"], job["inflated"]) from error
             self._refused_upload(viewer, server, {"file": name, "reason": str(error)})
             if "压缩炸弹" in str(error) or "NBT" in str(error):
                 self._alert(viewer, server, "bomb", {"file": name, "size": len(body), "reason": str(error)})
             raise self._error(400, f"文件没有通过检查：{error}") from error
-        if report.danger and self.module.options.refuse_commands and not viewer.server_op(server):
-            self._refused_upload(viewer, server, {"file": name, "reason": "；".join(report.danger)})
-            self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": report.danger,
-                                                     **({"editedFrom": edited["editedFrom"]} if edited else {})})
-            hint = "（可以在编辑里把这些方块换成别的、或删除这些实体）" if edited is not None else ""
-            raise self._error(403, "文件含有命令（" + "；".join(report.danger) + "），只有本服 OP 可以上传" + hint)
+        if job is not None:
+            job["state"] = "check"
+        stripped: dict[str, Any] | None = None
+        policy = self.module.options.command_policy
+        strip = report.ids & self.module.options.strip_blocks
+        if policy != "allow" and not viewer.server_op(server) and (report.danger or strip):
+            if policy == "strip" and report.format != "mcedit":
+                body, report, stripped = await self._strip(viewer, server, name, body, report, strip, edited)
+            elif report.danger:
+                self._refused_upload(viewer, server, {"file": name, "reason": "；".join(report.danger)})
+                self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": report.danger,
+                                                         **({"editedFrom": edited["editedFrom"]} if edited else {})})
+                hint = "（可以在编辑里把这些方块换成别的、或删除这些实体）" if edited is not None else ""
+                raise self._error(403, "文件含有命令（" + "；".join(report.danger) + "），只有本服 OP 可以上传" + hint)
+        if job is not None:
+            job["state"] = "save"
         owner_name = answer.get("name") or viewer.name
         quota = self._quota(owner_name)
         begin = await self.module.request(server, "fawe.write.begin", {
@@ -399,8 +623,30 @@ class FaweWeb:
             raise
         self._audit(viewer, "fawe.upload", target=f"{server}:{owner_name}:{name}",
                     detail={"size": len(body), "format": report.format, "blocks": report.volume,
-                            **({"danger": report.danger} if report.danger else {}), **(edited or {})})
+                            **({"danger": report.danger} if report.danger else {}),
+                            **({"stripped": stripped} if stripped else {}), **(edited or {})})
         return {"ok": True, "name": done.get("name", name), "usage": done.get("usage"), "report": report.json()}
+
+    async def _strip(self, viewer: Any, server: str, name: str, body: bytes, report: Report, strip: frozenset[str],
+                     edited: dict[str, Any] | None) -> tuple[bytes, Report, dict[str, Any]]:
+        """Takes out what a player without OP may not place and keeps the rest; reported silently."""
+        limits = self.module.options.limits
+        try:
+            cleaned, summary = await asyncio.to_thread(partial(apply, clean_commands=True), body,
+                                                       strip_plan(report.ids, strip, COMMAND_ENTITIES), limits)
+            checked: Report = await asyncio.to_thread(inspect, cleaned, limits)
+        except (EditError, SchemError) as error:     # cannot be cleaned here (very large palettes): refused
+            self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": report.danger,
+                                                     "blocks": sorted(strip), "reason": str(error)})
+            raise self._error(403, "文件含有本服不允许放置的内容，只有本服 OP 可以上传") from error
+        if checked.danger:
+            self._alert(viewer, server, "commands", {"file": name, "size": len(body), "danger": checked.danger})
+            raise self._error(403, "文件含有命令（" + "；".join(checked.danger) + "），只有本服 OP 可以上传")
+        detail = {"blocks": sorted(strip), "cells": summary.blocks, "entities": summary.entities,
+                  "blockEntities": summary.block_entities, "commands": summary.commands}
+        self._alert(viewer, server, "stripped", {"file": name, "size": len(body), "danger": report.danger, **detail,
+                                                 **({"editedFrom": edited["editedFrom"]} if edited else {})})
+        return cleaned, checked, detail
 
     # ------------------------------------------------------------ editing (2.12.0-beta.10+ plugins)
 
@@ -432,6 +678,7 @@ class FaweWeb:
             raise self._error(400, "没有要修改的内容")
         overwrite = bool(data.get("overwrite"))
         target, dest_own = (({"player": viewer.name}, True) if source.get("shared") else (source, own))
+        self._check_lock(viewer)
         self._rate(viewer)
         answer = await self.module.request(server, "fawe.access", target)
         abilities = self._abilities(viewer, server, dest_own, answer)

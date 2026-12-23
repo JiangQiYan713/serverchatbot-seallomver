@@ -201,6 +201,54 @@ class WebsiteAPI:
             return {}
         return {"key": str(assets.key or ""), "status": str(assets.info().get("status", ""))}
 
+    async def block_textures(self, server_id: str, block_ids: list[str],
+                             progress: Callable[[int, int], bool | None] | None = None) -> dict[str, Any]:
+        """2.11.0-beta.10: the faces of these blocks in the server's resource packs over vanilla (see
+        inventory/icons/blocks.py), for module_FAWE's textured 3D preview. ``{status}`` while the textures are
+        still being downloaded (``{status: "失败", error}`` when they cannot be), else ``{status: "就绪", tile,
+        columns, rows, png, blocks, missing, packs}``. progress(done, total) runs in a worker thread; returning
+        False stops it (ValueError)."""
+        app = self._app
+        if app is None or not hasattr(app, "_assets_for") or not hasattr(app, "_overview_data"):
+            return {"status": "失败", "error": "网页模块不支持"}
+        server = app.server_for(server_id)
+        overview = await app._overview_data(server)
+        if overview is None:
+            return {"status": "失败", "error": "服务器没有回应"}
+        assets = await app._assets_for(server, overview[1])
+        info = assets.info()
+        if not assets.ready():
+            return {"status": str(info.get("status", "")), "error": str(info.get("error", ""))}
+        from ..inventory.icons.blocks import block_atlas
+
+        def run() -> dict[str, Any]:
+            with assets._render_lock:
+                renderer = assets._renderer
+                if renderer is None:
+                    raise ValueError("材质还没有准备好")
+                renderer.layers.tick = 0
+                return block_atlas(renderer.layers, block_ids, progress)
+
+        result = await asyncio.to_thread(run)
+        return {"status": "就绪", **result, "packs": list(info.get("packs") or []),
+                "version": str(info.get("version", ""))}
+
+    def known_ips(self, name: str, days: float = 90) -> list[str]:
+        """2.11.0-beta.10: IPs the player logged in from or had sessions from (newest first, at most 100), e.g. for
+        module_FAWE locking a decompression-bomb uploader's IPs out of uploading."""
+        store = getattr(self._app, "store", None) if self._app is not None else None
+        connection = getattr(store, "_connection", None)
+        if connection is None:
+            return []
+        import time
+        since = time.time() - days * 86400
+        rows = connection.execute(
+            "SELECT ip, MAX(at) AS last FROM (SELECT ip, at FROM login_events WHERE account = ? AND ok = 1 AND at >= ? "
+            "UNION ALL SELECT ip, last_seen AS at FROM sessions WHERE name = ? COLLATE NOCASE AND last_seen >= ?) "
+            "WHERE ip != '' GROUP BY ip ORDER BY last DESC LIMIT 100",
+            (name.casefold(), since, name, since)).fetchall()
+        return [str(row[0]) for row in rows]
+
     def owners(self) -> frozenset[str]:
         """Case-folded owner IDs (``owner id add``), elevated or not."""
         return self._owners()

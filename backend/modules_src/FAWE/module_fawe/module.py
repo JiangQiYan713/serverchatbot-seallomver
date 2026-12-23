@@ -14,6 +14,13 @@ from .store import FaweStore
 FEATURE = "fawe_files"          # 2.12.0-beta.9+ plugins answer fawe.*
 EDIT_FEATURE = "fawe_edit"      # 2.12.0-beta.10+: fawe.registry / fawe.validate (checking edited files)
 PLUGIN = "FastAsyncWorldEdit"
+POLICIES = ("strip", "refuse", "allow")
+# 1.2: what players without OP may not put into the world through an upload (become air)
+STRIP_BLOCKS = ("minecraft:command_block", "minecraft:chain_command_block", "minecraft:repeating_command_block",
+                "minecraft:structure_block", "minecraft:jigsaw", "minecraft:bedrock", "minecraft:barrier",
+                "minecraft:light", "minecraft:structure_void", "minecraft:end_portal_frame", "minecraft:end_portal",
+                "minecraft:end_gateway", "minecraft:reinforced_deepslate", "minecraft:budding_amethyst",
+                "minecraft:spawner", "minecraft:trial_spawner", "minecraft:vault")
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,8 +28,15 @@ class FaweOptions:
     max_file_mb: int = 20
     max_raw_mb: int = 256
     max_volume: int = 64_000_000
-    refuse_commands: bool = True      # players without OP may not upload command blocks / click commands
+    # players without OP: strip (1.2, default: command blocks, bedrock… become air, click commands are emptied,
+    # the rest is saved, OPs / owners are told silently) / refuse (the whole file) / allow
+    command_policy: str = "strip"
     uploads_per_hour: int = 30
+    strip_blocks: frozenset[str] = frozenset(STRIP_BLOCKS)
+
+    @property
+    def refuse_commands(self) -> bool:
+        return self.command_policy != "allow"
 
     @property
     def limits(self) -> Limits:
@@ -42,10 +56,17 @@ class FaweOptions:
         refuse = upload.get("refuse_commands", True)
         if not isinstance(refuse, bool):
             raise ValueError("upload.refuse_commands 必须是 true / false")
+        policy = upload.get("command_policy", "strip" if refuse else "allow")
+        if policy not in POLICIES:
+            raise ValueError("upload.command_policy 必须是 strip / refuse / allow")
+        strip = upload.get("strip_blocks", list(STRIP_BLOCKS))
+        if not isinstance(strip, list) or not all(isinstance(b, str) and b.strip() for b in strip) or len(strip) > 500:
+            raise ValueError("upload.strip_blocks 必须是方块 ID 的列表")
+        blocks = frozenset(b.strip().lower() if ":" in b else f"minecraft:{b.strip().lower()}" for b in strip)
         # 64 MB: the most the plugin accepts per file
         return cls(number("max_file_mb", 20, 1, 64), number("max_raw_mb", 256, 16, 2048),
-                   number("max_volume", 64_000_000, 1000, 1_000_000_000), refuse,
-                   number("uploads_per_hour", 30, 1, 10_000))
+                   number("max_volume", 64_000_000, 1000, 1_000_000_000), policy,
+                   number("uploads_per_hour", 30, 1, 10_000), blocks)
 
 
 class FaweModule(BridgeModule):

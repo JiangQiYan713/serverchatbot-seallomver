@@ -1,5 +1,6 @@
 """fawe.db (the module's data folder): the website's upload quotas, what the plugin last said about a player's
-permissions (for when they are offline) and the security alerts for OPs / owners."""
+permissions (for when they are offline), the security alerts for OPs / owners, the IPs players used the
+library from, and upload locks (1.2: after a decompression bomb; only owners lift them)."""
 from __future__ import annotations
 
 import json
@@ -20,6 +21,12 @@ CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, server TEXT NOT NULL, player TEXT NOT NULL,
     kind TEXT NOT NULL, detail TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '', seen INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS alerts_server ON alerts(server, at);
+CREATE TABLE IF NOT EXISTS seen_ips (
+    name_key TEXT NOT NULL, ip TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (name_key, ip));
+CREATE TABLE IF NOT EXISTS locks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, player TEXT NOT NULL, server TEXT NOT NULL,
+    reason TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lock_keys (key TEXT PRIMARY KEY, lock_id INTEGER NOT NULL, at REAL NOT NULL);
 """
 
 # the website's default quota per player and library (-1 = only FAWE's own limit)
@@ -134,3 +141,59 @@ class FaweStore:
     def delete_alert(self, alert_id: int) -> None:
         self.db.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
         self.db.commit()
+
+    # ------------------------------------------------------------ IPs and upload locks (1.2)
+
+    def record_ip(self, name: str, ip: str) -> None:
+        if not ip:
+            return
+        self.db.execute("INSERT INTO seen_ips (name_key, ip, at) VALUES (?, ?, ?) "
+                        "ON CONFLICT(name_key, ip) DO UPDATE SET at = excluded.at", (name.casefold(), ip, time.time()))
+        self.db.commit()
+
+    def ips(self, name: str, days: float = 90) -> list[str]:
+        rows = self.db.execute("SELECT ip FROM seen_ips WHERE name_key = ? AND at >= ? ORDER BY at DESC LIMIT 100",
+                               (name.casefold(), time.time() - days * 86400)).fetchall()
+        return [r["ip"] for r in rows]
+
+    def lock(self, player: str, ips: list[str], server: str, reason: str, detail: dict[str, Any]) -> int:
+        """Locks a player and their IPs out of uploading (one lock; keys already locked stay with their lock)."""
+        now = time.time()
+        cursor = self.db.execute("INSERT INTO locks (at, player, server, reason, detail) VALUES (?, ?, ?, ?, ?)",
+                                 (now, player, server, reason, json.dumps(detail, ensure_ascii=False)))
+        lock_id = int(cursor.lastrowid)
+        for key in [f"u:{player.casefold()}", *(f"i:{ip}" for ip in ips if ip)]:
+            self.db.execute("INSERT OR IGNORE INTO lock_keys (key, lock_id, at) VALUES (?, ?, ?)", (key, lock_id, now))
+        self.db.commit()
+        return lock_id
+
+    def locked(self, name: str, ip: str) -> int | None:
+        """The lock that stops this player / IP, if any; a locked player's new IP joins their lock."""
+        keys = [f"u:{name.casefold()}"] + ([f"i:{ip}"] if ip else [])
+        rows = self.db.execute(f"SELECT key, lock_id FROM lock_keys WHERE key IN ({','.join('?' * len(keys))})",
+                               keys).fetchall()
+        if not rows:
+            return None
+        found = {r["key"]: r["lock_id"] for r in rows}
+        lock_id = found.get(keys[0]) or next(iter(found.values()))
+        if keys[0] in found and ip and f"i:{ip}" not in found:
+            self.db.execute("INSERT OR IGNORE INTO lock_keys (key, lock_id, at) VALUES (?, ?, ?)",
+                            (f"i:{ip}", lock_id, time.time()))
+            self.db.commit()
+        return int(lock_id)
+
+    def locks(self) -> list[dict[str, Any]]:
+        result = []
+        for row in self.db.execute("SELECT * FROM locks ORDER BY id DESC").fetchall():
+            keys = [r["key"] for r in self.db.execute("SELECT key FROM lock_keys WHERE lock_id = ? ORDER BY at",
+                                                       (row["id"],)).fetchall()]
+            result.append({"id": row["id"], "at": row["at"], "player": row["player"], "server": row["server"],
+                           "reason": row["reason"], "detail": json.loads(row["detail"]),
+                           "ips": [k[2:] for k in keys if k.startswith("i:")]})
+        return result
+
+    def unlock(self, lock_id: int) -> bool:
+        self.db.execute("DELETE FROM lock_keys WHERE lock_id = ?", (lock_id,))
+        cursor = self.db.execute("DELETE FROM locks WHERE id = ?", (lock_id,))
+        self.db.commit()
+        return cursor.rowcount > 0

@@ -1,6 +1,7 @@
 """module_FAWE 1.0.0 (2.12.0-beta.9): checking uploaded schematics (gzip / NBT limits, Sponge v2 / v3 layouts,
 command content) and the website's schematic libraries (permissions, quotas, owners, silent alerts)."""
 # ruff: noqa: I001
+import asyncio
 import gzip
 import json
 import struct
@@ -70,7 +71,7 @@ def varints(values):
 
 
 def v3(size=(3, 2, 4), palette=None, blocks=None, origin=(100, 64, -20), offset=(-1, 0, -2), block_entities=(),
-       entities=()):
+       entities=(), biomes=None):
     palette = palette or {"minecraft:air": 0, "minecraft:stone": 1, "minecraft:oak_planks": 2}
     w, h, length = size
     blocks = blocks if blocks is not None else [(i % 3) for i in range(w * h * length)]
@@ -80,7 +81,8 @@ def v3(size=(3, 2, 4), palette=None, blocks=None, origin=(100, 64, -20), offset=
         "Metadata": {"Name": "house", "Author": "Steve", "Date": ("long", 1_766_000_000_000),
                      "WorldEdit": {"Origin": ("ints", list(origin)), "Version": "2.16.3", "EditingPlatform": "bukkit"}},
         "Blocks": {"Palette": palette, "Data": ("bytes", varints(blocks)), "BlockEntities": list(block_entities)},
-        "Biomes": {"Palette": {"minecraft:plains": 0}, "Data": ("bytes", bytes(w * h * length))},
+        "Biomes": ({"Palette": biomes[0], "Data": ("bytes", varints(biomes[1]))} if biomes else
+                   {"Palette": {"minecraft:plains": 0}, "Data": ("bytes", bytes(w * h * length))}),
         "Entities": list(entities)}})
 
 
@@ -398,6 +400,57 @@ class FaweMinecraft(social_tests.SocialMinecraft):
         raise self.RequestError("未知请求 " + action)
 
 
+class StripTest(unittest.TestCase):
+    def test_strip_keeps_the_rest(self) -> None:
+        sign = {"Id": "minecraft:oak_sign", "Pos": ("ints", [0, 0, 1]), "front_text": {"messages": [
+            '{"text":"hi","clickEvent":{"action":"run_command","value":"/op steve"}}', '"plain"',
+            "{click_event:{action:run_command,command:'/op steve'}}", '""']},
+                "back_text": {"messages": [{"text": "x", "click_event": {"action": "run_command", "command": "/op steve"}}]}}
+        chest = {"Id": "minecraft:chest", "Pos": ("ints", [1, 0, 0]),
+                 "Items": [{"Slot": True, "id": "minecraft:written_book", "count": 1, "components": {
+                     "minecraft:written_book_content": {"pages": ['{"text":"p","clickEvent":{"action":"run_command","value":"/kill @a"}}']}}}]}
+        cmd = {"Id": "minecraft:command_block", "Pos": ("ints", [2, 0, 0]), "Command": "/op steve"}
+        palette = {"minecraft:air": 0, "minecraft:oak_sign": 1, "minecraft:chest": 2, "minecraft:command_block": 3,
+                   "minecraft:bedrock": 4, "minecraft:stone": 5}
+        blocks = [0] * 24
+        blocks[0 + 1 * 3] = 1
+        blocks[1] = 2
+        blocks[2] = 3
+        blocks[5] = 4
+        blocks[6] = 5
+        minecart = {"Id": "minecraft:command_block_minecart", "Pos": [0.5, 0.0, 0.5], "Data": {"Command": "/op steve"}}
+        cow = {"Id": "minecraft:cow", "Pos": [1.5, 0.0, 1.5], "Data": {"CustomName": '{"text":"c"}'}}
+        data = v3(palette=palette, blocks=blocks, block_entities=[sign, chest, cmd], entities=[minecart, cow])
+        report = schem.inspect(data)
+        self.assertTrue(report.danger)
+        plan = edit.strip_plan(report.ids, frozenset({"minecraft:command_block", "minecraft:bedrock"}),
+                               frozenset({"minecraft:command_block_minecart"}))
+        cleaned, summary = edit.apply(data, plan, clean_commands=True, now_ms=1)
+        after = schem.inspect(cleaned)
+        self.assertEqual([], after.danger)
+        self.assertEqual({"minecraft:air", "minecraft:oak_sign", "minecraft:chest", "minecraft:stone"}, set(after.ids))
+        self.assertEqual((2, 1, 1), (summary.blocks, summary.entities, summary.block_entities))
+        self.assertEqual(4, summary.commands)
+        _name, root = schem.read_nbt(schem.decompress(cleaned, 1 << 30), schem.Limits())
+        body = root["Schematic"]
+        kept_sign = body["Blocks"]["BlockEntities"][0]
+        self.assertEqual("hi", json.loads(kept_sign["front_text"]["messages"][0])["text"])
+        self.assertEqual("", json.loads(kept_sign["front_text"]["messages"][0])["clickEvent"]["value"])
+        self.assertEqual(['"plain"', "", '""'], kept_sign["front_text"]["messages"][1:])
+        self.assertEqual("", kept_sign["back_text"]["messages"][0]["click_event"]["command"])
+        self.assertEqual(["minecraft:cow"], [e["Id"] for e in body["Entities"]])
+
+    def test_progress_and_bomb(self) -> None:
+        seen = []
+        schem.decompress(gzip.compress(bytes(20 << 20)), 64 << 20, lambda read, out: seen.append((read, out)))
+        self.assertEqual(20 << 20, seen[-1][1])
+        self.assertTrue(all(a[1] <= b[1] for a, b in zip(seen, seen[1:])))
+        with self.assertRaises(schem.BombError):
+            schem.decompress(gzip.compress(bytes(40 << 20)), 16 << 20)
+        with self.assertRaises(schem.Cancelled):
+            schem.decompress(gzip.compress(bytes(20 << 20)), 64 << 20, lambda read, out: False)
+
+
 class FaweWebTest(social_tests.Website210Test):
     for _name in [n for n in dir(social_tests.Website210Test) if n.startswith("test_")]:
         locals()[_name] = None
@@ -493,19 +546,24 @@ class FaweWebTest(social_tests.Website210Test):
         # a player asking for someone else's library: refused and recorded
         await self.api(steve, "GET", f"/api/ext/fawe/library?server=survival&owner={ALEX}", expect=403)
         await self.api(steve, "GET", "/api/ext/fawe/libraries?server=survival", expect=403)
-        # command blocks: refused for a player (told why), recorded for OPs; an OP of the server may upload them
-        commands = v3(palette={"minecraft:air": 0, "minecraft:command_block": 1}, blocks=[1] * 24)
-        result = await self.upload(steve, commands, "cmd.schem", expect=403)
-        self.assertIn("命令方块", result["error"])
-        self.assertNotIn("提醒", result["error"])
-        bomb = gzip.compress(bytes(300 * 1024 * 1024))
-        await self.upload(steve, bomb, "bomb.schem", expect=400)
+        # command blocks: a player's upload keeps only what they may place (silently, recorded for OPs);
+        # an OP of the server uploads them as they are
+        commands = v3(palette={"minecraft:air": 0, "minecraft:command_block": 1, "minecraft:stone": 2},
+                      blocks=[1] * 12 + [2] * 12)
+        result = await self.upload(steve, commands, "cmd.schem")
+        self.assertEqual([], result["report"]["danger"])
+        cells, _ = EditTest.blocks(self.minecraft.libraries[STEVE]["cmd.schem"])
+        self.assertNotIn("minecraft:command_block", cells)
+        self.assertEqual((12, 12), (cells.count("minecraft:stone"), cells.count("minecraft:air")))
         opal = await self.as_player("opal", elevate=False)      # OP of survival
         self.minecraft.uuids["opal"] = str(uuid.UUID(int=3))
         await self.upload(opal, commands, "cmd.schem")
+        self.assertEqual(commands, self.minecraft.libraries[str(uuid.UUID(int=3))]["cmd.schem"])
+        bomb = gzip.compress(bytes(300 * 1024 * 1024))
+        await self.upload(steve, bomb, "bomb.schem", expect=400)      # an older page (no job): refused
         admin = await self.api(opal, "GET", "/api/widget/fawe_admin")
         kinds = sorted(a["kind"] for a in admin["alerts"])
-        self.assertEqual(["bomb", "commands", "forged", "forged"], kinds)
+        self.assertEqual(["bomb", "forged", "forged", "stripped"], kinds)
         self.assertTrue(all(a["player"].casefold() == "steve" and a["server"] == "survival" for a in admin["alerts"]))
         # an OP of another server only does not see survival's alerts
         self.minecraft.ops_on["lobby"].add("lobbyop")
@@ -552,13 +610,15 @@ class FaweWebTest(social_tests.Website210Test):
         self.assertIn("minecraft:stoen", bad["error"])
         await self.api(steve, "POST", base, {"plan": {}, "saveAs": "x.schem"}, expect=400)
         await self.api(steve, "POST", base, {"plan": plan, "saveAs": "../x.schem"}, expect=400)
-        # command blocks put in by editing: refused for a player like an upload, and recorded
-        cmd = await self.api(steve, "POST", base, {"plan": {"blocks": [{"from": "stone", "to": "command_block"}]},
-                                                   "saveAs": "c.schem"}, expect=403)
-        self.assertIn("命令方块", cmd["error"])
+        # command blocks put in by editing: taken out again for a player like an upload, and recorded
+        await self.api(steve, "POST", base, {"plan": {"blocks": [{"from": "stone", "to": "command_block"}]},
+                                             "saveAs": "c.schem"})
+        names, _ = EditTest.blocks(self.minecraft.libraries[STEVE]["c.schem"])
+        self.assertNotIn("minecraft:command_block", names)
         opal = await self.as_player("opal", elevate=False)
         alerts = (await self.api(opal, "GET", "/api/widget/fawe_admin"))["alerts"]
-        self.assertEqual(["commands"], [a["kind"] for a in alerts])
+        self.assertEqual(["stripped"], [a["kind"] for a in alerts])
+        self.assertEqual("old.schem", alerts[0]["detail"]["editedFrom"])
         # saving needs worldedit.schematic.save; the registry is for the editor
         self.minecraft.perms["steve"]["save"] = False
         await self.api(steve, "POST", base, {"plan": plan, "saveAs": "y.schem"}, expect=403)
@@ -574,6 +634,116 @@ class FaweWebTest(social_tests.Website210Test):
         # an old plugin cannot check edits
         entries = [e for e in self.web.store.audit_entries(limit=50) if e["action"] == "fawe.upload"]
         self.assertTrue(any((e.get("detail") or {}).get("editedFrom") == "old.schem" for e in entries), entries)
+
+    async def job(self, session, data, name, **params):
+        started = await self.upload(session, data, name, job=1, **params)
+        for _ in range(400):
+            status, body, _ = await self.raw(session, "GET", f"/api/ext/fawe/job?id={started['job']}")
+            answer = json.loads(body)
+            if status != 200 or answer["state"] in ("done", "error"):
+                return status, answer
+            await asyncio.sleep(0.02)
+        return status, answer
+
+    async def test_upload_jobs_and_bomb_lock(self) -> None:
+        steve = await self.as_player("steve", elevate=False)
+        self.minecraft.online.add("steve")
+        status, answer = await self.job(steve, v3(), "a.schem")
+        self.assertEqual((200, "done", "a.schem"), (status, answer["state"], answer["result"]["name"]))
+        self.assertGreater(answer["inflated"], 0)
+        status, answer = await self.job(steve, b"not gzip", "b.schem")
+        self.assertEqual(("error", 400), (answer["state"], answer["status"]))
+        # a bomb: inflating stops at the limit, the page keeps seeing a growing count
+        bomb = gzip.compress(bytes(300 * 1024 * 1024))
+        started = await self.upload(steve, bomb, "bomb.schem", job=1)
+        seen = []
+        for _ in range(500):
+            _status, body, _ = await self.raw(steve, "GET", f"/api/ext/fawe/job?id={started['job']}")
+            answer = json.loads(body)
+            seen.append(answer["inflated"])
+            if len(self.fawe.web.store.locks()):
+                break
+            await asyncio.sleep(0.02)
+        self.assertTrue(self.fawe.web.store.locks())
+        await asyncio.sleep(0.05)
+        _status, body, _ = await self.raw(steve, "GET", f"/api/ext/fawe/job?id={started['job']}")
+        later = json.loads(body)
+        self.assertEqual("inflate", later["state"])
+        self.assertGreater(later["inflated"], 256 * 1024 * 1024)
+        self.assertLess(later["read"], later["total"])
+        # locked: uploads and edits only hear the queue is busy, from this IP too (another player)
+        busy = await self.upload(steve, v3(), "c.schem", expect=503)
+        self.assertIn("队列正忙", busy["error"])
+        await self.api(steve, "POST", "/api/ext/fawe/edit?server=survival&name=old.schem",
+                       {"plan": {"entities": {"removeAll": True}}, "saveAs": "d.schem"}, expect=503)
+        alex = await self.as_player("alex", elevate=False)
+        self.minecraft.online.add("alex")
+        self.minecraft.perms.setdefault("alex", {})["save"] = True
+        await self.upload(alex, v3(), "e.schem", expect=503)
+        # OPs see it, only owners lift it
+        opal = await self.as_player("opal", elevate=False)
+        admin = await self.api(opal, "GET", "/api/widget/fawe_admin")
+        self.assertEqual([("steve", [], 1)], [(lock["player"].casefold(), lock["ips"], lock["ipCount"]) for lock in admin["locks"]])
+        self.assertIn("locked", [a["kind"] for a in admin["alerts"]])
+        lock_id = admin["locks"][0]["id"]
+        await self.api(opal, "POST", "/api/ext/fawe/locks/remove", {"id": lock_id}, expect=403)
+        boss = await self.as_player("boss")
+        await self.api(boss, "POST", "/api/ext/fawe/locks/remove", {"id": lock_id})
+        await self.upload(steve, v3(), "c.schem")
+        self.assertIn("fawe.unlock", [e["action"] for e in self.web.store.audit_entries(limit=50)])
+
+    async def test_textures_job(self) -> None:
+        steve = await self.as_player("steve", elevate=False)
+        website = self.fawe.context.service("website")
+        self.assertIn("127.0.0.1", website.known_ips("steve"))
+        calls = {"n": 0}
+
+        async def fake(server, ids, progress=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return {"status": "下载中"}
+            for i in range(len(ids)):
+                if progress(i + 1, len(ids)) is False:
+                    raise ValueError("cancelled")
+            return {"status": "就绪", "tile": 16, "columns": 1, "rows": 1, "png": b"PNG", "missing": [],
+                    "blocks": {i: {"faces": [1] * 6, "tints": [-1] * 6} for i in ids}, "packs": ["server"],
+                    "version": "1.21.4"}
+        website.block_textures = fake
+        try:
+            await self.api(steve, "POST", "/api/ext/fawe/textures?server=survival", {"blocks": ["stone"]}, expect=400)
+            started = await self.api(steve, "POST", "/api/ext/fawe/textures?server=survival",
+                                     {"blocks": ["minecraft:stone", "minecraft:dirt"]})
+            answer = await self.api(steve, "GET", f"/api/ext/fawe/job?id={started['job']}")
+            self.assertEqual("download", answer["state"])
+            for _ in range(200):
+                answer = await self.api(steve, "GET", f"/api/ext/fawe/job?id={started['job']}")
+                if answer["state"] == "done":
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(("done", ["minecraft:dirt", "minecraft:stone"], "UE5H"),
+                             (answer["state"], sorted(answer["result"]["blocks"]), answer["result"]["png"]))
+            # another player cannot follow it; cancelling while it downloads
+            alex = await self.as_player("alex", elevate=False)
+            await self.api(alex, "GET", f"/api/ext/fawe/job?id={started['job']}", expect=503)
+            calls["n"] = 0
+            started = await self.api(steve, "POST", "/api/ext/fawe/textures?server=survival", {"blocks": ["minecraft:stone"]})
+            await asyncio.sleep(0.05)
+            await self.api(steve, "DELETE", f"/api/ext/fawe/job?id={started['job']}")
+            await asyncio.sleep(0.05)
+            answer = await self.api(steve, "GET", f"/api/ext/fawe/job?id={started['job']}")
+            self.assertEqual("cancelled", answer["state"])
+        finally:
+            del website.block_textures
+
+    async def test_refuse_policy(self) -> None:
+        from dataclasses import replace
+        self.fawe.options = replace(self.fawe.options, command_policy="refuse")
+        steve = await self.as_player("steve", elevate=False)
+        self.minecraft.online.add("steve")
+        commands = v3(palette={"minecraft:air": 0, "minecraft:command_block": 1}, blocks=[1] * 24)
+        result = await self.upload(steve, commands, "cmd.schem", expect=403)
+        self.assertIn("命令方块", result["error"])
+        self.assertNotIn("提醒", result["error"])
 
 
 if __name__ == "__main__":

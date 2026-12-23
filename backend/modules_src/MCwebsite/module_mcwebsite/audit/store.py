@@ -67,6 +67,7 @@ ACTIONS = {
     "fawe.download": "下载其他玩家的结构文件（FAWE）",
     "fawe.quota": "修改结构文件上传限额",
     "fawe.alert": "删除结构文件安全提醒",
+    "fawe.unlock": "解除结构文件上传锁定",
 }
 
 

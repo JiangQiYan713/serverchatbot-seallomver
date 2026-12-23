@@ -74,6 +74,43 @@ dialog.fawe-viewer-dialog { width: 98vw; max-width: 98vw; height: 94vh; max-heig
 .fawe-entity-types li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
 .fawe-material.removed { text-decoration: line-through; opacity: .6; }
 .fawe-entity-list { max-height: 240px; overflow: auto; }
+/* 1.2：鼠标指向的数据、物品栏格子、材质包进度 */
+.fawe-popup { position: absolute; left: 0; top: 0; z-index: 3; max-width: min(420px, calc(100% - 16px)); max-height: 60%;
+  overflow: hidden; padding: 8px 10px; border-radius: 6px; background: rgba(24, 26, 33, .94); color: #e8eaf0;
+  border: 1px solid rgba(255, 255, 255, .15); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); pointer-events: none; font-size: 12px;
+  display: grid; gap: 6px; }
+.fawe-popup[hidden] { display: none; }
+.fawe-popup.pinned { pointer-events: auto; overflow: auto; left: auto; right: 8px; top: 8px; bottom: 8px; max-height: none;
+  width: min(460px, calc(100% - 16px)); max-width: none; }
+.fawe-popup .muted { color: #aab0bd; }
+.fawe-popup-title { font-weight: 600; overflow-wrap: anywhere; }
+.fawe-popup .fawe-popup-close { justify-self: end; color: #fff; background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .35); }
+.fawe-popup { opacity: 1; }
+.fawe-popup.pinned { background: rgb(24, 26, 33); }
+.fawe-json { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; background: rgba(0, 0, 0, .25);
+  padding: 6px; border-radius: 4px; }
+.fawe-json.short { max-height: 9em; overflow: hidden; }
+.fawe-inventory { display: grid; gap: 3px; }
+.fawe-slots { display: grid; gap: 2px; max-width: 100%; overflow-x: auto; }
+.fawe-slot { position: relative; width: 34px; height: 34px; box-sizing: border-box; display: grid; place-items: center;
+  background: #8b8b8b; border: 2px solid; border-color: #373737 #fff #fff #373737; }
+.fawe-slot img { width: 26px; height: 26px; image-rendering: pixelated; }
+.fawe-slot.enchanted img { filter: drop-shadow(0 0 3px #b77cff); }
+.fawe-slot-text { font-size: 9px; color: #222; text-align: center; line-height: 1; overflow: hidden; }
+.fawe-slot-count { position: absolute; right: 1px; bottom: 0; font-size: 11px; font-weight: 700; color: #fff;
+  text-shadow: 1px 1px 0 #3f3f3f; }
+.fawe-sign { display: grid; gap: 1px; padding: 4px 6px; background: #a07a48; color: #1c140b; border-radius: 3px; }
+.fawe-sign .muted { color: #3c2c18; }
+.fawe-sign-line { text-align: center; font-family: monospace; min-height: 1.2em; overflow-wrap: anywhere; }
+.fawe-task { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 4; display: grid;
+  grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; width: min(460px, calc(100% - 24px));
+  padding: 8px 10px; border-radius: 6px; background: rgba(24, 26, 33, .94); color: #e8eaf0; }
+.fawe-task[hidden] { display: none; }
+.fawe-task.error { border: 1px solid #e05a5a; }
+.fawe-task .progress-track { grid-column: 1; }
+.fawe-task button { grid-row: 1 / span 2; grid-column: 2; color: inherit; }
+.fawe-views [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.fawe-upload-track { width: 100%; }
 @media (max-width: 860px) {
   .fawe-viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 62%) minmax(0, 1fr); }
   .fawe-side { border-left: 0; border-top: 1px solid var(--border); }
