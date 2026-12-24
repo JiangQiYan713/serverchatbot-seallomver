@@ -219,6 +219,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post(r"/api/share/files/{id:\d+}/pin", self.pin_share)
         app.router.add_route("*", r"/api/ext/{name:[a-z][a-z0-9_]{1,15}}/{path:.*}", self.extension_api)
         app.router.add_get(r"/ext/{name:[a-z][a-z0-9_]{1,15}}/{path:.+}", self.extension_file)
+        app.router.add_get(r"/pub/{name:[a-z][a-z0-9_]{1,15}}/{path:.+}", self.public_file)
         app.router.add_get("/assets/{path:.+}", self.static_asset)
         return app
 

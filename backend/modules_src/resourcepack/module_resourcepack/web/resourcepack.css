@@ -1,0 +1,27 @@
+/* 材质包托管 (module_resourcepack) */
+.rp { display: grid; gap: 10px; min-width: 0; }
+.rp-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rp-upload label { display: inline-flex; align-items: center; gap: 6px; }
+.rp-upload input[type=file] { max-width: 100%; }
+.rp-upload > p { flex-basis: 100%; margin: 0; }
+.rp-track { flex-basis: 100%; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.rp-bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.rp-folder { border-left: 2px solid var(--border); padding-left: 8px; margin: 4px 0; min-width: 0; }
+.rp-folder > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; }
+.rp-folder > summary.rp-drop { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 2px dashed var(--accent); }
+.rp-folder-name { font-weight: 600; }
+.rp-children { padding-left: 6px; min-width: 0; }
+.rp-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; align-items: center; }
+.rp-actions select { max-width: 12em; }
+.rp-packs { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 8px; }
+.rp-pack { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--card); min-width: 0; cursor: grab; }
+.rp-pack-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rp-desc { margin: 4px 0; }
+.rp-line { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-top: 4px; }
+.rp-line code { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; padding: 2px 4px; border-radius: 4px; background: var(--bg); cursor: text; user-select: all; }
+.rp .copied { color: var(--ok); border-color: var(--ok); }
+@media (max-width: 600px) {
+  .rp-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .rp-line > span { grid-column: 1 / -1; }
+  .rp-actions { margin-left: 0; }
+}

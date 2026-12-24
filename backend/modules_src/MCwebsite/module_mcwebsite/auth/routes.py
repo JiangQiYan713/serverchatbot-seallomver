@@ -16,7 +16,7 @@ from ..core.http import (
 )
 from ..widgets.catalog import normalise_settings
 from .access import MANAGEMENT_AREAS
-from .captcha import Captchas
+from .captcha import Captchas, verify_external
 from ..widgets.layout import COLUMNS
 
 
@@ -43,10 +43,20 @@ class AuthRoutes:
         # so nobody can lock another player out by typing wrong passwords for their name
         if self.needs_captcha(ip, name, since):
             captcha = data.get("captcha")
-            if not isinstance(captcha, dict) or not captcha.get("answer"):
-                raise ApiError(428, "请输入验证码")
-            if not self.captchas.check(captcha.get("id"), captcha.get("answer")):
-                raise ApiError(428, "验证码错误，请重新输入")
+            if self.needs_external(ip):          # 2.11.0-beta.12: Turnstile / reCAPTCHA
+                if not isinstance(captcha, dict) or not captcha.get("token"):
+                    raise ApiError(428, "请完成人机验证")
+                verdict = await verify_external(self.options.external_captcha, self.options.external_captcha_secret,
+                                                captcha.get("token"), ip)
+                if verdict is None:
+                    raise ApiError(503, "人机验证服务暂时连不上，请稍后再试")
+                if not verdict:
+                    raise ApiError(428, "人机验证没有通过，请重试")
+            else:
+                if not isinstance(captcha, dict) or not captcha.get("answer"):
+                    raise ApiError(428, "请输入验证码")
+                if not self.captchas.check(captcha.get("id"), captcha.get("answer"), ip):
+                    raise ApiError(428, "验证码错误，请重新输入")
         server = self.auth_server()
         assert server is not None
         async with self._login_lock:  # one AuthMe check at a time
@@ -85,9 +95,21 @@ class AuthRoutes:
         return (self.store.failures(ip=ip, since=since) >= limit
                 or (name is not None and self.store.failures(account=name, since=since) >= limit))
 
+    def needs_external(self, ip: str) -> bool:
+        """2.11.0-beta.12: this IP answered too many of the site's captchas wrong: Turnstile / reCAPTCHA instead."""
+        if not self.options.external_captcha:
+            return False
+        return self.captchas.wrong(ip, time.time() - max(3600, self.options.failure_window_seconds)) \
+            >= self.options.external_captcha_after
+
     async def captcha(self, request: web.Request) -> web.StreamResponse:
-        """GET /api/captcha: a new login captcha {id, image}."""
-        issued = self.captchas.issue(self.client_ip(request))
+        """GET /api/captcha: a new login captcha {id, image}, or {external: {provider, siteKey}}."""
+        ip = self.client_ip(request)
+        if self.needs_external(ip):
+            return web.json_response({"external": {"provider": self.options.external_captcha,
+                                                   "siteKey": self.options.external_captcha_site_key}},
+                                     headers={"Cache-Control": "no-store"})
+        issued = self.captchas.issue(ip)
         if issued is None:
             raise ApiError(429, "验证码请求太频繁，请稍后再试")
         return web.json_response(issued, headers={"Cache-Control": "no-store"})

@@ -312,6 +312,7 @@ server-names:                 # 消息里显示的子服名
 | `jcoin` | 游戏代币与任务（前置模组：MCwebsite）：余额与游戏名绑定，转账（可设税率），任务满足条件自动完成并发放代币，游戏内变量 `%jcoin_value%` `%jcoin_top%`；见下面的“游戏代币” | `config_jcoin.yml` |
 | `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
 | `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件，编辑需要 2.12.0-beta.10+）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览，按方块 / 生物群系 / 实体编辑后另存；见下面的“结构文件库” | `config_FAWE.yml` |
+| `resourcepack` | 材质包托管（前置模组：MCwebsite 2.11.0-beta.12+）：owner 上传资源包 zip，自动算 sha1，给出下载直链和 server.properties 的写法，一键复制，按文件夹分类；见下面的“材质包托管” | `config_resourcepack.yml` |
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 | `--fake` | **调试用**（仓库 `backend/modules_src/--fake`，不发布）：假的游戏服务器、玩家和插件回答，代替 MCserver 测试网页；见下面的“未启用的模块” | `config_fake.yml` |
@@ -371,6 +372,15 @@ server-names:                 # 消息里显示的子服名
   - **实体**：按类型列出，可以整类删除或逐个勾选删除，删除的实体从预览里消失。
   - 输入时提示这台服务器的全部方块和生物群系；保存时后台按同样的规则改文件（保持原来的 Sponge v1 / v2 / v3 格式和其它内容），新出现的方块状态和生物群系由插件确认服务器认识（`Bukkit.createBlockData`），再和上传一样检查大小、命令方块（非 OP 加进命令方块会被拒绝并提醒 OP / owner）和限额，记进敏感操作记录（“编辑自 …”）。调色板超过 127 种、又超过 1600 万格的结构不能在网页上编辑。
 - 结构文件管理还显示每台服务器 FAWE 自己的设置：是否每人独立文件夹、默认限额、领地限制（`region-restrictions`：玩家只能在自己有权限的领地里用 FAWE，领地外 / 他人领地需要绕过权限）、限额组和 default 组的背包模式（`inventory-mode` 0 / 1 / 2）。网页只管理文件，不在世界里粘贴。
+
+### 材质包托管（module_resourcepack）
+
+安装：`module install resourcepack`（需要 MCwebsite 2.11.0-beta.12+）。“材质包托管”组件只有已提权的 owner 能用。
+
+- **上传**：可以一次选多个 zip（每个最多 `max_file_mb`，默认 250 MB，和 1.18+ 客户端的上限相同）。上传时边收边写到磁盘，保存为 `DataAndConfig/data_resourcepack/packs/<sha1>.zip`，内容相同的 zip 只存一份。会读 `pack.mcmeta`（pack_format、描述，不解压），`pack.mcmeta` 不在最外层、没有 `assets/`、有加密文件时给出提示。
+- **三样可以一键复制**：sha1；下载直链 `https://<网站>/pub/resourcepack/<sha1>.zip`（不用登录，Minecraft 客户端直接下载；点“测试下载”可以先在浏览器试）；server.properties 的两行 `resource-pack=…`（`:`、`/`、`=`、`#`、`!`、空格前面加了 `\`）和 `resource-pack-sha1=…`，粘贴进 server.properties 后重启服务器。
+- **文件夹**：树状分类，可以新建、重命名、移动、删除文件夹（删除时里面的东西移到上一层）；材质包可以拖到文件夹上，或用下拉框移动；重命名、删除材质包（删除最后一个引用时文件一起删）。上传、修改、删除记进敏感操作记录。
+- **注意**：客户端只接受证书有效的 https 地址（自签名证书不行），网页在 IP 或非 https 地址上打开时组件会提醒；可以在 `config_resourcepack.yml` 填 `public_url` 固定直链用的域名。网站经过 Cloudflare 时，免费 / Pro 套餐单次上传最多 100 MB；直链内容永远不变，Cloudflare 可以缓存（下载次数只统计到达服务器的请求）。
 
 ### 社交（module_social）
 
@@ -526,7 +536,7 @@ server-names:                 # 消息里显示的子服名
 
 **反向代理**（Caddy、nginx、Cloudflare 橙云等）：一般不用改设置。请求来自本机或 Cloudflare 时，网页认代理转发来的域名（Host / X-Forwarded-Host），所以不需要填 `server.public_url`；访客 IP 从 X-Forwarded-For 里从右往左跳过受信任的代理取得，请求确实经过 Cloudflare 时取 `CF-Connecting-IP`，敏感操作记录和登录失败限制里记的都是玩家的真实 IP。代理不在本机（另一台机器、Docker）时，把它的 IP 填进 `server.trusted_proxies`。被拒绝时网页和后台日志都会写明浏览器的地址和网页接受的地址。
 
-**登录保护**（MCwebsite 2.11.0-beta.11+）：同一账号或同一 IP 失败 `login.captcha_after_failures` 次（默认 5）后，下次登录要输入验证码（网页自己画的图片，不用第三方服务）；别人对你的游戏名乱输密码，你只是多输一次验证码，不会被锁住。硬上限按 IP（`max_failures_per_ip`，默认 30）和“账号 + IP”（`max_failures_per_account`，默认 10）计算。登录页提示在别人的电脑上用无痕模式（Ctrl+Shift+N）。来自很多 IP 的大流量攻击（DDoS）要靠 Cloudflare 等前置防护。
+**登录保护**（MCwebsite 2.11.0-beta.11+）：同一账号或同一 IP 失败 `login.captcha_after_failures` 次（默认 5）后，下次登录要输入验证码（网页自己画的图片，不用第三方服务）；别人对你的游戏名乱输密码，你只是多输一次验证码，不会被锁住。硬上限按 IP（`max_failures_per_ip`，默认 30）和“账号 + IP”（`max_failures_per_account`，默认 10）计算。登录页提示在别人的电脑上用无痕模式（Ctrl+Shift+N）。来自很多 IP 的大流量攻击（DDoS）要靠 Cloudflare 等前置防护。2.11.0-beta.12+：同一 IP 把网页验证码答错 `login.external_captcha.after_failures` 次（默认 10）后，改用 Cloudflare Turnstile 或 Google reCAPTCHA（`login.external_captcha.provider`，默认 `none` 不启用；在 Cloudflare 或 Google 的控制台为网站域名申请 site_key / secret_key 填进去；reCAPTCHA 经 www.recaptcha.net 加载，国内也能打开）。
 
 **多服务器（BungeeCord 等群组服）**：登录和 OP 判断只用一台**认证服务器**（`minecraft.server_id`，一般是装 AuthMe 的登录服）；账号信息里的变量、背包、数据导出从**数据服务器**读取（`minecraft.data_servers`，留空 = 所有已连接的服务器），网页上按服务器分栏或用下拉框切换。各子服可以装不同的联动插件（如只在生存服装 XConomy），某个插件只要有一台服务器装了，对应组件就会显示。皮肤用 `skins.server_id`（留空：认证服，没装 SkinsRestorer 就用第一台装了的）。
 

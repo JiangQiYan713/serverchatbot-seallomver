@@ -243,6 +243,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
 .login .or { text-align: center; color: var(--muted); margin: 12px 0; }
 .login .captcha { display: grid; gap: 8px; }
 .login .captcha-image { border: 1px solid var(--border); border-radius: 6px; background: #fff; max-width: 100%; height: auto; }
+.login .captcha-external { display: flex; justify-content: center; min-height: 65px; }
 .login .login-private { margin-top: 12px; }
 .login.register { max-width: 560px; }
 .register-lesson dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }

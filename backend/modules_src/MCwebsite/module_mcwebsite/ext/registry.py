@@ -38,6 +38,13 @@ The extension is any object with:
     admins with score -1 and value "不参与"). The widget shows the top, the viewer's row and pages of 10.
 ``visible(widget_id, role) -> bool`` (optional)
     hides a widget (e.g. a feature turned off).
+``upload_dir`` (optional, 2.11.0-beta.12)
+    a folder: uploads are streamed into a temporary file there instead of memory and ``handle`` gets
+    ``{"_path": Path, "_size": bytes, "_type", "_name"}``; move the file away to keep it (it is deleted
+    after ``handle`` returns otherwise). ``upload_max_bytes`` still limits the size.
+``async public(path, ip) -> website.PublicFile | None`` (optional, 2.11.0-beta.12)
+    ``/pub/<name>/<path>`` **without login** (e.g. resource pack downloads for the Minecraft client);
+    None = 404. Only for things meant to be public.
 """
 from __future__ import annotations
 
@@ -45,6 +52,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ..core.http import LOGGER, ApiError
@@ -68,6 +76,16 @@ class File:
     content_type: str
     filename: str = ""          # set: a download (Content-Disposition: attachment)
     cache_seconds: int = 0      # private cache time
+
+
+@dataclass(frozen=True, slots=True)
+class PublicFile:
+    """2.11.0-beta.12: a file on disk for ``/pub/<name>/…`` (streamed, Range requests work)."""
+
+    path: Path
+    content_type: str = "application/octet-stream"
+    filename: str = ""          # set: Content-Disposition attachment
+    cache_seconds: int = 0      # public cache time (use only for URLs whose content never changes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +133,7 @@ class WebsiteAPI:
     Error = ApiError
     Viewer = Viewer
     File = File
+    PublicFile = PublicFile
 
     def __init__(self) -> None:
         self._extensions: dict[str, Any] = {}

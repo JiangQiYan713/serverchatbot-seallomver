@@ -68,6 +68,10 @@ ACTIONS = {
     "fawe.quota": "修改结构文件上传限额",
     "fawe.alert": "删除结构文件安全提醒",
     "fawe.unlock": "解除结构文件上传锁定",
+    # module_resourcepack
+    "resourcepack.upload": "上传材质包",
+    "resourcepack.edit": "修改 / 移动材质包",
+    "resourcepack.delete": "删除材质包",
     # 2.11.0-beta.11: silent security alerts (actor SECURITY_ACTOR, no target: the player concerned is in the
     # detail, so it is not among "与我相关的敏感操作" of that player)
     "security.xss": "安全提醒：尝试发送脚本 / 危险 HTML",

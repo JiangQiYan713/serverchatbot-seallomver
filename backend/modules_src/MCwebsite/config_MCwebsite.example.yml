@@ -64,6 +64,14 @@ login:
   max_failures_per_ip: 30
   # 硬上限：同一 IP 对同一账号失败这么多次后，这个 IP 暂时不能登录这个账号（2.11.0-beta.11 起按“账号 + IP”计算，旧版只按账号，默认 5）
   max_failures_per_account: 10
+  # 2.11.0-beta.12：同一 IP 把网站自己的验证码答错 after_failures 次后，改用 Cloudflare Turnstile 或 Google reCAPTCHA。
+  # provider: turnstile（Cloudflare 控制台 → Turnstile 添加站点，域名填网站的域名）/ recaptcha（reCAPTCHA v2“进行人机身份验证”复选框，
+  # 经 www.recaptcha.net 加载，国内也能打开）/ none。secret_key 只写在这里，不要发给别人；访客的 IP 会发给验证服务。
+  external_captcha:
+    provider: none
+    site_key: ""
+    secret_key: ""
+    after_failures: 10
 
 # 权限（2.1.0 起）：
 # - OP 只能管理自己在其 OP 列表（ops.json）里的服务器的数据（背包、领地、排行榜、在线玩家……），

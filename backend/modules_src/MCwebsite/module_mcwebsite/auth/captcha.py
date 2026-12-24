@@ -8,7 +8,9 @@ site's CSP stays ``img-src 'self' data:``.
 
 It stops a script from simply trying passwords one after another, also from many IPs against one
 account (the account's count asks for it too). It does not stop a person typing captchas, or OCR
-that is good at this; the per-IP limit (``max_failures_per_ip``) still applies to those.
+that is good at this; the per-IP limit (``max_failures_per_ip``) still applies to those, and
+2.11.0-beta.12: an IP that answered ``login.external_captcha.after_failures`` (default 10) of these
+wrong gets Cloudflare Turnstile or Google reCAPTCHA instead (when configured; :func:`verify_external`).
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ class Captchas:
         self._key = secrets.token_bytes(32)
         self._open: dict[str, tuple[bytes, float]] = {}      # id → (answer digest, expires)
         self._asked: dict[str, list[float]] = {}             # ip → times
+        self._wrong: dict[str, list[float]] = {}             # ip → times of wrong answers
 
     def _digest(self, answer: str) -> bytes:
         return hmac.new(self._key, answer.strip().upper().encode(), hashlib.sha256).digest()
@@ -43,6 +46,8 @@ class Captchas:
             del self._open[key]
         for ip in [ip for ip, times in self._asked.items() if not times or times[-1] < now - PER_IP_WINDOW]:
             del self._asked[ip]
+        for ip in [ip for ip, times in self._wrong.items() if not times or times[-1] < now - 86400]:
+            del self._wrong[ip]
 
     def issue(self, ip: str) -> dict[str, str] | None:
         """{id, image (data: URL)}; None when this IP asked too often."""
@@ -62,14 +67,46 @@ class Captchas:
         self._open[key] = (self._digest(answer), now + LIFETIME)
         return {"id": key, "image": "data:image/png;base64," + base64.b64encode(draw(answer)).decode()}
 
-    def check(self, key: object, answer: object) -> bool:
-        """True when right; the captcha is used up either way."""
-        if not isinstance(key, str) or not isinstance(answer, str) or len(answer) > 20:
-            return False
-        entry = self._open.pop(key, None)
-        if entry is None or entry[1] < time.time():
-            return False
-        return hmac.compare_digest(entry[0], self._digest(answer))
+    def check(self, key: object, answer: object, ip: str = "") -> bool:
+        """True when right; the captcha is used up either way (a wrong answer counts for the IP)."""
+        entry = self._open.pop(key, None) if isinstance(key, str) else None
+        right = (entry is not None and entry[1] >= time.time() and isinstance(answer, str) and len(answer) <= 20
+                 and hmac.compare_digest(entry[0], self._digest(answer)))
+        if not right and ip:
+            self._wrong.setdefault(ip, []).append(time.time())
+            del self._wrong[ip][:-200]
+        return right
+
+    def wrong(self, ip: str, since: float) -> int:
+        """Wrong captcha answers from this IP since then."""
+        return sum(1 for t in self._wrong.get(ip, ()) if t >= since)
+
+
+VERIFY = {
+    "turnstile": "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    # recaptcha.net: the same service as www.google.com, reachable from mainland China
+    "recaptcha": "https://www.recaptcha.net/recaptcha/api/siteverify",
+}
+#: what the login page loads (and the CSP allows) for each provider
+SOURCES = {
+    "turnstile": {"script": ["https://challenges.cloudflare.com"], "frame": ["https://challenges.cloudflare.com"]},
+    "recaptcha": {"script": ["https://www.recaptcha.net", "https://www.gstatic.com", "https://www.gstatic.cn"],
+                  "frame": ["https://www.recaptcha.net", "https://recaptcha.net"]},
+}
+
+
+async def verify_external(provider: str, secret: str, token: object, ip: str) -> bool | None:
+    """Asks Turnstile / reCAPTCHA whether this token is good; None when the service cannot be reached."""
+    if not isinstance(token, str) or not token or len(token) > 4096:
+        return False
+    import aiohttp
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
+            async with client.post(VERIFY[provider], data={"secret": secret, "response": token, "remoteip": ip}) as answer:
+                result = await answer.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        return None
+    return bool(isinstance(result, dict) and result.get("success"))
 
 
 def draw(text: str) -> bytes:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
@@ -9,7 +10,7 @@ from aiohttp import web
 from ..core.http import LOGGER, ApiError
 from ..core.records import rank
 from ..widgets.catalog import Widget, allowed
-from .registry import File, Viewer
+from .registry import File, PublicFile, Viewer
 
 
 class ExtensionRoutes:
@@ -66,6 +67,8 @@ class ExtensionRoutes:
                 limit = int(getattr(extension, "upload_max_bytes", 0) or 0)
                 if not limit:
                     raise ApiError(415, "请求格式错误")
+                if getattr(extension, "upload_dir", None) is not None:      # 2.11.0-beta.12: to disk
+                    return await self._extension_upload_to_file(request, extension, session, limit)
                 body = bytearray()
                 async for chunk in request.content.iter_chunked(65536):
                     body += chunk
@@ -85,6 +88,45 @@ class ExtensionRoutes:
                 headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
             return web.Response(body=result.body, content_type=result.content_type, headers=headers)
         return web.json_response(result)
+
+    async def _extension_upload_to_file(self, request: web.Request, extension: Any, session: Any,
+                                        limit: int) -> web.StreamResponse:
+        import secrets
+        from urllib.parse import unquote
+        folder = Path(extension.upload_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        temp = folder / f".upload-{secrets.token_hex(8)}.part"
+        size = 0
+        try:
+            with temp.open("wb") as out:
+                async for chunk in request.content.iter_chunked(1 << 20):
+                    size += len(chunk)
+                    if size > limit:
+                        raise ApiError(413, f"文件不能超过 {max(1, limit // 1024 // 1024)} MB")
+                    out.write(chunk)
+            data = {"_path": temp, "_size": size, "_type": request.content_type,
+                    "_name": unquote(request.headers.get("X-File-Name", ""))[:200]}
+            result = await extension.handle(request.method, request.match_info["path"], self._viewer(session, request),
+                                            data, dict(request.query))
+        finally:
+            temp.unlink(missing_ok=True)
+        return web.json_response(result)
+
+    async def public_file(self, request: web.Request) -> web.StreamResponse:
+        """2.11.0-beta.12: /pub/<name>/<path>, no login (an extension's public files, e.g. resource packs)."""
+        extension = self.website_api.extension(request.match_info["name"])
+        handler = getattr(extension, "public", None) if extension is not None else None
+        if handler is None:
+            raise web.HTTPNotFound()
+        result = await handler(request.match_info["path"], self.client_ip(request))
+        if not isinstance(result, PublicFile) or not Path(result.path).is_file():
+            raise web.HTTPNotFound()
+        from urllib.parse import quote
+        headers = {"Cache-Control": f"public, max-age={result.cache_seconds}, immutable" if result.cache_seconds
+                   else "no-cache", "Content-Type": result.content_type}
+        if result.filename:
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(result.filename)}"
+        return web.FileResponse(result.path, headers=headers)
 
     async def extension_file(self, request: web.Request) -> web.StreamResponse:
         extension = self.website_api.extension(request.match_info["name"])

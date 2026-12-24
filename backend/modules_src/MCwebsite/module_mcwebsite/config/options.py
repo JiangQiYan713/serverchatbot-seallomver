@@ -121,6 +121,12 @@ class WebsiteOptions:
     birthdays_announce_message: str = "&e✦ 今天是 &6{player} &e的生日，大家一起祝 TA 生日快乐吧！"
     #: website-wide area → "owner" (elevated owners only) or "op" (also OPs of any server)
     management: dict[str, str] = field(default_factory=dict)
+    #: 2.11.0-beta.12: login.external_captcha — Cloudflare Turnstile / Google reCAPTCHA after an IP failed this
+    #: many of the site's own captchas ("" provider = never)
+    external_captcha: str = ""
+    external_captcha_site_key: str = ""
+    external_captcha_secret: str = ""
+    external_captcha_after: int = 10
 
     @classmethod
     def from_config(cls, raw: dict[str, Any], data_dir: Path, config_base: Path) -> "WebsiteOptions":
@@ -267,4 +273,28 @@ class WebsiteOptions:
             birthdays_message=str(birthdays.get("message", cls.birthdays_message))[:300],
             birthdays_announce_message=str(birthdays.get("announce_message", cls.birthdays_announce_message))[:300],
             management=management,
+            **_external_captcha(login),
         )
+
+
+EXTERNAL_CAPTCHAS = ("turnstile", "recaptcha")
+
+
+def _external_captcha(login: dict[str, Any]) -> dict[str, Any]:
+    """login.external_captcha: {provider: turnstile | recaptcha | none, site_key, secret_key, after_failures}."""
+    raw = login.get("external_captcha") or {}
+    if not isinstance(raw, dict):
+        raise ValueError("login.external_captcha 必须是一个小节（provider / site_key / secret_key / after_failures）")
+    provider = str(raw.get("provider", "none") or "none").strip().lower()
+    if provider in ("none", "off", ""):
+        return {}
+    if provider not in EXTERNAL_CAPTCHAS:
+        raise ValueError("login.external_captcha.provider 只能是 turnstile、recaptcha 或 none")
+    site_key, secret = str(raw.get("site_key", "") or "").strip(), str(raw.get("secret_key", "") or "").strip()
+    if not site_key or not secret:
+        raise ValueError("login.external_captcha 需要 site_key 和 secret_key")
+    after = raw.get("after_failures", 10)
+    if not isinstance(after, int) or isinstance(after, bool) or after < 1:
+        raise ValueError("login.external_captcha.after_failures 必须是正整数")
+    return {"external_captcha": provider, "external_captcha_site_key": site_key, "external_captcha_secret": secret,
+            "external_captcha_after": after}

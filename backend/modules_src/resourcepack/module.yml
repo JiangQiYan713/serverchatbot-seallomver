@@ -1,0 +1,13 @@
+# module_resourcepack：材质包托管（只有 owner 能用）：上传 zip，算 sha1，给出下载直链和 server.properties 的写法
+name: resourcepack
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.9
+package: module_resourcepack
+description: 材质包托管：owner 在网页上上传资源包 zip（可以多个，按文件夹分类、移动、删除），自动算 sha1，给出下载直链和可以直接粘贴进 server.properties 的 resource-pack / resource-pack-sha1（需要 module_MCwebsite 2.11.0-beta.12+）
+config_example: config_resourcepack.example.yml
+after: [MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.11.0-beta.12, for: 网页组件、免登录下载地址}

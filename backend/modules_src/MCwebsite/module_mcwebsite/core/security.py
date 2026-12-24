@@ -69,7 +69,7 @@ class WebSecurity:
         if panel:   # 2.11.0-beta.3: no nosniff: embedded panels often send scripts and styles as text/plain
             headers.setdefault("Referrer-Policy", "no-referrer")
             return response
-        headers.setdefault("Content-Security-Policy", CSP)
+        headers.setdefault("Content-Security-Policy", self._csp())
         headers.setdefault("X-Content-Type-Options", "nosniff")
         headers.setdefault("Referrer-Policy", "no-referrer")
         headers.setdefault("X-Frame-Options", "DENY")
@@ -77,6 +77,16 @@ class WebSecurity:
         if request.path.startswith("/api/"):
             headers.setdefault("Cache-Control", "no-store")
         return response
+
+    def _csp(self) -> str:
+        """CSP; 2.11.0-beta.12: with login.external_captcha, the provider's script and frame are allowed."""
+        provider = getattr(self.options, "external_captcha", "")
+        if not provider:
+            return CSP
+        from ..auth.captcha import SOURCES
+        sources = SOURCES[provider]
+        return (CSP.replace("script-src 'self'", "script-src 'self' " + " ".join(sources["script"]))
+                + "; frame-src " + " ".join(sources["frame"]))
 
     def _trusted_proxy(self, address) -> bool:
         """This machine (a local Caddy / nginx) or a proxy listed in server.trusted_proxies."""

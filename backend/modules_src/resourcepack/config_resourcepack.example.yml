@@ -1,0 +1,9 @@
+# module_resourcepack 的设置（复制为 config_resourcepack.yml 后修改；不改也能用）
+
+# 单个 zip 的上限（MB）。Minecraft 1.18+ 客户端最多下载 250 MB 的服务器资源包；
+# 网站经过 Cloudflare 代理时，免费 / Pro 套餐单次上传最多 100 MB（超过请在局域网地址上传，或换更小的包）。
+max_file_mb: 250
+
+# 下载直链用的网址开头，例如 https://mc.example.com 。留空 = 用浏览器当前打开网站的地址。
+# 玩家的 Minecraft 客户端要能直接打开这个地址：必须是 https、证书有效（自签名证书客户端会拒绝）。
+public_url: ""

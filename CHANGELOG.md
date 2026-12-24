@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.12.0-beta.13 - 2026-12-24
+
+Pre-release. Shell 2.12.0-beta.13 (translations, module relations), plugin code unchanged (Paper as 2.12.0-beta.10,
+proxy as 2.12.0-beta.4), module_MCwebsite 2.11.0-beta.12, new module_resourcepack 1.0.0-beta.1.
+
+- New module_resourcepack 1.0.0-beta.1 (needs module_MCwebsite 2.11.0-beta.12+): the 材质包托管 widget for elevated
+  owners. Upload several resource pack zips (streamed to disk, stored once per content as
+  `data_resourcepack/packs/<sha1>.zip`, `pack.mcmeta` read without unpacking: pack_format, description, warnings
+  when it is not at the root, no `assets/`, encrypted entries); each shows its sha1, a direct link
+  `/pub/resourcepack/<sha1>.zip` (no login, cached for a year as the bytes never change, downloads counted) and
+  the server.properties lines with `:` `/` `=` `#` `!` and spaces escaped, each copied with one click. A folder
+  tree (create, rename, move, delete – contents move up), packs dragged or moved into folders, renamed, deleted
+  (the file goes with its last entry); uploads, edits and deletions are in the audit log. Warns when the site is
+  opened on an IP or plain http (the Minecraft client needs a valid https certificate); `public_url` fixes the
+  domain for the links.
+- module_MCwebsite 2.11.0-beta.12:
+  - Extensions: `upload_dir` streams uploads into a temporary file there (`_path`, `_size`, `_type`, `_name`)
+    instead of memory; `async public(path, ip)` returning `website.PublicFile` serves `/pub/<name>/<path>`
+    without login (Cache-Control, Content-Disposition).
+  - Login: after `login.external_captcha.after_failures` (default 10) wrong captcha answers from one IP, the next
+    logins need Cloudflare Turnstile or Google reCAPTCHA v2 (`login.external_captcha.provider`, default `none`;
+    reCAPTCHA through www.recaptcha.net). The token is checked by the backend (503 when the service is
+    unreachable); the Content-Security-Policy allows the provider's script and frame only when configured.
+- Shell: module relations know module_resourcepack (for older module.yml readers).
+
 ## 2.12.0-beta.12 - 2026-12-24
 
 Pre-release. Shell 2.12.0-beta.12 (translations only), plugin code unchanged (Paper as 2.12.0-beta.10, proxy as

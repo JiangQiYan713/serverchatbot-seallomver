@@ -39,6 +39,7 @@ KNOWN: dict[str, dict[str, list[dict[str, str]]]] = {
     "demo": {},
     "fawe": {"requires": [{"name": "MCserver", "min": "", "for": "读写服务器上的结构文件"},
                           {"name": "MCwebsite", "min": "2.11.0-beta.9", "for": "网页组件"}]},
+    "resourcepack": {"requires": [{"name": "MCwebsite", "min": "2.11.0-beta.12", "for": "网页组件、免登录下载地址"}]},
 }
 
 

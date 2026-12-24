@@ -20,20 +20,47 @@ export function renderLogin(filledName = "") {
   const captchaImage = el("img", { class: "captcha-image", alt: "验证码图片", width: "200", height: "70" });
   const captchaInput = el("input", { name: "captcha", autocomplete: "off", placeholder: "验证码（不区分大小写）", maxlength: "10",
     autocapitalize: "characters", spellcheck: "false" });
-  const captchaBox = el("div", { class: "captcha", hidden: "" },
-    el("div", { class: "row gap" }, captchaImage,
-      el("button", { type: "button", class: "ghost small", text: "换一张", onclick: () => newCaptcha() })),
-    captchaInput);
+  const imageRow = el("div", { class: "row gap" }, captchaImage,
+    el("button", { type: "button", class: "ghost small", text: "换一张", onclick: () => newCaptcha() }));
+  // 2.11.0-beta.12: after too many wrong answers from this IP, Cloudflare Turnstile / Google reCAPTCHA instead
+  const externalBox = el("div", { class: "captcha-external", hidden: "" });
+  let external = null;          // {provider, token, widget}
+  const captchaBox = el("div", { class: "captcha", hidden: "" }, imageRow, captchaInput, externalBox);
   async function newCaptcha() {
     captchaBox.hidden = false;
     captchaInput.value = "";
     try {
       const result = await api("GET", "/api/captcha");
+      if (result.external) { await showExternal(result.external); return; }
+      external = null;
+      imageRow.hidden = captchaInput.hidden = false;
+      externalBox.hidden = true;
       captchaId = result.id;
       captchaImage.src = result.image;
     } catch (problem) {
       error.textContent = problem.message;
     }
+  }
+  async function showExternal({ provider, siteKey }) {
+    imageRow.hidden = captchaInput.hidden = true;
+    externalBox.hidden = false;
+    const api_ = provider === "turnstile" ? "turnstile" : "grecaptcha";
+    if (external && external.provider === provider && window[api_]) {   // a token is used once: a new one
+      external.token = "";
+      window[api_].reset(external.widget);
+      return;
+    }
+    externalBox.replaceChildren(el("p", { class: "muted small", text: "正在加载人机验证…" }));
+    const src = provider === "turnstile" ? "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+      : "https://www.recaptcha.net/recaptcha/api.js?render=explicit";
+    if (!document.querySelector(`script[src="${src}"]`)) document.head.append(el("script", { src, async: "" }));
+    for (let i = 0; i < 100 && !(window[api_] && window[api_].render); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!(window[api_] && window[api_].render)) { externalBox.replaceChildren(el("p", { class: "error small", text: "人机验证加载失败，请检查网络后刷新页面" })); return; }
+    const slot = el("div");
+    externalBox.replaceChildren(el("p", { class: "muted small", text: "验证码输错次数太多，请完成下面的人机验证：" }), slot);
+    external = { provider, token: "" };
+    external.widget = window[api_].render(slot, { sitekey: siteKey, callback: (token) => { external.token = token; },
+      "expired-callback": () => { external.token = ""; } });
   }
   const form = el("form", {
     onsubmit: async (event) => {
@@ -41,7 +68,7 @@ export function renderLogin(filledName = "") {
       submit.disabled = true;
       error.textContent = "";
       const body = { name: name.value.trim(), password: password.value };
-      if (!captchaBox.hidden) body.captcha = { id: captchaId, answer: captchaInput.value.trim() };
+      if (!captchaBox.hidden) body.captcha = external ? { token: external.token } : { id: captchaId, answer: captchaInput.value.trim() };
       try {
         await api("POST", "/api/login", body);
         location.reload();
