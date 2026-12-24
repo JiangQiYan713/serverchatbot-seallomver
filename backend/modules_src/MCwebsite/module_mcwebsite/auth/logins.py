@@ -16,12 +16,16 @@ class LoginStore:
             )
 
     def failures(self, *, ip: str | None = None, account: str | None = None, since: float) -> int:
+        """Failed logins since then: from the IP, for the account, or (both given) for the account from the IP."""
+        where, values = [], []
         if ip is not None:
-            sql, value = "ip = ?", ip
-        else:
-            sql, value = "account = ?", (account or "").casefold()
+            where.append("ip = ?")
+            values.append(ip)
+        if account is not None:
+            where.append("account = ?")
+            values.append(account.casefold())
         row = self._connection.execute(
-            f"SELECT COUNT(*) FROM login_events WHERE ok = 0 AND at >= ? AND {sql}", (since, value)
+            f"SELECT COUNT(*) FROM login_events WHERE ok = 0 AND at >= ? AND {' AND '.join(where) or '1'}", (since, *values)
         ).fetchone()
         return int(row[0])
 

@@ -152,6 +152,8 @@ const INLINE = new RegExp([
   String.raw`<(\/?)(b|strong|i|em|u|s|del|strike|code|sub|sup|mark|span|font|br)\b([^<>]*)>`,  // 11–13 HTML
 ].join("|"), "i");
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+// 1.9: links the backend found suspicious in someone else's profile (guard.py): shown as text only
+let BLOCKED = new Set();
 const ATTRIBUTE = /([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 const TAGS = { b: "strong", strong: "strong", i: "em", em: "em", u: "u", s: "del", del: "del", strike: "del", code: "code",
   sub: "sub", sup: "sup", mark: "mark", span: "span", font: "span" };
@@ -199,6 +201,7 @@ function inline(text, variable) {
     else if (match[6]) put(el("del", {}, inline(match[6], variable)));
     else if (match[7]) put(spoiler(el("span", {}, inline(match[7], variable))));
     else if (match[8]) put(el("em", {}, inline(match[8], variable)));
+    else if (match[9] && BLOCKED.has(match[10])) put(el("span", { class: "social-md-blocked" }, inline(match[9], variable)));
     else if (match[9]) put(el("a", { href: match[10], target: "_blank", rel: "noopener noreferrer nofollow" }, inline(match[9], variable)));
     else if (match[12]) {
       const name = match[12].toLowerCase();
@@ -439,7 +442,8 @@ function profileVariable(data) {
 export function renderProfileBody(data, options = {}) {
   if (!data.canView) return el("p", { class: "muted", text: `${data.name} 没有对你公开个人主页。` });
   if (!data.markdown.trim()) return el("p", { class: "muted", text: `${data.name} 还没有写个人主页。` });
-  return markdown(data.markdown, profileVariable(data), options);
+  BLOCKED = new Set(data.blockedLinks || []);
+  try { return markdown(data.markdown, profileVariable(data), options); } finally { BLOCKED = new Set(); }
 }
 
 // The side column's facts (not written by the owner): online, team, follows.

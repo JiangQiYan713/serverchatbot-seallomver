@@ -2,6 +2,7 @@
 owner: may delete)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 from aiohttp import web
@@ -30,8 +31,9 @@ class AuditRoutes:
         except ValueError as error:
             raise ApiError(400, "参数无效") from error
         entries = self.store.audit_entries(about=about, action=action, before=before, limit=limit)
+        extra = {"securityRecent": self.store.security_count(time.time() - 7 * 86400)} if scope == "all" else {}
         return web.json_response({"entries": entries, "total": self.store.audit_count(about=about, action=action),
-                                  "canDelete": session.owner})
+                                  "canDelete": session.owner, **extra})
 
     async def list_logins(self, request: web.Request) -> web.StreamResponse:
         """GET /api/logins?page= &size=: all login attempts (网站状态 → 查看更多; owners)."""

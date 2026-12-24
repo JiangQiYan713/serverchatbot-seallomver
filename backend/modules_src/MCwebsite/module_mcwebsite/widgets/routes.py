@@ -275,4 +275,4 @@ class WidgetRoutes:
 
     async def _widget_audit(self, session: Session) -> dict[str, Any]:
         return {"canDelete": session.owner, "entries": self.store.audit_entries(limit=10),
-                "total": self.store.audit_count()}
+                "total": self.store.audit_count(), "securityRecent": self.store.security_count(time.time() - 7 * 86400)}

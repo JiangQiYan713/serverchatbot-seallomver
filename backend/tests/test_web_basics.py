@@ -254,11 +254,55 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         _, me, _ = await self.call("GET", "/api/me")
         self.assertEqual("owner", me["role"])
 
-    async def test_failed_logins_are_rate_limited(self) -> None:
-        for _ in range(self.web.options.max_failures_account):
-            await self.login("steve", "bad")
+    async def test_failed_logins_ask_for_a_captcha(self) -> None:
+        # 2.11.0-beta.11: failures for the account (or from the IP) only ask for a captcha
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertFalse(me["captcha"])
+        for _ in range(self.web.app.options.captcha_after):
+            self.assertEqual(401, (await self.login("steve", "bad"))[0])
+        _, me, _ = await self.call("GET", "/api/me")
+        self.assertTrue(me["captcha"])
         status, error, _ = await self.login("steve", "pw-steve")
-        self.assertEqual(429, status)
+        self.assertEqual((428, "请输入验证码"), (status, error["error"]))
+        from module_mcwebsite.auth import captcha as captcha_module
+        drawn = []
+        real_draw = captcha_module.draw
+        captcha_module.draw = lambda text: drawn.append(text) or real_draw(text)
+        try:
+            status, issued, _ = await self.call("GET", "/api/captcha")
+            self.assertEqual(200, status)
+            self.assertTrue(issued["image"].startswith("data:image/png;base64,"))
+            wrong = await self.call("POST", "/api/login", {"name": "steve", "password": "pw-steve",
+                                                          "captcha": {"id": issued["id"], "answer": "XXXXX"}})
+            self.assertEqual(428, wrong[0])
+            # used up by the wrong answer
+            again = await self.call("POST", "/api/login", {"name": "steve", "password": "pw-steve",
+                                                          "captcha": {"id": issued["id"], "answer": drawn[0]}})
+            self.assertEqual(428, again[0])
+            _, issued, _ = await self.call("GET", "/api/captcha")
+            ok = await self.call("POST", "/api/login", {"name": "steve", "password": "pw-steve",
+                                                       "captcha": {"id": issued["id"], "answer": drawn[1].lower()}})
+            self.assertEqual(200, ok[0], ok[1])
+        finally:
+            captcha_module.draw = real_draw
+
+    async def test_failed_logins_hard_limit_is_per_account_and_ip(self) -> None:
+        self.web.app.options = replace(self.web.app.options, captcha_after=0)
+        for _ in range(self.web.app.options.max_failures_account):
+            await self.login("steve", "bad")
+        self.assertEqual(429, (await self.login("steve", "pw-steve"))[0])
+        # another account from the same IP is not locked by steve's count
+        self.assertEqual(200, (await self.login("opal", "pw-opal"))[0])
+
+    def test_captchas_are_one_time_and_limited_per_ip(self) -> None:
+        from module_mcwebsite.auth.captcha import PER_IP, Captchas
+        captchas = Captchas()
+        issued = [captchas.issue("1.2.3.4") for _ in range(PER_IP)]
+        self.assertTrue(all(issued))
+        self.assertIsNone(captchas.issue("1.2.3.4"))
+        self.assertIsNotNone(captchas.issue("5.6.7.8"))
+        self.assertFalse(captchas.check(issued[0]["id"], "nope"))
+        self.assertFalse(captchas.check("unknown", "x"))
 
     async def test_csrf_header_and_origin_are_required(self) -> None:
         status, _, _ = await self.call("POST", "/api/guest", csrf=False)

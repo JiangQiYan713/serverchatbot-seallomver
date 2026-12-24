@@ -33,7 +33,9 @@ export async function api(method, path, body, raw) {
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || `请求失败（${response.status}）`);
+    const error = new Error(data.error || `请求失败（${response.status}）`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }

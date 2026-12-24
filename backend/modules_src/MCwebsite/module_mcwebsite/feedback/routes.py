@@ -171,6 +171,44 @@ class FeedbackRoutes:
                                 "description": str(release.get("description", "")), "relations": release.get("relations")}
         return web.json_response({"modules": list(modules.values()), "catalog": has_catalog, "catalogError": catalog_error})
 
+    async def feedback_plugins(self, request: web.Request) -> web.StreamResponse:
+        """2.11.0-beta.11: 查看关系 → 代理和插件 / 子服和插件: each server's plugins with their depend /
+        softdepend (plugin.yml). Plugin lists are server data: only the servers this player is OP of (a proxy:
+        OP of any of its sub-servers), like the plugin check widget."""
+        session = await self._refresh_role(self._require(request, player=True))
+        networks = self.networks()
+        network_of = {n["proxyId"]: n for n in networks}
+
+        def visible(server: dict[str, Any]) -> bool:
+            if server.get("role") == "proxy":
+                subs = network_of.get(server["serverId"], {}).get("servers") or []
+                return session.server_op(server["serverId"]) or any(
+                    sub.get("serverId") and session.server_op(sub["serverId"]) for sub in subs)
+            return session.server_op(server["serverId"])
+
+        servers = [s for s in self._servers() if visible(s)]
+        roles = self._server_roles(networks)
+        reports = await asyncio.gather(*(self.server_plugins(s) for s in servers))
+
+        def names(value: Any) -> list[str]:
+            return [str(n)[:60] for n in value[:50]] if isinstance(value, list) else []
+
+        result = []
+        for server, report in zip(servers, reports):
+            entry: dict[str, Any] = {"id": server["serverId"], "name": server["displayName"],
+                                     "kind": "proxy" if server.get("role") == "proxy" else roles.get(server["serverId"], "server")}
+            if "error" in report:
+                entry["error"] = report["error"]
+                entry["plugins"] = []
+            else:
+                entry["plugins"] = [
+                    {"name": str(p.get("name", "?"))[:60], "version": str(p.get("version") or "")[:40],
+                     "enabled": bool(p.get("enabled")), "description": str(p.get("description") or "")[:300],
+                     "depend": names(p.get("depend")), "softDepend": names(p.get("softDepend"))}
+                    for p in (report.get("plugins") or [])[:400] if isinstance(p, dict)]
+            result.append(entry)
+        return web.json_response({"servers": result, "op": session.owner or bool(session.ops)})
+
     def _mcserver_version(self) -> str:
         api = self.minecraft()
         module = getattr(api, "_module", None)

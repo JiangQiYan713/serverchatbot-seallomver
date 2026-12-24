@@ -55,10 +55,15 @@ login:
   require_matrix_binding: false
   # 登录有效期（小时）
   session_hours: 72
-  # 在这段时间内，同一 IP / 同一账号的失败次数达到上限后暂时拒绝登录
+  # 失败次数都在这段时间内计算
   failure_window_minutes: 15
-  max_failures_per_ip: 10
-  max_failures_per_account: 5
+  # 2.11.0-beta.11：同一账号或同一 IP 失败达到这个次数后，下次登录要输入验证码（本站自己画的图片，不用第三方服务；0 = 不用验证码）。
+  # 别人对你的游戏名乱输密码，你只需要多输一次验证码，不会被锁住。
+  captcha_after_failures: 5
+  # 硬上限：同一 IP 失败这么多次后这个 IP 暂时不能登录（旧默认 10）
+  max_failures_per_ip: 30
+  # 硬上限：同一 IP 对同一账号失败这么多次后，这个 IP 暂时不能登录这个账号（2.11.0-beta.11 起按“账号 + IP”计算，旧版只按账号，默认 5）
+  max_failures_per_account: 10
 
 # 权限（2.1.0 起）：
 # - OP 只能管理自己在其 OP 列表（ops.json）里的服务器的数据（背包、领地、排行榜、在线玩家……），

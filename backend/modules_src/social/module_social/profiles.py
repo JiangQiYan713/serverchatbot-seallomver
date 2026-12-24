@@ -26,6 +26,7 @@ import lzma
 import re
 from typing import Any
 
+from . import guard
 from .profile_css import profile_css
 from .store import GENDERS
 
@@ -200,7 +201,9 @@ class ProfileRoutes:
             if css_slot not in LOOKS:
                 raise self.error(400, "主页外观只能是 0（我网页正在用的外观）、-1（查看者自己的外观）或 CSS 槽位 1–3")
             show_skin = bool(data.get("showSkin", store.profile(viewer.name).get("show_skin", 1)))
+            before = store.profile(viewer.name)["markdown"] or ""
             store.save_profile(viewer.name, markdown, gender, status, css_slot, show_skin)
+            self._audit_profile(viewer, before, markdown, status)
             return {"ok": True}
         if parts == ["profile", "template"]:
             return {"markdown": TEMPLATE}
@@ -212,6 +215,23 @@ class ProfileRoutes:
                 return {"markdown": store.profile(name)["markdown"], "from": name}
             return await self.profile_view(name, viewer)
         raise self.error(405, "不支持")
+
+    def _audit_profile(self, viewer: Any, before: str, markdown: str, status: str) -> None:
+        """1.9: silent alerts for links that could harm visitors' accounts (new ones only) and script attempts.
+        The profile is saved as written; its author still sees the links (profile_view)."""
+        website = self.module.website()
+        if website is None or not hasattr(website, "security_alert"):
+            return
+        hosts = getattr(viewer, "hosts", frozenset())
+        new = {url: why for url, why in guard.link_problems(markdown, hosts).items()
+               if url not in guard.link_problems(before, hosts)}
+        if new:
+            website.security_alert("link", viewer.name, {"where": "个人主页", "links": [
+                {"url": url[:300], "reason": why} for url, why in list(new.items())[:20]]}, ip=getattr(viewer, "ip", ""))
+        tried = guard.script_attempt(markdown + "\n" + status)
+        if tried and tried != guard.script_attempt(before):
+            website.security_alert("xss", viewer.name, {"where": "个人主页", "found": tried,
+                                                        "text": guard.snippet(markdown)}, ip=getattr(viewer, "ip", ""))
 
     async def profile_view(self, name: str, viewer: Any) -> dict[str, Any]:
         """What the profile popup shows."""
@@ -235,6 +255,9 @@ class ProfileRoutes:
         if not can_view:
             return result
         result["markdown"] = profile["markdown"] or ""
+        if not result["self"]:
+            # 1.9: suspicious links only work for their author; others get their text (see guard.py)
+            result["blockedLinks"] = sorted(guard.link_problems(result["markdown"], getattr(viewer, "hosts", frozenset())))
         result["vars"] = await self._variables(name, profile, viewer)
         result["attachments"] = {a["filename"].casefold(): a for a in self._attachment_list(name)}
         result["inventoryServers"] = sorted(self.inventory_servers(profile["markdown"]))

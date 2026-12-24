@@ -16,6 +16,7 @@ from ..core.http import (
 )
 from ..widgets.catalog import normalise_settings
 from .access import MANAGEMENT_AREAS
+from .captcha import Captchas
 from ..widgets.layout import COLUMNS
 
 
@@ -35,9 +36,17 @@ class AuthRoutes:
         since = time.time() - self.options.failure_window_seconds
         if (
             self.store.failures(ip=ip, since=since) >= self.options.max_failures_ip
-            or self.store.failures(account=name, since=since) >= self.options.max_failures_account
+            or self.store.failures(ip=ip, account=name, since=since) >= self.options.max_failures_account
         ):
             raise ApiError(429, f"失败次数过多，请 {self.options.failure_window_seconds // 60} 分钟后再试")
+        # 2.11.0-beta.11: someone else failing for this account (or this IP failing) only asks for a captcha,
+        # so nobody can lock another player out by typing wrong passwords for their name
+        if self.needs_captcha(ip, name, since):
+            captcha = data.get("captcha")
+            if not isinstance(captcha, dict) or not captcha.get("answer"):
+                raise ApiError(428, "请输入验证码")
+            if not self.captchas.check(captcha.get("id"), captcha.get("answer")):
+                raise ApiError(428, "验证码错误，请重新输入")
         server = self.auth_server()
         assert server is not None
         async with self._login_lock:  # one AuthMe check at a time
@@ -61,6 +70,27 @@ class AuthRoutes:
         response = web.json_response({"ok": True})
         self._set_cookie(response, token, self.options.session_hours)
         return response
+
+    @property
+    def captchas(self) -> Captchas:
+        if "_captchas" not in self.__dict__:
+            self.__dict__["_captchas"] = Captchas()
+        return self.__dict__["_captchas"]
+
+    def needs_captcha(self, ip: str, name: str | None = None, since: float | None = None) -> bool:
+        limit = self.options.captcha_after
+        if limit <= 0:
+            return False
+        since = time.time() - self.options.failure_window_seconds if since is None else since
+        return (self.store.failures(ip=ip, since=since) >= limit
+                or (name is not None and self.store.failures(account=name, since=since) >= limit))
+
+    async def captcha(self, request: web.Request) -> web.StreamResponse:
+        """GET /api/captcha: a new login captcha {id, image}."""
+        issued = self.captchas.issue(self.client_ip(request))
+        if issued is None:
+            raise ApiError(429, "验证码请求太频繁，请稍后再试")
+        return web.json_response(issued, headers={"Cache-Control": "no-store"})
 
     def note_visit(self, name: str, force: bool = False) -> None:
         """2.11.0-beta.7: tell other modules (jcoin's website tasks) that a player logged in or opened the site."""
@@ -104,7 +134,7 @@ class AuthRoutes:
             "loginNotice": reason,
         }
         if session is None:
-            return web.json_response({**base, "loggedIn": False})
+            return web.json_response({**base, "loggedIn": False, "captcha": self.needs_captcha(self.client_ip(request))})
         session = await self._refresh_role(session)
         if not session.guest:
             self.note_visit(session.name)

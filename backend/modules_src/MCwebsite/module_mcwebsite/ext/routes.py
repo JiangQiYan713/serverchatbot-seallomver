@@ -18,8 +18,10 @@ class ExtensionRoutes:
     def _viewer(self, session: Any, request: web.Request) -> Viewer:
         from ..auth.access import MANAGEMENT_AREAS
         manage = frozenset(a for a in MANAGEMENT_AREAS if self.can_manage(session, a))
+        hosts = frozenset(o.split("://", 1)[-1].rsplit(":", 1)[0].strip("[]").lower()
+                          for o in self._allowed_origins(request))
         return Viewer(session.name, session.role, bool(session.guest), self.client_ip(request),
-                      frozenset(session.ops), manage)
+                      frozenset(session.ops), manage, hosts)
 
     def _extension_area(self, widget_id: str) -> str:
         """``area`` of an extension widget: only those who may manage it see it."""

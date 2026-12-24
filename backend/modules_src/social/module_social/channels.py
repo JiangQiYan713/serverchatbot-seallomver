@@ -19,7 +19,7 @@ import json
 import time
 from typing import Any
 
-from . import rich
+from . import guard, rich
 from .store import PUBLIC_CHANNEL
 
 FOREVER = 1e18
@@ -398,6 +398,16 @@ class ChannelRoutes:
         views = self._views(channel, viewer, rows[:200], blocked=False)
         return {"messages": views, "more": len(rows) > 200}
 
+    def _script_alert(self, viewer: Any, raw: Any, channel: dict[str, Any]) -> None:
+        """1.9: HTML that tried to run code in others' browsers. The message still goes out as usual (the
+        allow-list has already taken the script out), so the sender sees nothing; the team gets a silent alert."""
+        tried = guard.script_attempt(raw)
+        website = self.module.website()
+        if tried and website is not None and hasattr(website, "security_alert"):
+            where = "私信" if channel["kind"] == "dm" else f"频道 {channel.get('name') or channel['id']}"
+            website.security_alert("xss", viewer.name, {"where": where, "found": tried, "text": guard.snippet(str(raw))},
+                                   ip=getattr(viewer, "ip", ""))
+
     async def send_message(self, channel: dict[str, Any], viewer: Any, data: dict[str, Any]) -> dict[str, Any]:
         store = self.store
         ok, why = self.can_send(channel, viewer)
@@ -408,6 +418,8 @@ class ChannelRoutes:
                                      is_html="html" in data)
         except rich.TextError as error:
             raise self.error(400, str(error)) from error
+        if "html" in data:
+            self._script_alert(viewer, data.get("html"), channel)
         if channel["kind"] == "public" and store.member(channel["id"], viewer.name) is None:
             store.join(channel["id"], viewer.name)
         group, _routes = self.public_group(channel, data)
@@ -472,6 +484,7 @@ class ChannelRoutes:
                 html, plain = rich.clean(data.get("html"), self.options.max_chars)
             except rich.TextError as error:
                 raise self.error(400, str(error)) from error
+            self._script_alert(viewer, data.get("html"), channel)
             store.update_message(message["id"], viewer.name, "edit", html=html, plain=plain, edited=1)
             return {"ok": True}
         if method == "DELETE" and not action:

@@ -13,7 +13,7 @@ function auditTable(entries, selectable) {
     table.append(el("tr", { title: JSON.stringify(entry.detail) + (entry.ip ? ` · ${entry.ip}` : "") },
       selectable ? el("td", {}, el("input", { type: "checkbox", value: String(entry.id) })) : null,
       el("td", { class: "nowrap", text: when }), el("td", { text: entry.label }),
-      el("td", { text: entry.actor }), el("td", { text: entry.target || "—" }),
+      el("td", { text: entry.actor }), el("td", { text: entry.target || entry.detail?.player || "—" }),
       el("td", {}, el("span", { class: entry.ok ? "yes" : "no", text: entry.ok ? "成功" : "失败" }))));
   }
   if (!entries.length) table.append(el("tr", {}, el("td", { colspan: "6", class: "muted", text: "没有记录" })));
@@ -80,7 +80,7 @@ export function renderAdmin(data) {
 export function renderAudit(data) {
   const box = el("div");
   const holder = el("div");
-  const filter = el("select", {}, el("option", { value: "", text: "全部操作" }));
+  const filter = el("select", {}, el("option", { value: "", text: "全部操作" }), el("option", { value: "security", text: "安全提醒（全部）" }));
   async function load() {
     try {
       const result = await api("GET", "/api/audit?scope=all&limit=10" + (filter.value ? `&action=${filter.value}` : ""));
@@ -93,7 +93,11 @@ export function renderAudit(data) {
   for (const entry of data.entries) actions[entry.action] = entry.label;
   for (const [id, label] of Object.entries(actions)) filter.append(el("option", { value: id, text: label }));
   filter.addEventListener("change", load);
-  box.append(el("div", { class: "row gap" }, filter));
+  // 2.11.0-beta.11: silent alerts (the players concerned are not told and do not see them)
+  const recent = data.securityRecent || 0;
+  box.append(el("div", { class: "row gap" }, filter,
+    recent ? el("button", { type: "button", class: "ghost small security-recent", text: `最近 7 天有 ${recent} 条安全提醒`,
+      onclick: () => { filter.value = "security"; load(); } }) : null));
   const more = (total, shown) => moreButton(total, shown, () => pagedDialog("全部敏感操作记录", {
     load: async (page, size) => {
       const r = await api("GET", `/api/audit?scope=all&page=${page}&size=${size}` + (filter.value ? `&action=${filter.value}` : ""));

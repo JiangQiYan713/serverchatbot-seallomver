@@ -86,6 +86,9 @@ class Viewer:
     ip: str = ""
     ops: frozenset[str] = frozenset()
     manage: frozenset[str] = frozenset()
+    # 2.11.0-beta.11: the site's host names as this visitor reached it (Host / the proxy's forwarded host,
+    # server.public_url), lower case without port, e.g. for module_social telling look-alike links apart
+    hosts: frozenset[str] = frozenset()
 
     @property
     def is_op(self) -> bool:
@@ -248,6 +251,17 @@ class WebsiteAPI:
             "WHERE ip != '' GROUP BY ip ORDER BY last DESC LIMIT 100",
             (name.casefold(), since, name, since)).fetchall()
         return [str(row[0]) for row in rows]
+
+    def security_alert(self, kind: str, player: str, detail: dict[str, Any] | None = None, *, ip: str = "",
+                       server: str = "") -> None:
+        """2.11.0-beta.11: a silent alert for the management team (敏感操作记录 → 安全提醒). kind: xss, link
+        (others are filed as "other"). The player is not told and does not see it among their own records."""
+        if self._audit is None:
+            return
+        from ..audit.store import ACTIONS, SECURITY_ACTOR
+        action = f"security.{kind}" if f"security.{kind}" in ACTIONS else "security.other"
+        self._audit(SECURITY_ACTOR, "system", action, target="", server=server, ip=ip,
+                    detail={"player": player, **({"kind": kind} if action == "security.other" else {}), **(detail or {})})
 
     def owners(self) -> frozenset[str]:
         """Case-folded owner IDs (``owner id add``), elevated or not."""

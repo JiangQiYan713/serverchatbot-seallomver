@@ -58,6 +58,7 @@ class WebsiteOptions:
     failure_window_seconds: int
     max_failures_ip: int
     max_failures_account: int
+    captcha_after: int
     owners: frozenset[str]
     placeholders: dict[str, str]
     integration_placeholders: dict[str, dict[str, str]]
@@ -201,8 +202,11 @@ class WebsiteOptions:
             require_binding=_bool(login, "require_matrix_binding", False, "login"),
             session_hours=_int(login, "session_hours", 72, "login"),
             failure_window_seconds=_int(login, "failure_window_minutes", 15, "login") * 60,
-            max_failures_ip=_int(login, "max_failures_per_ip", 10, "login"),
-            max_failures_account=_int(login, "max_failures_per_account", 5, "login"),
+            # 2.11.0-beta.11: failures for the account or from the IP only ask for a captcha
+            # (captcha_after_failures); these hard limits are per IP, and per account + IP
+            max_failures_ip=_int(login, "max_failures_per_ip", 30, "login"),
+            max_failures_account=_int(login, "max_failures_per_account", 10, "login"),
+            captcha_after=_int(login, "captcha_after_failures", 5, "login"),
             owners=frozenset(str(o).strip().casefold() for o in owners if str(o).strip()),
             placeholders=_placeholders(info.get("placeholders"), "player_info.placeholders"),
             integration_placeholders={

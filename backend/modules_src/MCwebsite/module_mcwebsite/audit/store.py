@@ -68,7 +68,13 @@ ACTIONS = {
     "fawe.quota": "修改结构文件上传限额",
     "fawe.alert": "删除结构文件安全提醒",
     "fawe.unlock": "解除结构文件上传锁定",
+    # 2.11.0-beta.11: silent security alerts (actor SECURITY_ACTOR, no target: the player concerned is in the
+    # detail, so it is not among "与我相关的敏感操作" of that player)
+    "security.xss": "安全提醒：尝试发送脚本 / 危险 HTML",
+    "security.link": "安全提醒：个人主页含可疑链接",
+    "security.other": "安全提醒",
 }
+SECURITY_ACTOR = "安全提醒"
 
 
 class AuditStore:
@@ -108,7 +114,9 @@ class AuditStore:
         if about is not None:
             where.append("(actor = ? OR target = ?)")
             values += [about.casefold(), about.casefold()]
-        if action:
+        if action == "security":              # every security alert
+            where.append("action LIKE 'security.%'")
+        elif action:
             where.append("action = ?")
             values.append(action)
         if before:
@@ -127,7 +135,9 @@ class AuditStore:
         if about is not None:
             where.append("(actor = ? OR target = ?)")
             values += [about.casefold(), about.casefold()]
-        if action:
+        if action == "security":              # every security alert
+            where.append("action LIKE 'security.%'")
+        elif action:
             where.append("action = ?")
             values.append(action)
         if before:
@@ -146,6 +156,10 @@ class AuditStore:
             entry["label"] = ACTIONS.get(entry["action"], entry["action"])
             result.append(entry)
         return result
+
+    def security_count(self, since: float) -> int:
+        return int(self._connection.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE action LIKE 'security.%' AND at >= ?", (since,)).fetchone()[0])
 
     def delete_audit(self, *, ids: list[int] | None = None, before: float | None = None) -> int:
         with self._connection:

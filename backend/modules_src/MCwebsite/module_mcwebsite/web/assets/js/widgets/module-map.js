@@ -1,13 +1,15 @@
 // 用户反馈 →“查看关系”：后台模块的关系图（星链图）。每个模块一个圆点，箭头从模块指向它需要的模块：
 // 实线 = 必需（前置），虚线 = 可选（联动），红色点线 = 替代（不要同时启用）。没有安装、只在 GitHub 上有发布的模块是灰色、半透明的。
 // 点一个模块：只突出它和它的关系，右边列出详情。
+// 2.11.0-beta.11：上方分页“后台模组 / 代理和插件 / 子服和插件”，插件页画每台服务器插件的 depend（实线）和 softdepend（虚线），
+// 只给这台服务器的 OP 看。
 // 2.11.0-beta.10：圆点之间留够距离、圆点躲开别人的连线，每条线选一条不穿过其他圆点的弧，版本标签放在线上空着的地方。
 "use strict";
-import { api, el, openDialog } from "../core.js";
+import { api, el, openDialog, serverTabs } from "../core.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const W = 1000;
-const H = 620;
+let W = 1000;
+let H = 620;   // taller for many plugins (drawMap)
 const STATE = { running: "运行中", loaded: "未启动", stopped: "已停止", failed: "启动失败", disabled: "未启用（-- 开头）",
   available: "未安装（GitHub 上有发布）", missing: "没有安装，也没有发布" };
 const KIND = { requires: "需要", optional: "可选联动", replaces: "替代" };
@@ -167,24 +169,92 @@ export function route(a, b, obstacles, taken = []) {
   return best.c;
 }
 
+// Plugins of one server as a graph: depend = 需要, softdepend on an installed plugin = 可选 (a softdepend on a plugin
+// that is not there is normal and left out). all = false: only the plugins with a relation (the rest are listed).
+export function pluginGraph(plugins, all = false) {
+  const installed = new Set(plugins.map((p) => p.name.toLowerCase()));
+  const { nodes, edges } = graph(plugins.map((p) => ({
+    name: p.name, version: p.version, description: p.description, state: p.enabled ? "running" : "stopped",
+    relations: { requires: (p.depend || []).map((name) => ({ name })),
+      optional: (p.softDepend || []).filter((name) => installed.has(name.toLowerCase())).map((name) => ({ name })) },
+  })));
+  if (all) return { nodes, edges, alone: [] };
+  const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+  return { nodes: nodes.filter((n) => linked.has(n.key)), edges, alone: nodes.filter((n) => !linked.has(n.key)) };
+}
+
+const MODULE_WORDS = {
+  label: "后台模块关系图", hint: "点一个模块，查看它需要什么、被谁需要。", none: "它和其他模块没有关系。",
+  requires: "需要（前置）", optional: "可选联动", neededBy: "被这些模块需要", optionalBy: "可选联动它的模块", states: STATE,
+};
+const PLUGIN_STATE = { running: "已启用", stopped: "未启用（被禁用或加载失败）", missing: "没有安装" };
+const PLUGIN_WORDS = {
+  label: "插件依赖关系图", hint: "点一个插件，查看它依赖什么（depend / softdepend）、被谁依赖。", none: "它和其他插件没有依赖关系。",
+  requires: "依赖（depend）", optional: "软依赖（softdepend）", neededBy: "被这些插件依赖", optionalBy: "软依赖它的插件", states: PLUGIN_STATE,
+  plugins: true,
+};
+
 export async function openModuleMap() {
-  const view = openDialog("后台模块关系", { wide: "xl" });
+  const view = openDialog("关系图", { wide: "xl" });
   view.dialog.classList.add("module-map-dialog");
-  view.body.append(el("p", { class: "muted", text: "读取中…" }));
-  let data;
-  try {
-    data = await api("GET", "/api/feedback/modules");
-  } catch (error) {
-    view.body.replaceChildren(el("p", { class: "error", text: error.message }));
-    return view;
+  const panel = el("div");
+  let plugins = null;      // GET /api/feedback/plugins, once
+  async function show(tab) {
+    panel.replaceChildren(el("p", { class: "muted", text: "读取中…" }));
+    try {
+      if (tab.id === "modules") {
+        const data = await api("GET", "/api/feedback/modules");
+        const { nodes, edges } = graph(data.modules);
+        const notes = [];
+        if (!data.catalog) notes.push(el("p", { class: "muted small", text: "后台外壳 2.12.0-beta.9 之前不提供 GitHub 上的模块列表：只显示已安装的模块。" }));
+        if (data.catalogError) notes.push(el("p", { class: "muted small", text: "读取 GitHub 发布失败：" + data.catalogError }));
+        panel.replaceChildren(nodes.length ? drawMap(nodes, edges, MODULE_WORDS) : el("p", { class: "muted", text: "没有模块。" }), ...notes);
+        return;
+      }
+      plugins = plugins || await api("GET", "/api/feedback/plugins");
+      const servers = plugins.servers.filter((s) => (tab.id === "proxy") === (s.kind === "proxy"));
+      if (!servers.length) {
+        panel.replaceChildren(el("p", { class: "muted", text: !plugins.op ? "插件列表是服务器的数据，只有 OP 可以查看（只显示你是 OP 的服务器）。"
+          : tab.id === "proxy" ? "没有你能查看的代理端（BungeeCord / Velocity）。" : "没有你能查看的子服。" }));
+        return;
+      }
+      const all = el("input", { type: "checkbox" });
+      const holder = el("div");
+      let current = null;
+      const drawServer = () => {
+        const server = current;
+        if (server.error) { holder.replaceChildren(el("p", { class: "error", text: server.error })); return; }
+        const { nodes, edges, alone } = pluginGraph(server.plugins, all.checked);
+        holder.replaceChildren(...[
+          nodes.length ? drawMap(nodes, edges, PLUGIN_WORDS) : el("p", { class: "muted", text: "这台服务器的插件之间没有依赖关系。" }),
+          alone.length ? el("p", { class: "muted small", text: `没有依赖关系的插件（${alone.length} 个）：${alone.map((n) => n.name).join("、")}` }) : null,
+        ].filter(Boolean));
+      };
+      all.addEventListener("change", drawServer);
+      const tabs = serverTabs(servers.map((s) => ({ id: s.id, name: s.name, title: s.error || null })), (s) => {
+        current = servers.find((x) => x.id === s.id);
+        drawServer();
+      }, { prefKey: `moduleMap.${tab.id}`, label: "服务器" });
+      panel.replaceChildren(el("div", { class: "module-map-servers" }, tabs.node,
+        el("label", { class: "small module-map-all" }, all, el("span", { text: "显示没有依赖关系的插件" }))), holder);
+    } catch (error) {
+      panel.replaceChildren(el("p", { class: "error", text: error.message }));
+    }
   }
-  const { nodes, edges } = graph(data.modules);
-  if (!nodes.length) {
-    view.body.replaceChildren(el("p", { class: "muted", text: "没有模块。" }));
-    return view;
-  }
+  const top = serverTabs([{ id: "modules", name: "后台模组" }, { id: "proxy", name: "代理和插件" }, { id: "sub", name: "子服和插件" }],
+    show, { prefKey: "moduleMap.tab", label: "关系图" });
+  top.node.classList.add("module-map-tabs");
+  view.body.replaceChildren(top.node, panel);
+  return view;
+}
+
+// One relation picture with its legend and the details column.
+function drawMap(nodes, edges, words) {
+  W = 1000;
+  H = Math.max(620, Math.ceil(nodes.length / 7) * 150);
   const at = layout(nodes, edges);
-  const picture = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "module-map", role: "img", "aria-label": "后台模块关系图" });
+  const STATE = words.states;
+  const picture = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "module-map", role: "img", "aria-label": words.label });
   const defs = svg("defs");
   for (const kind of ["requires", "optional", "replaces", "old"]) {
     defs.append(svg("marker", { id: `mm-arrow-${kind}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7",
@@ -262,7 +332,7 @@ export async function openModuleMap() {
   }
   function showDetails(node) {
     if (!node) {
-      details.replaceChildren(el("p", { class: "muted small", text: "点一个模块，查看它需要什么、被谁需要。" }), summary());
+      details.replaceChildren(el("p", { class: "muted small", text: words.hint }), summary());
       return;
     }
     const out = edges.filter((e) => e.from === node.key);
@@ -278,13 +348,13 @@ export async function openModuleMap() {
         node.version ? el("span", { class: "muted", text: ` · 已安装 ${node.version}` }) : null,
         node.latest ? el("span", { class: "muted", text: ` · 最新发布 ${node.latest}` }) : null),
       node.description ? el("p", { class: "muted small", text: node.description }) : null,
-      ...section("需要（前置）", out.filter((e) => e.kind === "requires"), (e) => name(e.to)),
-      ...section("可选联动", out.filter((e) => e.kind === "optional"), (e) => name(e.to)),
+      ...section(words.requires, out.filter((e) => e.kind === "requires"), (e) => name(e.to)),
+      ...section(words.optional, out.filter((e) => e.kind === "optional"), (e) => name(e.to)),
       ...section("替代", out.filter((e) => e.kind === "replaces"), (e) => name(e.to)),
-      ...section("被这些模块需要", into.filter((e) => e.kind === "requires"), (e) => name(e.from)),
-      ...section("可选联动它的模块", into.filter((e) => e.kind === "optional"), (e) => name(e.from)),
+      ...section(words.neededBy, into.filter((e) => e.kind === "requires"), (e) => name(e.from)),
+      ...section(words.optionalBy, into.filter((e) => e.kind === "optional"), (e) => name(e.from)),
       ...section("被替代", into.filter((e) => e.kind === "replaces"), (e) => name(e.from)),
-      !out.length && !into.length ? el("p", { class: "muted small", text: "它和其他模块没有关系。" }) : null,
+      !out.length && !into.length ? el("p", { class: "muted small", text: words.none }) : null,
       node.state === "available" && node.url ? el("p", { class: "small" }, el("span", { text: "安装：在后台控制台输入 " }),
         el("code", { text: `module install ${node.name}` }), el("span", { text: " · " }),
         el("a", { href: node.url, target: "_blank", rel: "noopener noreferrer", text: "发布页 ↗" })) : null,
@@ -295,23 +365,26 @@ export async function openModuleMap() {
     const problems = edges.filter((e) => e.tooOld || (e.kind === "requires" && nodes.find((n) => n.key === e.to).state !== "running"
       && nodes.find((n) => n.key === e.from).state === "running"));
     return el("div", {},
-      el("p", { class: "small", text: `已安装 ${count(["running", "loaded", "stopped", "failed"])} 个 · 未启用 ${count(["disabled"])} 个 · 未安装 ${count(["available", "missing"])} 个` }),
+      words.plugins
+        ? el("p", { class: "small", text: `已启用 ${count(["running"])} 个 · 未启用 ${count(["stopped"])} 个 · 缺少 ${count(["missing"])} 个` })
+        : el("p", { class: "small", text: `已安装 ${count(["running", "loaded", "stopped", "failed"])} 个 · 未启用 ${count(["disabled"])} 个 · 未安装 ${count(["available", "missing"])} 个` }),
       ...problems.map((e) => {
         const from = nodes.find((n) => n.key === e.from).name; const to = nodes.find((n) => n.key === e.to);
         return el("p", { class: "error small", text: e.tooOld ? `${from} 需要 ${to.name} ${e.min}+，已安装的是 ${to.version}`
           : `${from} 需要 ${to.name}，但它${STATE[to.state] || to.state}` });
       }));
   }
-  const legend = el("div", { class: "module-map-legend small" },
-    el("span", { class: "mm-key mm-key-requires", text: "需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "可选联动" }),
-    el("span", { class: "mm-key mm-key-replaces", text: "替代" }), el("span", { class: "mm-key mm-key-old", text: "版本不够" }),
-    el("span", { class: "mm-key mm-key-ghost", text: "未安装 / 已卸载" }), el("span", { class: "mm-key mm-key-disabled", text: "未启用" }),
-    el("span", { class: "mm-key mm-key-update", text: "有新版本" }));
-  const notes = [];
-  if (!data.catalog) notes.push(el("p", { class: "muted small", text: "后台外壳 2.12.0-beta.9 之前不提供 GitHub 上的模块列表：只显示已安装的模块。" }));
-  if (data.catalogError) notes.push(el("p", { class: "muted small", text: "读取 GitHub 发布失败：" + data.catalogError }));
-  view.body.replaceChildren(el("div", { class: "module-map-wrap" }, el("div", { class: "module-map-picture" }, picture, legend), details), ...notes);
+  const legend = words.plugins
+    ? el("div", { class: "module-map-legend small" },
+      el("span", { class: "mm-key mm-key-requires", text: "依赖（depend）" }), el("span", { class: "mm-key mm-key-optional", text: "软依赖（softdepend）" }),
+      el("span", { class: "mm-key mm-key-ghost", text: "没有安装" }), el("span", { class: "mm-key mm-key-stopped", text: "未启用" }))
+    : el("div", { class: "module-map-legend small" },
+      el("span", { class: "mm-key mm-key-requires", text: "需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "可选联动" }),
+      el("span", { class: "mm-key mm-key-replaces", text: "替代" }), el("span", { class: "mm-key mm-key-old", text: "版本不够" }),
+      el("span", { class: "mm-key mm-key-ghost", text: "未安装 / 已卸载" }), el("span", { class: "mm-key mm-key-disabled", text: "未启用" }),
+      el("span", { class: "mm-key mm-key-update", text: "有新版本" }));
+  const wrap = el("div", { class: "module-map-wrap" }, el("div", { class: "module-map-picture" }, picture, legend), details);
   picture.addEventListener("click", (e) => { if (e.target === picture && focused) focus(focused); });
   showDetails(null);
-  return view;
+  return wrap;
 }

@@ -10,7 +10,10 @@ it, so before other players see it:
   profile cannot make every visitor's browser call another server (which would
   tell that server their IP address);
 * ``image-set()`` / ``-webkit-image-set()`` (which take bare strings as URLs)
-  and ``expression(`` / ``javascript:`` leftovers are dropped as well.
+  and ``expression(`` / ``javascript:`` leftovers are dropped as well;
+* 1.9: ``position: fixed`` becomes ``absolute`` and ``sticky`` ``relative``, and ``contain`` is dropped,
+  so the popup's ``contain: layout paint`` holds and the CSS cannot lay a fake page (a login form)
+  over the whole site.
 
 The browser then applies it inside a Shadow DOM around the profile only.
 """
@@ -25,6 +28,8 @@ _IMPORT = re.compile(r"@import\b[^;]*;?", re.I)
 _URL = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.I | re.S)
 _IMAGE_SET = re.compile(r"(-webkit-)?image-set\([^)]*\)", re.I)
 _DANGEROUS = re.compile(r"expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding", re.I)
+_FIXED = re.compile(r"(position\s*:\s*)(-webkit-)?(fixed|sticky)", re.I)
+_CONTAIN = re.compile(r"(?<![\w-])contain\s*:[^;}]*;?", re.I)
 _ALLOWED_URL = re.compile(r"(data:image/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/=\s]+|/api/ext/social/file/\d+)")
 
 
@@ -40,4 +45,6 @@ def profile_css(css: str) -> str:
     css = _URL.sub(_url, css)
     css = _IMAGE_SET.sub("none", css)
     css = _DANGEROUS.sub("/* 已移除 */", css)
+    css = _FIXED.sub(lambda m: m.group(1) + ("absolute" if m.group(3).lower() == "fixed" else "relative"), css)
+    css = _CONTAIN.sub("", css)
     return css.strip()

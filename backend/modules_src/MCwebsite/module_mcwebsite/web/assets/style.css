@@ -241,6 +241,9 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
 .login { max-width: 360px; margin: 48px auto; }
 .login form { display: grid; gap: 12px; }
 .login .or { text-align: center; color: var(--muted); margin: 12px 0; }
+.login .captcha { display: grid; gap: 8px; }
+.login .captcha-image { border: 1px solid var(--border); border-radius: 6px; background: #fff; max-width: 100%; height: auto; }
+.login .login-private { margin-top: 12px; }
 .login.register { max-width: 560px; }
 .register-lesson dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }
 .register-lesson dd { margin: 0; }
@@ -981,6 +984,12 @@ text.mm-edge-label { stroke: var(--bg); stroke-width: 3px; paint-order: stroke; 
 .mm-key-ghost::before, .mm-key-disabled::before, .mm-key-update::before { width: 12px; height: 12px; border: 2px solid var(--muted); border-radius: 50%; }
 .mm-key-ghost::before { opacity: .42; }
 .mm-key-disabled::before { border-style: dashed; }
+.module-map-tabs.server-tabs { flex-wrap: wrap; overflow: visible; }
+.module-map-servers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.module-map-servers .server-tabs { margin: 0; min-width: 0; max-width: 100%; }
+.module-map-all { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.module-map-all input { width: auto; margin: 0; }
+.mm-key-stopped::before { width: 12px; height: 12px; border: 2px solid var(--warn); border-radius: 50%; }
 .mm-key-update::before { width: 8px; height: 8px; background: var(--ok); border-color: var(--ok); }
 @media (max-width: 800px) {
   .module-map-wrap { grid-template-columns: minmax(0, 1fr); }

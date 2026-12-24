@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.12.0-beta.12 - 2026-12-24
+
+Pre-release. Shell 2.12.0-beta.12 (translations only), plugin code unchanged (Paper as 2.12.0-beta.10, proxy as
+2.12.0-beta.4), module_MCwebsite 2.11.0-beta.11, module_social 1.9.0-beta.1.
+
+- module_MCwebsite 2.11.0-beta.11:
+  - Login: `login.captcha_after_failures` (default 5) failures for the account or from the IP ask for a captcha on
+    the next login (`GET /api/captcha`, a picture drawn with Pillow, one try, 5 minutes, 30 per IP per 10
+    minutes; `/api/me` says `captcha` for the IP; `POST /api/login` answers 428 without / with a wrong one). The
+    hard limits are per IP (`max_failures_per_ip`, default now 30) and per account + IP
+    (`max_failures_per_account`, default now 10), so typing wrong passwords for someone's name no longer locks
+    them out. The login page suggests a private window (Ctrl+Shift+N) on someone else's computer.
+  - Silent security alerts for modules: `website.security_alert(kind, player, detail, ip=)` files
+    `security.xss` / `security.link` / `security.other` in the audit log with no target, so the player concerned
+    does not see it among their own records; the audit widget shows how many there were in the last 7 days and
+    filters them (`action=security`). Extension viewers carry `hosts` (the site's host names as reached).
+  - 关系图 tabs: 后台模组 / 代理和插件 / 子服和插件; the plugin tabs draw each server's plugins with their
+    `depend` / `softdepend` (`GET /api/feedback/plugins`, only servers the viewer is OP of), plugins without a
+    relation listed under the picture unless "显示没有依赖关系的插件" is ticked.
+- module_social 1.9.0-beta.1:
+  - Messages, DMs and profiles that try to run code in others' browsers (`<script>`, event attributes,
+    `javascript:`, `<iframe>`…) are sent as before — the allow-list already removed the script — and alert the
+    team silently (`security.xss`).
+  - Profile links that could cost visitors their account (a host hidden behind `@`, look-alikes of the site's
+    host, `xn--` names, bare IPs, program downloads, this site's `/api/`) are links for their author only:
+    others get `blockedLinks` and see the text; new ones alert silently (`security.link`).
+  - Profile CSS: `position: fixed / sticky` become `absolute / relative` and `contain` is dropped, so the
+    popup's `contain: layout paint` holds.
+
 ## 2.12.0-beta.11 - 2026-12-23
 
 Pre-release. Shell 2.12.0-beta.11 (translations only), plugin code unchanged (Paper as 2.12.0-beta.10, proxy as

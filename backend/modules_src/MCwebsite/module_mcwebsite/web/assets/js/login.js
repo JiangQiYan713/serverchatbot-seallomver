@@ -15,27 +15,59 @@ export function renderLogin(filledName = "") {
   const name = el("input", { name: "name", autocomplete: "username", placeholder: "游戏名", maxlength: "32", required: "", value: filledName });
   const password = el("input", { name: "password", type: "password", autocomplete: "current-password", placeholder: "游戏内的登录密码（AuthMe）", required: "" });
   const submit = el("button", { type: "submit", text: "登录" });
+  // 2.11.0-beta.11: after failed logins for this account or from this IP, a captcha (a picture drawn by the site)
+  let captchaId = "";
+  const captchaImage = el("img", { class: "captcha-image", alt: "验证码图片", width: "200", height: "70" });
+  const captchaInput = el("input", { name: "captcha", autocomplete: "off", placeholder: "验证码（不区分大小写）", maxlength: "10",
+    autocapitalize: "characters", spellcheck: "false" });
+  const captchaBox = el("div", { class: "captcha", hidden: "" },
+    el("div", { class: "row gap" }, captchaImage,
+      el("button", { type: "button", class: "ghost small", text: "换一张", onclick: () => newCaptcha() })),
+    captchaInput);
+  async function newCaptcha() {
+    captchaBox.hidden = false;
+    captchaInput.value = "";
+    try {
+      const result = await api("GET", "/api/captcha");
+      captchaId = result.id;
+      captchaImage.src = result.image;
+    } catch (problem) {
+      error.textContent = problem.message;
+    }
+  }
   const form = el("form", {
     onsubmit: async (event) => {
       event.preventDefault();
       submit.disabled = true;
       error.textContent = "";
+      const body = { name: name.value.trim(), password: password.value };
+      if (!captchaBox.hidden) body.captcha = { id: captchaId, answer: captchaInput.value.trim() };
       try {
-        await api("POST", "/api/login", { name: name.value.trim(), password: password.value });
+        await api("POST", "/api/login", body);
         location.reload();
       } catch (problem) {
         error.textContent = problem.message;
         submit.disabled = false;
+        // a captcha is used up by every try: show a new one when one is needed (428) or was shown
+        if (problem.status === 428 || problem.status === 401 && !captchaBox.hidden) {
+          await newCaptcha();
+          captchaInput.focus();
+        } else if (problem.status === 401) {     // this failure may have reached the limit: ask before the next try
+          const state = await api("GET", "/api/me").catch(() => ({}));
+          if (state.captcha) await newCaptcha();
+        }
       }
     },
-  }, name, password, submit, error);
+  }, name, password, captchaBox, submit, error);
+  if (me.captcha) newCaptcha();
   if (!me.passwordLogin) {
     for (const input of [name, password, submit]) input.disabled = true;
   }
   const box = el("section", { class: "login card" },
     el("h2", { text: "登录" }),
     me.loginNotice ? el("p", { class: "notice muted", text: me.loginNotice }) : null,
-    form);
+    form,
+    el("p", { class: "muted small login-private", text: "如果这不是你的电脑，请按 Ctrl+Shift+N（Chrome / Edge；Firefox 是 Ctrl+Shift+P，Mac 上的 Safari 是 ⌘+Shift+N）开启无痕浏览模式再登录，用完关掉窗口即可退出。" }));
   if (me.allowRegister && me.passwordLogin) {
     box.append(el("p", { class: "muted small center" }, "还没有游戏账号？",
       el("button", { type: "button", class: "link", text: "注册新账号", onclick: () => renderRegister() })));
