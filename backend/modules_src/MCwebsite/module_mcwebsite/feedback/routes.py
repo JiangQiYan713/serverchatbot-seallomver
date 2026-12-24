@@ -31,6 +31,11 @@ def _timestamp(text: str) -> float:
         return 0.0
 
 
+# What a plugin.yml says under "provides", for plugins before 2.12.0-beta.14 which did not report it: such a plugin
+# satisfies a depend on that name (FastAsyncWorldEdit stands in for WorldEdit).
+KNOWN_PROVIDES = {"fastasyncworldedit": ["WorldEdit"], "asyncworldedit": [], "luckperms": [],
+                  "essentials": ["EssentialsX"], "placeholderapi": [], "votingplugin": []}
+
 class FeedbackRoutes:
     """/api/widget/feedback and POST /api/feedback/seen."""
 
@@ -204,7 +209,9 @@ class FeedbackRoutes:
                 entry["plugins"] = [
                     {"name": str(p.get("name", "?"))[:60], "version": str(p.get("version") or "")[:40],
                      "enabled": bool(p.get("enabled")), "description": str(p.get("description") or "")[:300],
-                     "depend": names(p.get("depend")), "softDepend": names(p.get("softDepend"))}
+                     "depend": names(p.get("depend")), "softDepend": names(p.get("softDepend")),
+                     # 2.11.0-beta.13: plugin.yml provides (2.12.0-beta.14+ plugin), else the well-known ones
+                     "provides": names(p.get("provides")) or KNOWN_PROVIDES.get(str(p.get("name", "")).lower(), [])}
                     for p in (report.get("plugins") or [])[:400] if isinstance(p, dict)]
             result.append(entry)
         return web.json_response({"servers": result, "op": session.owner or bool(session.ops)})

@@ -171,12 +171,21 @@ export function route(a, b, obstacles, taken = []) {
 
 // Plugins of one server as a graph: depend = 需要, softdepend on an installed plugin = 可选 (a softdepend on a plugin
 // that is not there is normal and left out). all = false: only the plugins with a relation (the rest are listed).
+// A plugin.yml "provides" (FastAsyncWorldEdit provides WorldEdit) satisfies a depend on that name: the edge goes to
+// the provider, as the server itself sees it.
 export function pluginGraph(plugins, all = false) {
   const installed = new Set(plugins.map((p) => p.name.toLowerCase()));
+  const provider = new Map();
+  for (const p of plugins) for (const name of p.provides || []) if (!installed.has(name.toLowerCase())) provider.set(name.toLowerCase(), p.name);
+  const target = (name) => {
+    const by = installed.has(name.toLowerCase()) ? null : provider.get(name.toLowerCase());
+    return by ? { name: by, for: `由 ${by} 提供 ${name}` } : { name };
+  };
+  const present = (name) => installed.has(name.toLowerCase()) || provider.has(name.toLowerCase());
   const { nodes, edges } = graph(plugins.map((p) => ({
     name: p.name, version: p.version, description: p.description, state: p.enabled ? "running" : "stopped",
-    relations: { requires: (p.depend || []).map((name) => ({ name })),
-      optional: (p.softDepend || []).filter((name) => installed.has(name.toLowerCase())).map((name) => ({ name })) },
+    relations: { requires: (p.depend || []).map(target),
+      optional: (p.softDepend || []).filter(present).map(target).filter((r) => r.name !== p.name) },
   })));
   if (all) return { nodes, edges, alone: [] };
   const linked = new Set(edges.flatMap((e) => [e.from, e.to]));

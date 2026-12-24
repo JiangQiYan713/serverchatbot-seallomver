@@ -1,0 +1,7 @@
+# module_coreprotect 的设置（复制为 config_coreprotect.yml 后修改；不改也能用）
+
+# 网页上一次回滚 / 恢复最多能选的时间范围（天）。CoreProtect 自己没有这个限制。
+max_change_days: 30
+
+# 回滚 / 恢复的最大半径（格）；查询也用这个上限。
+max_radius: 200

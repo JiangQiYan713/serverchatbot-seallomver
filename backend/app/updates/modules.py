@@ -81,6 +81,7 @@ class InstalledModule:
     origin: Path
     folder: bool
     min_shell: str = ""
+    split: Any = None       # 2.12.0-beta.14: module.yml "split" (see ModuleUpdater.install)
 
 
 @dataclass
@@ -141,7 +142,7 @@ def installed_modules(module_dir: Path) -> list[InstalledModule]:
             continue
         found.append(InstalledModule(
             name, str(manifest.get("version", "") or "0"), entry, folder,
-            str(manifest.get("min_shell", "") or ""),
+            str(manifest.get("min_shell", "") or ""), manifest.get("split"),
         ))
     return found
 
@@ -168,6 +169,7 @@ class ModuleUpdater:
         self._fetched_at = 0.0
         self._lock = asyncio.Lock()
         self.notified: set[str] = set()
+        self.last_split: list[tuple[str, str, str]] = []
 
     @property
     def releases_url(self) -> str:
@@ -237,11 +239,44 @@ class ModuleUpdater:
 
     async def install(self, name: str, *, allow_new: bool) -> tuple[str, str, str]:
         """Downloads and installs one module. Returns (name, old version or
-        "", new version); raises ModuleUpdateError."""
+        "", new version); raises ModuleUpdateError.
+
+        2.12.0-beta.14: a module.yml may say ``split: {before: <version>, modules: [..]}`` – features that
+        versions before ``before`` had built in now live in those modules. Updating from such a version also
+        installs the ones not installed yet, so nothing disappears; ``last_split`` then lists what happened
+        (``(name, version or "", error or "")``), a failure there does not undo the update."""
         if self._lock.locked():
             raise ModuleUpdateError("已有模块正在更新")
         async with self._lock:
-            catalog = await self.catalog(force=True)
+            self.last_split = []
+            result = await self._install(name, allow_new=allow_new)
+            if result[1]:
+                await self._install_split(result[0], result[1])
+            return result
+
+    async def _install_split(self, name: str, old_version: str) -> None:
+        module = next((m for m in installed_modules(self.module_dir) if m.name.casefold() == name.casefold()), None)
+        split = (module.split if module is not None else None) or {}
+        if not isinstance(split, dict) or not is_newer(str(split.get("before", "")), old_version):
+            return
+        installed = {m.name.casefold() for m in installed_modules(self.module_dir)}
+        for extra in split.get("modules") or []:
+            extra = str(extra)
+            if not NAME_PATTERN.fullmatch(extra) or extra.casefold() in installed:
+                continue
+            try:
+                added = await self._install(extra, allow_new=True, force=False)
+            except ModuleUpdateError as error:
+                LOGGER.warning("%s 的部分功能拆分到了 module_%s，但自动安装失败：%s（之后可以 module install %s）",
+                               name, extra, error, extra)
+                self.last_split.append((extra, "", str(error)))
+                continue
+            LOGGER.info("%s %s 之前的功能拆分到了 module_%s：已自动安装 %s", name, split.get("before"), extra, added[2])
+            self.last_split.append((added[0], added[2], ""))
+
+    async def _install(self, name: str, *, allow_new: bool, force: bool = True) -> tuple[str, str, str]:
+        if True:
+            catalog = await self.catalog(force=force)
             available = catalog.get(name.casefold())
             if available is None:
                 raise ModuleUpdateError(f"GitHub 上没有模块 {name} 的发布（{self.releases_url}）")

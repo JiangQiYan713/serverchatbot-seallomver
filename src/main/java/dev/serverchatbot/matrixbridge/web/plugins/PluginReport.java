@@ -43,6 +43,8 @@ public final class PluginReport {
             entry.add("authors", strings(description.getAuthors()));
             entry.add("depend", strings(description.getDepend()));
             entry.add("softDepend", strings(description.getSoftDepend()));
+            // 2.12.0-beta.14: a plugin that provides another (FastAsyncWorldEdit → WorldEdit) satisfies depends on it
+            entry.add("provides", strings(description.getProvides()));
             list.add(entry);
         }
         JsonObject result = new JsonObject();

@@ -1,0 +1,15 @@
+/* CoreProtect 记录 (module_coreprotect) */
+.cp { display: grid; gap: 8px; min-width: 0; }
+.cp-form { display: grid; gap: 6px; min-width: 0; }
+.cp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.cp-row input[type=text] { flex: 1 1 16em; min-width: 0; }
+.cp-label { width: 5em; flex: none; color: var(--muted); font-size: 13px; }
+.cp-coord { width: 6.5em; }
+.cp-check { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; flex: none; }
+.cp-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-results { overflow-x: auto; min-width: 0; }
+.cp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cp-table th, .cp-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.cp-rolled td { opacity: .55; text-decoration: line-through; }
+.cp-pages { display: flex; gap: 6px; margin-top: 6px; }
+@media (max-width: 600px) { .cp-label { width: 100%; } }

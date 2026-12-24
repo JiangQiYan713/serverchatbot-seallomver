@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.12.0-beta.14 - 2026-12-24
+
+Pre-release. Shell 2.12.0-beta.14, plugin 2.12.0-beta.14 (Paper code changed, proxy as 2.12.0-beta.4),
+module_MCwebsite 2.11.0-beta.13, module_FAWE 1.3.0-beta.1, new module_coreprotect 1.0.0-beta.1.
+
+- Plugin (Paper): `coreprotect.info` / `coreprotect.lookup` / `coreprotect.rollback` / `coreprotect.restore`
+  (feature `coreprotect`) call CoreProtect's API by reflection (the legacy calls of API 6+; `performPartialLookup`
+  for paging when there), off the server thread; the asker's coreprotect.* rights are checked on the server
+  thread (online: Bukkit permissions, offline: OP; an elevated website owner may do everything). A rollback /
+  restore must name players or a radius. `web.plugins` reports plugin.yml `provides`; CoreProtect is listed in
+  hello.integrations.
+- New module_coreprotect 1.0.0-beta.1: the CoreProtect 记录 widget for OPs of a server (lookup by time, players,
+  blocks, excluded blocks, actions, world + coordinates + radius, "use my position", 50 rows a page; rollback /
+  restore with the same filter after a confirmation, at most `max_change_days` / `max_radius`, one at a time per
+  server, audit log `coreprotect.rollback` / `coreprotect.restore`).
+- module_MCwebsite 2.11.0-beta.13: 关系图 → plugin tabs honour plugin.yml `provides` (FastAsyncWorldEdit
+  provides WorldEdit, so WorldEditSelectionVisualizer's depend on WorldEdit points at FAWE instead of a missing
+  plugin); for plugins before 2.12.0-beta.14 the well-known ones are assumed. Audit types for module_coreprotect.
+- module_FAWE 1.3.0-beta.1: the preview outlines the origin block (where your feet are when pasting), and once
+  more faintly through the blocks in front of it.
+- Shell: a module.yml may say `split: {before, modules}`; `module update` from a version before `before` also
+  installs those modules (features that moved out keep working; a failure there is only a warning). Module
+  relations know module_coreprotect.
+
 ## 2.12.0-beta.13 - 2026-12-24
 
 Pre-release. Shell 2.12.0-beta.13 (translations, module relations), plugin code unchanged (Paper as 2.12.0-beta.10,

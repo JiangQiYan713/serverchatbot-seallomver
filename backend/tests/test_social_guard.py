@@ -81,6 +81,10 @@ class GuardWebTest(previous.Website250Test):
         data = await self.api(boss, "GET", "/api/feedback/plugins")
         self.assertTrue(data["op"])
         self.assertTrue(all({"id", "name", "kind", "plugins"} <= set(s) for s in data["servers"]))
+        # 2.11.0-beta.13: "provides" (plugin.yml, or the well-known ones for older plugins)
+        from module_mcwebsite.feedback.routes import KNOWN_PROVIDES
+        self.assertEqual(["WorldEdit"], KNOWN_PROVIDES["fastasyncworldedit"])
+        self.assertTrue(all("provides" in p for s in data["servers"] for p in s["plugins"]))
         self.minecraft.ops.discard("steve")
         data = await self.api(steve, "GET", "/api/feedback/plugins")
         self.assertEqual([], data["servers"])

@@ -1,5 +1,7 @@
 package dev.serverchatbot.matrixbridge.web;
 
+import dev.serverchatbot.matrixbridge.web.coreprotect.CoreProtectAccess;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -41,7 +43,7 @@ public final class WebRequestHandler {
     public static final List<String> INTEGRATIONS = List.of(
             "AuthMe", "PlaceholderAPI", "dynmap", "SkinsRestorer", "Residence", "XConomy", "OpenInv", "Slimefun", "ajLeaderboards",
             "ViaVersion", "ViaBackwards", "ViaRewind", "ProtocolSupport", "Geyser-Spigot", "Parkour", "LuckPerms",
-            "FastAsyncWorldEdit", "WorldEdit");
+            "FastAsyncWorldEdit", "WorldEdit", "CoreProtect");
 
     private final MatrixBridgePlugin plugin;
     private final PlayerInfo players;
@@ -136,8 +138,32 @@ public final class WebRequestHandler {
             case "fawe.delete" -> fawe(requestId, data, target -> fawe.delete(target, data));
             case "fawe.registry" -> sync(requestId, dev.serverchatbot.matrixbridge.web.fawe.FaweRegistry::registry);
             case "fawe.validate" -> sync(requestId, () -> dev.serverchatbot.matrixbridge.web.fawe.FaweRegistry.validate(data));
+            case "coreprotect.info" -> coreprotect(requestId, data, (rights, position) -> CoreProtectAccess.info(rights, position));
+            case "coreprotect.lookup" -> coreprotect(requestId, data, (rights, position) -> CoreProtectAccess.lookup(data, rights));
+            case "coreprotect.rollback" -> coreprotect(requestId, data, (rights, position) -> CoreProtectAccess.change(data, rights, false));
+            case "coreprotect.restore" -> coreprotect(requestId, data, (rights, position) -> CoreProtectAccess.change(data, rights, true));
             default -> plugin.sendModuleResponse(requestId, null, "未知请求 " + action);
         }
+    }
+
+    private interface CoreProtectAction {
+        JsonObject run(JsonObject rights, JsonObject position) throws Exception;
+    }
+
+    /** The asker's CoreProtect rights (and position) on the server thread, the CoreProtect call off it. */
+    private void coreprotect(String requestId, JsonObject data, CoreProtectAction action) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            JsonObject rights;
+            JsonObject position;
+            try {
+                rights = CoreProtectAccess.permissions(data);
+                position = CoreProtectAccess.position(Players.string(data, "player"));
+            } catch (RuntimeException error) {
+                plugin.sendModuleResponse(requestId, null, error.getMessage());
+                return;
+            }
+            async(requestId, () -> action.run(rights, position));
+        });
     }
 
     public interface Action {

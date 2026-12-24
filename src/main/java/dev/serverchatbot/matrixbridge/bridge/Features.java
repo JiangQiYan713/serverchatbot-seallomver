@@ -34,6 +34,9 @@ public final class Features {
         features.add("fawe_files");
         // 2.12.0-beta.10: fawe.registry / fawe.validate (module_FAWE: editing schematics on the website)
         features.add("fawe_edit");
+        // 2.12.0-beta.14: coreprotect.* (module_coreprotect: CoreProtect lookups and rollbacks on the website) and
+        // web.plugins with plugin.yml "provides"
+        features.add("coreprotect");
         return features;
     }
 }

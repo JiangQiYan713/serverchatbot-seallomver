@@ -623,7 +623,20 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, LIN
     line(marker, [o[0], o[1], o[2] - m], [o[0], o[1], o[2] + m], yellow);
     line(marker, o, [o[0], o[1] + 1.8, o[2]], yellow);
     line(marker, [o[0] - 0.3, o[1] + 1.8, o[2]], [o[0] + 0.3, o[1] + 1.8, o[2]], yellow);
+    // 1.3.0: the block the player's feet are in when pasting (//paste puts the origin there): outlined, and once
+    // more faintly through everything in front of it
+    const cubeAt = (lo, hi, c, out) => {
+      const xs = [lo[0], hi[0]]; const ys = [lo[1], hi[1]]; const zs = [lo[2], hi[2]];
+      for (const y of ys) for (const z of zs) line(out, [xs[0], y, z], [xs[1], y, z], c);
+      for (const x of xs) for (const z of zs) line(out, [x, ys[0], z], [x, ys[1], z], c);
+      for (const x of xs) for (const y of ys) line(out, [x, y, zs[0]], [x, y, zs[1]], c);
+    };
+    const lo = origin.map((v) => v - 0.02); const hi = origin.map((v) => v + 1.02);
+    cubeAt(lo, hi, yellow, marker);
     lines("origin", marker);
+    const ghost = [];
+    cubeAt(lo, hi, [1, 0.85, 0.2, 0.4], ghost);
+    lines("originGhost", ghost);
     entityLines(entities);
   }
 
@@ -656,7 +669,7 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, LIN
       ["s", "南", [w / 2, 0, l + margin], "compass", toggles.grid],
       ["e", "东", [w + margin, 0, l / 2], "compass", toggles.grid],
       ["w", "西", [-margin, 0, l / 2], "compass", toggles.grid],
-      ["o", "基准点（粘贴时你站的位置）", [o[0], o[1] + 2.1, o[2]], "origin", toggles.origin],
+      ["o", "基准点（粘贴时你双脚所在的方块）", [o[0], o[1] + 2.1, o[2]], "origin", toggles.origin],
     ];
     for (const [key, text, p, cls, shown] of items) {
       const node = label(key, text, cls);
@@ -721,6 +734,12 @@ void main() { gl_Position = u_mvp * vec4(a_pos, 1.0); v_color = a_color; }`, LIN
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(lineProgram);
     gl.uniformMatrix4fv(gl.getUniformLocation(lineProgram, "u_mvp"), false, mvp);
+    if (lineSets.originGhost && toggles.origin) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.bindVertexArray(lineSets.originGhost.vao);
+      gl.drawArrays(gl.LINES, 0, lineSets.originGhost.count);
+      gl.enable(gl.DEPTH_TEST);
+    }
     for (const key of ["grid", "box", "entities", "axes", "origin", "selection", "hover"]) {
       const set = lineSets[key];
       if (!set || (key in toggles && !toggles[key]) || (key === "selection" && !editing)) continue;

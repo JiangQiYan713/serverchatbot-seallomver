@@ -166,10 +166,12 @@ class RateLimitFallbackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("v9.9.9", data[0]["tag_name"])
 
 
-def module_zip(name: str, version: str, min_shell: str = "", wrap: bool = False) -> bytes:
+def module_zip(name: str, version: str, min_shell: str = "", wrap: bool = False, split=None) -> bytes:
     buffer = io.BytesIO()
     prefix = f"{name}/" if wrap else ""
     manifest = {"name": name, "version": version, "api": 1, "package": f"module_{name.lower()}"}
+    if split:
+        manifest["split"] = split
     if min_shell:
         manifest["min_shell"] = min_shell
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -217,6 +219,31 @@ class ModuleReleaseTest(unittest.IsolatedAsyncioTestCase):
         self.downloads[f"https://dl/{name}/{version}"] = data
         self.releases.append(release(name, version, data, notes))
         return data
+
+    async def test_split_modules_come_along(self) -> None:
+        """2.12.0-beta.14: updating from before a split also installs the modules the features moved to."""
+        split = {"before": "2.12.0-beta.1", "modules": ["birthday", "perf", "missing"]}
+        (self.module_dir / "module_MCwebsite.zip").write_bytes(module_zip("MCwebsite", "2.11.0-beta.12"))
+        (self.module_dir / "module_perf.zip").write_bytes(module_zip("perf", "1.0.0-beta.1"))   # already there
+        data = module_zip("MCwebsite", "2.12.0-beta.1", split=split)
+        self.downloads["https://dl/MCwebsite/2.12.0-beta.1"] = data
+        self.releases.append(release("MCwebsite", "2.12.0-beta.1", data, "通过测试的最早外壳版本：1.2.0-alpha.1"))
+        self.publish("birthday", "1.0.0-beta.1")
+        self.publish("perf", "1.0.0-beta.2")
+        self.assertEqual(("MCwebsite", "2.11.0-beta.12", "2.12.0-beta.1"), await self.updater.install("MCwebsite", allow_new=False))
+        self.assertEqual("birthday", self.updater.last_split[0][0])
+        self.assertEqual(("missing", ""), self.updater.last_split[1][:2])                # no release: a warning only
+        self.assertEqual(2, len(self.updater.last_split))                                # perf was installed already
+        self.assertTrue((self.module_dir / "module_birthday.zip").exists())
+        self.assertEqual("1.0.0-beta.1", next(m.version for m in installed_modules(self.module_dir) if m.name == "perf"))
+        # from a version after the split: nothing extra
+        (self.module_dir / "module_birthday.zip").unlink()
+        data = module_zip("MCwebsite", "2.12.0-beta.2", split=split)
+        self.downloads["https://dl/MCwebsite/2.12.0-beta.2"] = data
+        self.releases.append(release("MCwebsite", "2.12.0-beta.2", data, "通过测试的最早外壳版本：1.2.0-alpha.1"))
+        await self.updater.install("MCwebsite", allow_new=False)
+        self.assertEqual([], self.updater.last_split)
+        self.assertFalse((self.module_dir / "module_birthday.zip").exists())
 
     async def test_check_update_and_install(self) -> None:
         (self.module_dir / "module_MCserver.zip").write_bytes(module_zip("MCserver", "1.1.0-alpha.1"))
