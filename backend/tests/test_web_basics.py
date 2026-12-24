@@ -15,6 +15,20 @@ from tests.support import build_core, module
 from tests.test_mcserver_unbound_scope import settings
 
 
+# module_MCwebsite 2.12.0-beta.1 moved these features into modules; the website tests start them too
+SPLIT_MODULES = ("perf", "plugins", "export", "birthday", "LANlink")
+
+
+async def start_split_modules(core) -> list:
+    """Starts the split modules that are loaded (after module_MCwebsite started)."""
+    started = []
+    for name in SPLIT_MODULES:
+        split = next((m.instance for m in core.modules if m.source.name == name), None)
+        if split is not None:
+            await split.start()
+            started.append(split)
+    return started
+
 class FakeRequestError(Exception):
     pass
 
@@ -133,9 +147,15 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
             vanilla_textures=False,  # no Mojang downloads in tests
         )
         self.web.certs.options = self.web.options.https
+        if hasattr(self, "before_start"):   # (also used by classes that borrow this setup)
+            await self.before_start()
         await self.web.start()
+        self.split_modules = await start_split_modules(self.core)
         self.base = f"https://127.0.0.1:{self.port}"
         self.session = self.client()
+
+    async def before_start(self) -> None:
+        """Hook: runs before module_MCwebsite starts (e.g. to leave data of an older version)."""
 
     def client(self) -> aiohttp.ClientSession:
         # The cookie is Secure; an unsafe jar is needed only because the host is an IP.
@@ -145,6 +165,8 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.session.close()
+        for split in reversed(self.split_modules):
+            await split.stop()
         await self.web.stop()
         mc = module(self.core, "MCserver")
         mc.database.close()
@@ -212,8 +234,9 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(("Steve", "player"), (me["name"], me["role"]))
         ids = [w["id"] for w in me["widgets"]]
         # 2.8.0: the map and the leaderboard are there without dynmap / ajLeaderboards (they say so inside)
-        self.assertEqual(["server", "sessions", "account", "skin", "inventory", "export", "security", "css", "feedback",
-                          "map", "leaderboard", "birthday", "links"], ids)
+        # (2.12.0-beta.1: widgets of the split modules come after the built-in ones)
+        self.assertCountEqual(["server", "sessions", "account", "skin", "inventory", "export", "security", "css",
+                               "feedback", "map", "leaderboard", "birthday", "links"], ids)
         for forbidden in ("online", "plugins", "site", "nope"):
             status, _, _ = await self.call("GET", f"/api/widget/{forbidden}")
             self.assertEqual(404, status, forbidden)

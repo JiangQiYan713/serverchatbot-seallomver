@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
-from module_mcwebsite.birthdays.routes import relative_day
+from module_birthday.days import relative_day
 from module_mcwebsite.css.builtin import BUILTINS, REVISION, VARIABLES, declarations
 from module_social.profile_css import profile_css
 from module_social.rich import export_html
@@ -105,7 +105,7 @@ class Website240Test(previous.Website230Test):
     async def test_birthday_admin_lists_recent_ones_as_past(self) -> None:
         boss = await self.as_player("boss")
         past = date.today() - timedelta(days=2)
-        self.web.store.set_birthday("Alex", past.month, past.day, True)
+        __import__("tests.support", fromlist=["module"]).module(self.core, "birthday").store.set_birthday("Alex", past.month, past.day, True)
         rows = (await self.api(boss, "GET", "/api/widget/birthdays"))["birthdays"]
         self.assertEqual([("Alex", -2)], [(r["name"], r["inDays"]) for r in rows])
 

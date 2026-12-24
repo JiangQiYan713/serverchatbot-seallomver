@@ -185,6 +185,7 @@ password:
   allow_change: true
   min_length: 6
 
+# 2.12.0-beta.1 起由 module_export 提供：它第一次启动时把这一节写进 config_export.yml，之后改那个文件
 export:
   # “数据导出”：玩家打包下载自己的数据（各服的账号信息、变量、背包、存档文件 .dat / 统计 / 进度，
   # 皮肤库、网页设置与记录）。后台排队生成，关掉网页也会继续；压缩包用 AES-256 加密
@@ -208,6 +209,7 @@ share:
   # 是否允许游客浏览和下载
   allow_guest_download: false
 
+# 2.12.0-beta.1 起由 module_plugins 提供：它第一次启动时把这一节写进 config_plugins.yml，之后改那个文件
 plugins:
   # “插件检测”组件（只有 OP / owner 可见）列出每台服务器的全部插件，并尝试查询最新版本：
   # 按 plugin.yml 的 website 识别 SpigotMC / Modrinth / Hangar / GitHub，识别不了再按名称搜索
@@ -238,6 +240,7 @@ leaderboards:
   # 多服运算排行榜（2.10.0）的结果多少秒后重新运算（打开排行榜或代币任务检测时发现过期才算；最少 30）
   combo_refresh_seconds: 300
 
+# 2.12.0-beta.1 起由 module_perf 提供：它第一次启动时把这一节写进 config_perf.yml，之后改那个文件
 performance:
   # “服务器性能历史”组件（2.10.0，只有 OP 能看，且只能看自己有 OP 的服务器）：
   # 定时向每台服务器取一次 TPS、MSPT、CPU、内存、实体数、区块、在线人数、延迟、磁盘和世界大小。
@@ -248,6 +251,7 @@ performance:
   # 记录保留多少天（1–365）
   keep_days: 30
 
+# 2.12.0-beta.1 起由 module_birthday 提供：它第一次启动时把这一节写进 config_birthday.yml，之后改那个文件
 birthdays:
   # “生日”组件：玩家在网页上设置自己的生日（月、日，绑定游戏名）。每人只能设置一次，
   # 要修改请联系 OP / owner：他们在“生日管理”组件里可以修改、清除任何人的生日。

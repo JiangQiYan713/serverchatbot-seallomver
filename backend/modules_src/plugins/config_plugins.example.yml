@@ -1,0 +1,7 @@
+# module_plugins 的设置（复制为 config_plugins.yml 后修改）。
+# 从拆分前的网页更新过来时，第一次启动会把 config_MCwebsite.yml 里原来的 plugins 小节写进这个文件（只一次）。
+
+# 点“检查最新版本”时去 Modrinth / Hangar / SpigotMC / GitHub 查询插件的最新版本
+check_latest: true
+# 查询结果缓存多久（小时）
+cache_hours: 12

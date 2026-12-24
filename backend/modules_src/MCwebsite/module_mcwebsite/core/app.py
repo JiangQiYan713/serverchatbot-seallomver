@@ -17,15 +17,12 @@ from ..audit.routes import AuditRoutes
 from ..auth.access import SessionAccess
 from ..auth.password import PasswordRoutes
 from ..auth.register import RegisterRoutes
-from ..birthdays.routes import BirthdayRoutes
 from ..auth.routes import AuthRoutes, SessionRoutes
 from ..config.options import WebsiteOptions
 from ..core.store import WebStore
 from ..css.routes import CssRoutes
-from ..export.queue import ExportQueue
 from ..ext.registry import WebsiteAPI
 from ..ext.routes import ExtensionRoutes
-from ..export.routes import ExportRoutes
 from ..feedback.routes import FeedbackRoutes
 from ..heads.routes import HeadRoutes
 from ..i18n.routes import LanguageRoutes
@@ -33,12 +30,9 @@ from ..https.routes import HttpsRoutes
 from ..inventory.icons.download import ItemAssets
 from ..inventory.routes import InventoryRoutes
 from ..leaderboards.combo import ComboRoutes
-from ..links.routes import LinkRoutes
 from ..leaderboards.routes import LeaderboardRoutes
-from ..perf.routes import PerfRoutes
 from ..map.routes import MapRoutes
-from ..plugins.latest import LatestVersions
-from ..plugins.routes import PluginRoutes
+from ..servers.plugin_reports import PluginReports
 from ..servers.addresses import AddressRoutes
 from ..servers.directory import ServerDirectory
 from ..settings.routes import SettingsRoutes
@@ -57,8 +51,8 @@ from .security import WebSecurity
 class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRoutes, PasswordRoutes, RegisterRoutes, HeadRoutes,
              LanguageRoutes,
              WidgetRoutes, SettingsRoutes, CssRoutes, SkinRoutes, ServerSkinRoutes, InventoryRoutes,
-             ExportRoutes, ShareRoutes, AuditRoutes, PluginRoutes, MapRoutes, FeedbackRoutes, HttpsRoutes,
-             LeaderboardRoutes, ComboRoutes, PerfRoutes, LinkRoutes, BirthdayRoutes, ExtensionRoutes,
+             ShareRoutes, AuditRoutes, PluginReports, MapRoutes, FeedbackRoutes, HttpsRoutes,
+             LeaderboardRoutes, ComboRoutes, ExtensionRoutes,
              AddressRoutes):
     def __init__(
         self,
@@ -86,9 +80,7 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         self.started = time.time()
         self._overview: dict[str, tuple[float, dict[str, Any]]] = {}
         self._login_lock = asyncio.Lock()
-        data_dir = web_root.parent
         self.share_root = web_root / "share"
-        self.exports = ExportQueue(self, data_dir / "exports")
         self._plugin_reports: dict[str, tuple[float, dict[str, Any]]] = {}
         self._pack_lists: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._ready_sets: dict[str, str] = {}   # server id → key of the last icon set that was ready
@@ -99,8 +91,6 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         self._texture_cache: OrderedDict[str, bytes] = OrderedDict()
         self._import_task: asyncio.Task[Any] | None = None
         self._leaderboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-        self.latest_versions = LatestVersions(http, data_dir / "cache" / "plugin-versions.json",
-                                              options.plugins_cache_seconds, options.feedback_repository)
 
     def build(self) -> web.Application:
         app = web.Application(
@@ -153,7 +143,6 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post(r"/api/skin-library/{id:\d+}/save", self.save_library)
         app.router.add_post(r"/api/skin-library/{id:\d+}/delete", self.delete_library)
         app.router.add_post(r"/api/skin-library/{id:\d+}/reject", self.reject_library_request)
-        app.router.add_post("/api/plugins/check", self.check_plugins)
         app.router.add_get("/api/admin/https", self.get_https)
         app.router.add_put("/api/admin/https", self.put_https)
         app.router.add_post("/api/feedback/seen", self.feedback_seen)
@@ -170,24 +159,10 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post("/api/leaderboards/combo/check", self.combo_check)
         app.router.add_put(r"/api/leaderboards/combo/{id:\d+}", self.combo_update)
         app.router.add_delete(r"/api/leaderboards/combo/{id:\d+}", self.combo_delete)
-        app.router.add_get("/api/perf", self.perf_history)
-        app.router.add_put("/api/birthday", self.set_birthday)
-        app.router.add_delete("/api/birthday", self.delete_birthday)
-        app.router.add_put("/api/admin/birthdays", self.admin_set_birthday)
-        app.router.add_delete("/api/admin/birthdays", self.admin_delete_birthday)
-        app.router.add_post("/api/admin/birthday-gifts", self.save_birthday_gift)
-        app.router.add_put(r"/api/admin/birthday-gifts/{id:\d+}", self.save_birthday_gift)
-        app.router.add_delete(r"/api/admin/birthday-gifts/{id:\d+}", self.delete_birthday_gift)
-        app.router.add_post(r"/api/admin/birthday-gifts/{id:\d+}/test", self.test_birthday_gift)
         app.router.add_get("/api/map/residences", self.map_residences)
         app.router.add_route("GET", "/map/{key}/{server}/{path:.*}", self.map_proxy)
         app.router.add_route("OPTIONS", "/map/{key}/{server}/{path:.*}", self.map_preflight)
         app.router.add_put("/api/servers/address", self.put_server_address)   # 2.11.0-beta.7
-        app.router.add_post("/api/links", self.links_create)
-        app.router.add_put(r"/api/links/{id:\d+}", self.links_update)
-        app.router.add_delete(r"/api/links/{id:\d+}", self.links_delete)
-        app.router.add_route("*", "/lan/{key}/{slug}", self.lan_redirect)
-        app.router.add_route("*", "/lan/{key}/{slug}/{path:.*}", self.lan_proxy)
         app.router.add_get("/api/skin.png", self.skin)
         app.router.add_get("/api/skins", self.list_skins)
         app.router.add_post("/api/skins", self.upload_skin)
@@ -201,11 +176,6 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_post("/api/admin/password", self.change_password_as_admin)
         app.router.add_get("/api/audit", self.list_audit)
         app.router.add_delete("/api/audit", self.delete_audit)
-        app.router.add_get("/api/exports", self.list_exports)
-        app.router.add_post("/api/exports", self.create_export)
-        app.router.add_post("/api/exports/inspect", self.inspect_export)
-        app.router.add_get("/api/exports/{id}/download", self.download_export)
-        app.router.add_delete("/api/exports/{id}", self.delete_export)
         app.router.add_get("/api/share", self.list_share)
         app.router.add_post("/api/share/files", self.upload_share)
         app.router.add_get(r"/api/share/files/{id:\d+}/download", self.download_share)
@@ -221,6 +191,9 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
         app.router.add_get(r"/ext/{name:[a-z][a-z0-9_]{1,15}}/{path:.+}", self.extension_file)
         app.router.add_get(r"/pub/{name:[a-z][a-z0-9_]{1,15}}/{path:.+}", self.public_file)
         app.router.add_get("/assets/{path:.+}", self.static_asset)
+        # 2.12.0-beta.1: last, so built-in routes win: routes of extensions (features that moved to modules)
+        app.router.add_route("*", "/api/{tail:.*}", self.extension_route)
+        app.router.add_route("*", "/lan/{tail:.*}", self.extension_route)
         return app
 
     async def close(self) -> None:
@@ -228,7 +201,6 @@ class WebApp(WebSecurity, SessionAccess, ServerDirectory, AuthRoutes, SessionRou
             self._import_task.cancel()
         if self._map_http is not None and not self._map_http.closed:
             await self._map_http.close()
-        await self.close_lan()
         for task in list(self._tasks):
             task.cancel()
 

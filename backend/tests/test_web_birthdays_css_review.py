@@ -7,10 +7,10 @@ from datetime import date
 from pathlib import Path
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path (before module_mcwebsite)
-from module_mcwebsite.birthdays.routes import celebrated_on, days_until
+from module_birthday.days import celebrated_on, days_until
 from module_mcwebsite.config.options import WebsiteOptions
 from module_mcwebsite.leaderboards.routes import board_label
-from module_mcwebsite.plugins.catalog import classify
+from module_plugins.catalog import classify
 
 from app.config.settings import load_yaml
 from tests.test_web_basics import FakeMinecraft, WebsiteTest
@@ -69,6 +69,8 @@ class Birthday152Minecraft(FakeMinecraft):
 class Website152Test(WebsiteTest):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
+        from tests.support import module
+        self.birthday = module(self.core, "birthday")   # module_birthday since module_MCwebsite 2.12.0-beta.1
         self.minecraft.__class__ = Birthday152Minecraft
         Birthday152Minecraft.__init__(self.minecraft)
 
@@ -92,12 +94,12 @@ class Website152Test(WebsiteTest):
         self.assertTrue(widget["today"])
         self.assertEqual([("Steve", 0)], [(c["name"], c["inDays"]) for c in widget["coming"]])
         # Steve is online (FakeMinecraft overview): greeted once a day on each server
-        self.assertEqual(1, await self.web.app.greet_birthdays())
+        self.assertEqual(1, await self.birthday.web.greet())
         greeting = self.asked("web.birthday")[0]
         self.assertEqual("Steve", greeting["player"])
         self.assertIn("Steve", greeting["message"])
         self.assertIn("Steve", greeting["announce"])
-        self.assertEqual(0, await self.web.app.greet_birthdays())
+        self.assertEqual(0, await self.birthday.web.greet())
         # set once: changing or clearing it is up to an OP
         self.assertTrue(widget["locked"])
         self.assertEqual(403, (await self.call("PUT", "/api/birthday", {"month": 1, "day": 1}))[0])
@@ -152,7 +154,7 @@ class Website152Test(WebsiteTest):
             await other.close()
         await self.login("steve", "pw-steve")
         await self.call("PUT", "/api/birthday", {"month": today.month, "day": today.day})
-        self.assertEqual(1, await self.web.app.greet_birthdays())
+        self.assertEqual(1, await self.birthday.web.greet())
         greeting = self.asked("web.birthday")[-1]
         self.assertEqual(["give Steve cake 1", 'tellraw @a "Steve @ 生存服"'], [c["command"] for c in greeting["commands"]])
         self.assertEqual(403, (await self.call("POST", "/api/admin/birthday-gifts", {"commands": "say x"}))[0])
@@ -198,7 +200,7 @@ class Website152Test(WebsiteTest):
         self.assertIn("entries", audit)
 
     async def test_birthdays_turned_off(self) -> None:
-        self.web.app.options = replace(self.web.app.options, birthdays_enabled=False)
+        self.birthday._options = replace(self.birthday.options, enabled=False)   # config_birthday.yml
         await self.login("steve", "pw-steve")
         self.assertEqual(404, (await self.call("GET", "/api/widget/birthday"))[0])
         self.assertEqual(404, (await self.call("PUT", "/api/birthday", {"month": 1, "day": 1}))[0])

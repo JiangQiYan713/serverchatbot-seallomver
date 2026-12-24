@@ -262,8 +262,6 @@ class WidgetRoutes:
             "https": self.cert_info(),
         }
 
-    async def _widget_export(self, session: Session) -> dict[str, Any]:
-        return self._export_overview(session)
 
     async def _widget_security(self, session: Session) -> dict[str, Any]:
         return {"canChange": self.options.password_change, "minLength": self.options.password_min_length,

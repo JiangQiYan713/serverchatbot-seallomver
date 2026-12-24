@@ -309,6 +309,11 @@ server-names:                 # 消息里显示的子服名
 |---|---|---|
 | `MCserver` | Minecraft 服务器桥接：插件连接（`/minecraft`）、绑定、`#list` `#online` `#ping` `#server` `#avatar` `#reconnect`、跨服转发、头像、断线告警、插件版本检查 | `config_MCserver.yml` |
 | `MCwebsite` | 玩家网页（HTTPS）：AuthMe 密码或游客登录，账号信息、3D 皮肤库、背包、OP / owner 组件、设置同步、自定义 CSS。会开放一个端口，需要先配置 | `config_MCwebsite.yml` |
+| `perf` | 服务器性能历史（前置模组：MCwebsite 2.12.0-beta.1+；可选 MCserver）：各服务器、代理和机器人后台的 TPS、MSPT、内存、在线人数曲线（2.12.0-beta.1 前是网页的一部分） | `config_perf.yml`（第一次启动时接过 `config_MCwebsite.yml` 的 `performance`） |
+| `plugins` | 插件检测（前置模组：MCwebsite 2.12.0-beta.1+；可选 MCserver）：OP 查看自己服务器的全部插件、与网页的关系、缺少的前置，查询最新版本 | `config_plugins.yml`（接过 `plugins`） |
+| `export` | 数据导出（前置模组：MCwebsite 2.12.0-beta.1+；可选 MCserver）：玩家把自己的游戏数据打包成加密 zip 下载，或上传数据包在网页上查看 | `config_export.yml`（接过 `export`） |
+| `birthday` | 生日（前置模组：MCwebsite 2.12.0-beta.1+；可选 MCserver、social）：设置生日、当天网页特效和游戏内祝福、生日礼物、“生日管理” | `config_birthday.yml`（接过 `birthdays`） |
+| `LANlink` | 其他功能（前置模组：MCwebsite 2.12.0-beta.1+）：owner 设置的局域网面板按钮，经网页 `/lan/…` 转发打开，地址不暴露 | 无 |
 | `jcoin` | 游戏代币与任务（前置模组：MCwebsite）：余额与游戏名绑定，转账（可设税率），任务满足条件自动完成并发放代币，游戏内变量 `%jcoin_value%` `%jcoin_top%`；见下面的“游戏代币” | `config_jcoin.yml` |
 | `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
 | `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件，编辑需要 2.12.0-beta.10+）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览，按方块 / 生物群系 / 实体编辑后另存；见下面的“结构文件库” | `config_FAWE.yml` |
@@ -317,6 +322,8 @@ server-names:                 # 消息里显示的子服名
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 | `--fake` | **调试用**（仓库 `backend/modules_src/--fake`，不发布）：假的游戏服务器、玩家和插件回答，代替 MCserver 测试网页；见下面的“未启用的模块” | `config_fake.yml` |
+
+> **2.12.0-beta.1 起的拆分**：module_MCwebsite 2.12.0-beta.1 把服务器性能历史、插件检测、数据导出、生日、其他功能拆成了上面的 `perf` `plugins` `export` `birthday` `LANlink`。从更早的网页版本 `module update MCwebsite` 时会自动安装它们（外壳 2.12.0-beta.14+）；它们第一次启动时从 `data_MCwebsite/website.db` 复制原来的数据（性能记录、导出任务、生日和礼物、按钮，按钮的链接不变；还没过期的数据包移到 `data_export/`），原来的表留着不动。网址、组件和已保存的页面布局都不变；`config_MCwebsite.yml` 里原来的小节（`performance` `plugins` `export` `birthdays`）在它们第一次启动时写进各自的 `config_<名称>.yml`（只一次，注释保留；之后改各自的文件）。只装网页不装某个模块时，那个功能不出现；`website.db` 里还有它的数据时，后台日志会提示 `module install <名称>`。
 
 控制台命令：
 

@@ -1,13 +1,26 @@
 # module_MCwebsite：玩家网页（HTTPS），用游戏账号 + AuthMe 密码或游客身份登录
 name: MCwebsite
-version: 2.11.0-beta.13
+version: 2.12.0-beta.1
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
-min_shell: 1.3.0-alpha.1
+min_shell: 2.12.0-beta.14
 package: module_mcwebsite
-description: 玩家网页：AuthMe 登录 / 游客、多服务器账号信息、3D 皮肤库、背包、数据导出、文件分享、改密码、敏感操作记录（需要 module_MCserver 和 1.3.0+ 插件）
+description: 玩家网页：AuthMe 登录 / 游客、多服务器账号信息、3D 皮肤库、背包、文件分享、改密码、敏感操作记录、地图、排行榜（需要 module_MCserver 和 1.3.0+ 插件；性能历史、插件检测、数据导出、生日、其他功能在 2.12.0-beta.1 拆成了单独的模块）
 config_example: config_MCwebsite.example.yml
 after: [MCserver]
 # 2.12.0-beta.9+：模块关系（网页“查看关系”）
 requires:
   - {name: MCserver, for: 连接游戏服务器}
+optional:
+  - {name: perf, for: 服务器性能历史}
+  - {name: plugins, for: 插件检测}
+  - {name: export, for: 数据导出}
+  - {name: birthday, for: 生日、生日当天的网页特效}
+  - {name: LANlink, for: 其他功能（局域网面板按钮）}
+  - {name: FAWE, for: 建筑预览、上传 schematic}
+  - {name: resourcepack, for: 资源包托管}
+  - {name: coreprotect, for: CoreProtect 查询与回滚}
+# 2.12.0-beta.1：这些功能从网页里拆成了单独的模块。从更早的版本更新时自动安装它们，原来的数据由它们第一次启动时搬过去
+split:
+  before: 2.12.0-beta.1
+  modules: [LANlink, plugins, perf, export, birthday]

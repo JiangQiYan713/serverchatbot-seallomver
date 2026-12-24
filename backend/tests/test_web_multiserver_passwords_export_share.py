@@ -128,6 +128,9 @@ class FeatureBase(unittest.IsolatedAsyncioTestCase):
         )
         self.web.certs.options = self.web.options.https
         await self.web.start()
+        from tests.test_web_basics import start_split_modules
+        self.split_modules = await start_split_modules(self.core)
+        self.export = module(self.core, "export")
         self.base = f"https://127.0.0.1:{self.port}"
         self.session = self.client()
 
@@ -279,11 +282,11 @@ class ExportTest(FeatureBase):
         job = await self.wait_job(created["job"]["id"])
         self.assertEqual("done", job["status"])
         # Past keep_hours the package is removed by the purge loop.
-        self.web.store.update_export(job["id"], expires=1)
-        self.assertEqual(1, self.web.app.exports.purge())
+        self.export.store.update_export(job["id"], expires=1)
+        self.assertEqual(1, self.export.queue.purge())
         async with self.session.get(self.base + f"/api/exports/{job['id']}/download") as response:
             self.assertEqual(410, response.status)
-        self.assertEqual([], list((self.web.app.exports.folder).glob("*.zip")))
+        self.assertEqual([], list((self.export.queue.folder).glob("*.zip")))
 
 
 class ShareTest(FeatureBase):

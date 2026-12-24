@@ -60,6 +60,11 @@ class MapRoutes:
         self._map_keys[key] = session.token_hash
         return key
 
+    def _session_for_map_key(self, key: str) -> Session | None:
+        """2.12.0-beta.1 (website RouteCall.session_by_key): the signed-in session of a key."""
+        token_hash = self._map_keys.get(key)
+        return self.store.session_by_hash(token_hash) if token_hash else None
+
     def dynmap_targets(self) -> dict[str, str]:
         """serverId → dynmap base URL the backend can reach."""
         targets: dict[str, str] = {}

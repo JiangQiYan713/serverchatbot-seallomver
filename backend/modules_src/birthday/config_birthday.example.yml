@@ -1,0 +1,26 @@
+# module_birthday 的设置（复制为 config_birthday.yml 后修改）。
+# 从拆分前的网页更新过来时，第一次启动会把 config_MCwebsite.yml 里原来的 birthdays 小节写进这个文件（只一次）。
+#
+# “生日”组件：玩家在网页上设置自己的生日（月、日，绑定游戏名）。每人只能设置一次，
+# 要修改请联系 OP / owner：他们在“生日管理”组件里可以修改、清除任何人的生日
+# （谁算管理员：config_MCwebsite.yml 的 management.birthdays）。
+# 生日当天打开网页会有庆祝特效；进入任意一台服务器时收到游戏内祝福（每台服务器每天一次）。
+# 需要 2.0.0-alpha.1 或更新的 MC 插件。false：不提供这个组件
+enabled: true
+# 组件里列出未来多少天内过生日的玩家（只列出允许你看的玩家：装了 module_social 时按各人“隐私设置”
+# 里的“谁可以看到我的生日”，否则按生日的公开开关；0 = 只列出今天的）
+upcoming_days: 30
+# 也列出过去多少天内过了生日的玩家（显示“3 天前”；0 = 不列出）
+past_days: 5
+# 生日当天给本人发标题和聊天消息，并放烟花粒子、播放音效
+greet_in_game: true
+# 同时向这台服务器的所有在线玩家广播
+announce: true
+# 文字里的 {player} 换成玩家名；可以用 & 颜色代码。游戏字体显示不了 🎂 这类 emoji，请用 ✿ ✦ ❤ 等符号
+title: "&6生日快乐！"
+subtitle: "&e{player}，祝你生日快乐"
+message: "&d✿ {player}，今天是你的生日，祝你生日快乐！"
+announce_message: "&e✦ 今天是 &6{player} &e的生日，大家一起祝 TA 生日快乐吧！"
+# 谁可以在“生日管理”组件里设置生日礼物（生日当天玩家上线时，在指定服务器由控制台执行的命令）：
+# op（OP 和 owner）或 owner（只有 owner）。礼物会以控制台身份执行命令，请只交给信任的人。
+gift_role: op

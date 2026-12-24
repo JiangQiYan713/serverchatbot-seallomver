@@ -1,0 +1,15 @@
+# module_export：数据导出（从 module_MCwebsite 2.12.0-beta.1 拆分出来）
+name: export
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.14
+package: module_export
+description: 数据导出：玩家在网页上把自己的游戏数据（账号、变量、背包、存档文件、皮肤、网页记录）打包成加密 zip 下载，也可以上传数据包在网页上查看（原来是 module_MCwebsite 的一部分，任务记录自动搬过来）
+config_example: config_export.example.yml
+after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.12.0-beta.1, for: 网页组件、网页里的个人记录、AuthMe 密码核对}
+optional:
+  - {name: MCserver, for: 从游戏服务器取账号、背包和存档文件}

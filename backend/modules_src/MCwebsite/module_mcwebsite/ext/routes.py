@@ -10,7 +10,12 @@ from aiohttp import web
 from ..core.http import LOGGER, ApiError
 from ..core.records import rank
 from ..widgets.catalog import Widget, allowed
-from .registry import File, PublicFile, Viewer
+from .registry import File, PublicFile, RouteCall, Viewer
+
+
+# Features that moved out of module_MCwebsite in 2.12.0-beta.1: their URLs → the module that answers them now
+MOVED = {"/api/perf": "perf", "/api/exports": "export", "/api/birthday": "birthday", "/api/admin/birthday": "birthday",
+         "/api/plugins": "plugins", "/api/links": "LANlink", "/lan/": "LANlink"}
 
 
 class ExtensionRoutes:
@@ -22,7 +27,32 @@ class ExtensionRoutes:
         hosts = frozenset(o.split("://", 1)[-1].rsplit(":", 1)[0].strip("[]").lower()
                           for o in self._allowed_origins(request))
         return Viewer(session.name, session.role, bool(session.guest), self.client_ip(request),
-                      frozenset(session.ops), manage, hosts)
+                      frozenset(session.ops), manage, hosts, key_source=lambda: self._map_key(session))
+
+    async def extension_route(self, request: web.Request) -> web.StreamResponse:
+        """2.12.0-beta.1: /api/… and /lan/… paths no built-in route answers → an extension's ``routes``."""
+        import re
+        for extension in self.website_api.extensions():
+            for method, pattern, handler in getattr(extension, "routes", None) or ():
+                if method not in ("*", request.method) and not (method == "GET" and request.method == "HEAD"):
+                    continue
+                match = re.fullmatch(pattern, request.path)
+                if match is None:
+                    continue
+                result = await handler(request, RouteCall(self, request, match))
+                return result if isinstance(result, web.StreamResponse) else web.json_response(result)
+        for prefix, module in MOVED.items():
+            if request.path.startswith(prefix):
+                raise ApiError(404, f"这个功能在 module_{module} 里，它没有安装或没有启用（module install {module}）")
+        raise ApiError(404, "没有这个接口")
+
+    def is_birthday(self, name: str) -> bool:
+        """Today is the player's birthday (module_birthday; False without it), for the page effect."""
+        extension = self.website_api.extension("birthday")
+        try:
+            return bool(extension.is_birthday(name)) if extension is not None else False
+        except Exception:   # noqa: BLE001 - optional
+            return False
 
     def _extension_area(self, widget_id: str) -> str:
         """``area`` of an extension widget: only those who may manage it see it."""

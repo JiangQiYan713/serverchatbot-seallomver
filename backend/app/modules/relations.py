@@ -28,7 +28,15 @@ MAX_ENTRIES = 32
 # The repository's modules before their module.yml said so (keyed by casefolded name).
 KNOWN: dict[str, dict[str, list[dict[str, str]]]] = {
     "mcserver": {},
-    "mcwebsite": {"requires": [{"name": "MCserver", "min": "", "for": "连接游戏服务器"}]},
+    "mcwebsite": {"requires": [{"name": "MCserver", "min": "", "for": "连接游戏服务器"}],
+                  "optional": [{"name": "perf", "min": "", "for": "服务器性能历史"},
+                               {"name": "plugins", "min": "", "for": "插件检测"},
+                               {"name": "export", "min": "", "for": "数据导出"},
+                               {"name": "birthday", "min": "", "for": "生日、生日当天的网页特效"},
+                               {"name": "LANlink", "min": "", "for": "其他功能（局域网面板按钮）"},
+                               {"name": "FAWE", "min": "", "for": "建筑预览、上传 schematic"},
+                               {"name": "resourcepack", "min": "", "for": "资源包托管"},
+                               {"name": "coreprotect", "min": "", "for": "CoreProtect 查询与回滚"}]},
     "jcoin": {"requires": [{"name": "MCwebsite", "min": "", "for": "网页组件"}],
               "optional": [{"name": "MCserver", "min": "", "for": "任务检测和 %jcoin_*% 变量"}]},
     "social": {"requires": [{"name": "MCwebsite", "min": "2.1.0", "for": "网页组件"}],
@@ -42,6 +50,17 @@ KNOWN: dict[str, dict[str, list[dict[str, str]]]] = {
     "coreprotect": {"requires": [{"name": "MCserver", "min": "", "for": "通过插件调用 CoreProtect"},
                                  {"name": "MCwebsite", "min": "2.11.0-beta.9", "for": "网页组件"}]},
     "resourcepack": {"requires": [{"name": "MCwebsite", "min": "2.11.0-beta.12", "for": "网页组件、免登录下载地址"}]},
+    # 2.12.0-beta.1: split out of module_MCwebsite
+    "perf": {"requires": [{"name": "MCwebsite", "min": "2.12.0-beta.1", "for": "网页组件"}],
+             "optional": [{"name": "MCserver", "min": "", "for": "采样游戏服务器和代理（没有它只记录机器人后台）"}]},
+    "plugins": {"requires": [{"name": "MCwebsite", "min": "2.12.0-beta.1", "for": "网页组件、各服务器的插件列表"}],
+                "optional": [{"name": "MCserver", "min": "", "for": "连接游戏服务器（没有它就没有服务器可查）"}]},
+    "export": {"requires": [{"name": "MCwebsite", "min": "2.12.0-beta.1", "for": "网页组件、网页里的个人记录、AuthMe 密码核对"}],
+               "optional": [{"name": "MCserver", "min": "", "for": "从游戏服务器取账号、背包和存档文件"}]},
+    "birthday": {"requires": [{"name": "MCwebsite", "min": "2.12.0-beta.1", "for": "网页组件、生日当天的网页特效"}],
+                 "optional": [{"name": "MCserver", "min": "", "for": "游戏内祝福、广播和生日礼物"},
+                              {"name": "social", "min": "", "for": "个人主页里的生日和“谁可以看到我的生日”"}]},
+    "lanlink": {"requires": [{"name": "MCwebsite", "min": "2.12.0-beta.1", "for": "网页组件、登录会话和 /lan/ 转发"}]},
 }
 
 

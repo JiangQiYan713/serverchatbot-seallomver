@@ -12,7 +12,7 @@ from module_jcoin import conditions as jcond
 from module_jcoin import health as jhealth
 from module_mcwebsite.leaderboards import formula as fm
 from module_mcwebsite.leaderboards import display as fmt
-from module_mcwebsite.perf.routes import downsample, upgrade
+from module_perf.metrics import downsample, upgrade
 
 import tests.test_web_roles_owner_social as social_tests
 
@@ -103,7 +103,7 @@ class FormulaTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from module_mcwebsite.perf.backend import BackendSampler
+        from module_perf.backend import BackendSampler
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name, size in (("data_MCwebsite", 3 * 1024 * 1024), ("data_console", 1024 * 1024)):
@@ -197,6 +197,9 @@ class Website2110Test(social_tests.Website210Test):
         self.minecraft.__class__ = ComboMinecraft
         self.minecraft.down = set()
         self.minecraft.integrations = {**self.minecraft.integrations, "ajLeaderboards": "2.11.0"}
+        # 服务器性能历史: module_perf since module_MCwebsite 2.12.0-beta.1 (started by the website tests)
+        from tests.support import module
+        self.perf = module(self.core, "perf")
 
     async def settle(self) -> None:
         for _ in range(200):
@@ -349,7 +352,7 @@ class Website2110Test(social_tests.Website210Test):
     async def test_performance_history(self) -> None:
         opal = await self.as_player("opal", elevate=False)       # OP on survival only
         steve = await self.as_player("steve")
-        self.assertEqual(2, await self.web.app.sample_performance())
+        self.assertEqual(2, await self.perf.sample())
         widget = await self.api(opal, "GET", "/api/widget/perf")
         self.assertEqual({"survival": True, "lobby": False}, {s["id"]: s["ops"] for s in widget["servers"]})
         # 2.11.0-beta.7: two kinds of value over the same time share a chart, one per y axis
@@ -376,9 +379,9 @@ class Website2110Test(social_tests.Website210Test):
         mine = await self.api(boss, "GET", "/api/widget/perf")
         self.assertEqual(("@backend", "backend", "机器人后台"), tuple(mine["servers"][0][k] for k in ("id", "kind", "name")))
         self.assertIn("files", mine["metrics"]["backend"])
-        sampler = self.web.app.backend_sampler
+        sampler = self.perf.sampler
         await sampler._task                                    # the folder sizes are walked in a thread
-        await self.web.app.sample_performance()
+        await self.perf.sample()
         points = (await self.api(boss, "GET", "/api/perf?server=@backend&range=1h"))["points"]
         self.assertEqual(2, len(points))
         self.assertNotIn("diskFreeGb", points[-1])                      # 2.11.0-beta.5: no disk page for the backend
@@ -395,7 +398,7 @@ class Website2110Test(social_tests.Website210Test):
             current = "socks5://127.0.0.1:7890"
             results = [RouteResult(None, None, "超时", (("GitHub", None),)),
                        RouteResult(current, 120.5, "", (("GitHub", 300.0),))]
-        self.web.app.route_monitor = lambda: Monitor
+        self.perf.route_monitor = lambda: Monitor
         sample = sampler.sample(Monitor, 3)
         self.assertEqual((1.0, 2.0, 120.5, 300.0, 3.0),
                          tuple(sample[k] for k in ("routesOk", "routesTotal", "matrixMs", "probe:GitHub", "mcLinks")))
@@ -408,7 +411,7 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual("世界-{0} 文件夹", mine["metrics"]["server"]["storage"]["named"]["world:"])
         self.assertNotIn("diskTotalGb", str(mine["metrics"]))
         # old samples are purged
-        self.assertEqual(6, self.web.app.store.purge_perf(time.time() + 1))   # 2 servers + the backend, twice
+        self.assertEqual(6, self.perf.store.purge(time.time() + 1))   # 2 servers + the backend, twice
 
     async def test_performance_of_a_proxy(self) -> None:
         """2.11.0-beta.4: proxies are listed (disabled with an old plugin) and sampled; each sub-server's proxy
@@ -419,7 +422,7 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual([("@backend", "backend", True), ("bungee", "proxy", False)],
                          [(t["id"], t["kind"], t["supported"]) for t in tabs[:2]])
         self.minecraft.proxy = "new"
-        self.assertEqual(3, await self.web.app.sample_performance())
+        self.assertEqual(3, await self.perf.sample())
         survival = (await self.api(boss, "GET", "/api/perf?server=survival&range=1h"))["points"][-1]
         self.assertEqual(7, survival["proxyPingMs"])                       # not the stale 12566
         proxy = (await self.api(boss, "GET", "/api/perf?server=bungee&range=1h"))["points"][-1]
@@ -429,7 +432,7 @@ class Website2110Test(social_tests.Website210Test):
         self.assertEqual({"diskFreeGb": 4.5, "tps": 20}, upgrade({"diskTotalGb": 50.0, "diskUsedGb": 45.5, "tps": 20}))
         self.assertEqual({"diskFreeGb": 9}, upgrade({"diskTotalGb": 50.0, "diskUsedGb": 45.5, "diskFreeGb": 9}))
         at = time.time() - 1800
-        self.web.app.store.add_perf_sample("bungee", at, {"diskTotalGb": 50.0, "diskUsedGb": 45.5})
+        self.perf.store.add("bungee", at, {"diskTotalGb": 50.0, "diskUsedGb": 45.5})
         old = [p for p in (await self.api(boss, "GET", "/api/perf?server=bungee&range=1h"))["points"]
                if abs(p["at"] / 1000 - at) < 20]
         self.assertEqual([{"diskFreeGb": 4.5}], [{k: v for k, v in p.items() if k != "at"} for p in old])

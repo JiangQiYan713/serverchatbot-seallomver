@@ -1,0 +1,127 @@
+"""服务器性能历史 (module_MCwebsite 2.10.0 – 2.11.0, module_perf since 1.0.0): every ``performance.interval_seconds`` the website asks each server for
+web.perf (TPS, MSPT, CPU, memory, entities, chunks, players' ping, disk, world size) and keeps the
+samples for ``performance.keep_days``. Only OPs of a server (and owners) may read its history.
+
+Latency, three kinds, none of which needs an address: the players' own ping as the server sees it
+(average / highest), the round trip backend → plugin → backend of the sample request, and for a
+sub-server behind a BungeeCord proxy the proxy's ping to it.
+
+2.11.0-beta.3: three kinds of tab, each with its own query list (KIND_METRICS): game servers, BungeeCord
+proxies (plugin 2.12.0-beta.3+: players, sub-servers reachable and the proxy's ping to them, no TPS or
+worlds) and the bot backend itself (perf/backend.py, owners only).
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .backend import SERVER_ID as BACKEND  # noqa: F401 - re-exported
+
+RANGES = {"1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
+MAX_POINTS = 360
+FEATURE = "web_perf"
+# What the plugin sends (and the backend adds): key → kept as a number
+KEYS = ("tps", "mspt", "cpuProcess", "cpuSystem", "cores", "memUsedMb", "memMaxMb", "entities", "chunks", "players",
+        "pingAvg", "pingMax", "linkMs", "proxyPingMs", "diskFreeGb", "worldsGb", "mainCore",
+        # proxies (2.11.0-beta.3)
+        "serversUp", "serversTotal", "subPingAvg", "subPingMax", "folderGb",
+        # the backend (2.11.0-beta.3)
+        "matrixMs", "routesOk", "routesTotal", "mcLinks", "programMb", "moduleMb", "dataMb", "configMb", "logsMb")
+# Keys with a name (2.11.0-beta.4): probe:<target> (backend), data:<module> (backend), world:<folder> (Paper),
+# sub:<sub-server> (proxy), core:<n> / pin:<n> (CPU cores, Linux)
+NAMED_KEY = re.compile(r"(probe|data|world|sub|core|pin):[^\x00-\x1f]{1,40}")
+HIGHEST = {"pingMax", "subPingMax"}     # a bucket shows its highest value, not the average
+LAST = {"mainCore"}                     # … or its newest one (a core number is not averaged)
+CORES = "cores"                         # a metric with "cores": the core list under the chart
+# Counts: a bucket shows its average rounded (no 0.25 players; 2.11.0-beta.7)
+COUNTS = {"players", "entities", "chunks", "serversUp", "serversTotal", "routesOk", "routesTotal", "mcLinks", "cores"}
+# The query list of the widget: id → label, the left y axis (unit, "series" drawn, "named": prefix → label pattern
+# with {0} = the name, "optional": shown only with data, "integer": whole-number axis, "max") and, for two kinds
+# of value over the same time (2.11.0-beta.7), the same for a "right" y axis
+STORAGE_NOTE = "以前记录的磁盘已用 / 总量已经换算成剩余空间"
+PING_NOTE = ("玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。"
+             "Bungee代理-本服：代理像服务器列表那样 ping 本服的往返时间（代理每 30 秒 ping 一次子服，采样时直接用它最近一次的结果，"
+             "不会另外再 ping；只有在代理后面的子服才有，需要代理装 2.12.0-beta.4+ 插件）。")
+CPU = {"unit": "%", "series": {"cpuProcess": "服务端进程", "cpuSystem": "整台机器"}, "max": 100, CORES: True}
+MEMORY = {"unit": "MB", "series": {"memUsedMb": "内存已用", "memMaxMb": "内存上限"}}
+METRICS: dict[str, dict[str, Any]] = {
+    "tps": {"label": "TPS / MSPT", "unit": "", "series": {"tps": "TPS"}, "max": 20,
+            "right": {"unit": "ms", "series": {"mspt": "MSPT（每刻耗时）"}}},
+    "cpu": {"label": "CPU / 内存", **CPU, "right": MEMORY},
+    "world": {"label": "已加载区块 / 实体数", "unit": "", "series": {"chunks": "已加载区块"}, "integer": True,
+              "right": {"unit": "", "series": {"entities": "实体数"}, "integer": True}},
+    "players": {"label": "在线人数 / 延迟", "unit": "", "series": {"players": "在线人数"}, "integer": True,
+                "right": {"unit": "ms", "series": {"pingAvg": "玩家平均延迟", "pingMax": "玩家最高延迟",
+                                                   "linkMs": "后台↔插件往返", "proxyPingMs": "Bungee代理-本服"}},
+                "note": PING_NOTE},
+    "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "worldsGb": "世界文件夹合计（旧插件）"},
+                "named": {"world:": "世界-{0} 文件夹"}, "optional": ["worldsGb"], "note": STORAGE_NOTE},
+}
+PROXY_METRICS: dict[str, dict[str, Any]] = {
+    "players": {"label": "在线人数 / 子服", "unit": "", "integer": True,
+                "series": {"players": "整个群组在线", "serversUp": "可以连上的子服", "serversTotal": "全部子服"}},
+    # the per-sub-server lines; their average / slowest (subPingAvg / subPingMax) are still stored, not drawn twice
+    "ping": {"label": "延迟", "unit": "ms", "series": {"pingAvg": "玩家平均", "pingMax": "玩家最高", "linkMs": "后台↔插件往返"},
+             "named": {"sub:": "Bungee代理-{0}"}},
+    "cpu": {"label": "CPU / 内存", **CPU, "series": {"cpuProcess": "代理进程", "cpuSystem": "整台机器"}, "right": MEMORY},
+    "storage": {"label": "存储", "unit": "GB", "series": {"diskFreeGb": "磁盘剩余空间", "folderGb": "代理文件夹"},
+                "note": STORAGE_NOTE},
+}
+BACKEND_METRICS: dict[str, dict[str, Any]] = {
+    "network": {"label": "网络（线路）/ 可用线路", "unit": "ms", "series": {"matrixMs": "Matrix"}, "named": {"probe:": "{0}"},
+                "right": {"unit": "", "series": {"routesOk": "可用线路", "routesTotal": "全部线路"}, "integer": True}},
+    "links": {"label": "已连接的 MC 服务器", "unit": "", "series": {"mcLinks": "服务器"}, "integer": True},
+    "cpu": {"label": "CPU / 内存", **CPU, "series": {"cpuProcess": "后台进程", "cpuSystem": "整台机器"},
+            "right": {"unit": "MB", "series": {"memUsedMb": "后台进程内存", "memMaxMb": "整台机器内存"}}},
+    "files": {"label": "文件占用", "unit": "MB", "series": {
+        "programMb": "程序本体", "moduleMb": "模块", "dataMb": "总数据", "configMb": "配置", "logsMb": "日志",
+        # 2.11.0-beta.5: the website's shared files (共享文件) on their own
+        "data:MCwebsite": "数据-MCwebsite（不含 share）", "data:MCwebsite/share": "数据-MCwebsite（仅 share）"},
+              "named": {"data:": "数据-{0}"}, "optional": ["data:MCwebsite", "data:MCwebsite/share"]},
+    # 2.11.0-beta.5: no disk page for the backend (only the free space of the bot's own machine)
+}
+
+
+def upgrade(data: dict[str, Any]) -> dict[str, Any]:
+    """2.11.0-beta.4: disk used + total (older samples and plugins) → the free space."""
+    total, used = data.pop("diskTotalGb", None), data.pop("diskUsedGb", None)
+    if "diskFreeGb" not in data and _number(total) and _number(used):
+        data["diskFreeGb"] = round(max(0.0, float(total) - float(used)), 3)
+    return data
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) < 1e12
+
+
+def _clean(raw: dict[str, Any]) -> dict[str, float]:
+    raw = upgrade(dict(raw))
+    result = {key: round(float(raw[key]), 3) for key in KEYS if _number(raw.get(key))}
+    result.update({key: round(float(value), 3) for key, value in raw.items()
+                   if isinstance(key, str) and NAMED_KEY.fullmatch(key) and _number(value)})
+    return result
+
+
+def downsample(samples: list[tuple[float, dict[str, Any]]], since: float, until: float,
+               points: int = MAX_POINTS) -> list[dict[str, Any]]:
+    """Averages per time bucket so a long range stays at most ``points`` points."""
+    if len(samples) <= points:
+        return [{"at": int(at * 1000), **data} for at, data in samples]
+    width = max(1.0, (until - since) / points)
+    buckets: dict[int, list[tuple[float, dict[str, Any]]]] = {}
+    for at, data in samples:
+        buckets.setdefault(int((at - since) // width), []).append((at, data))
+    result = []
+    for index in sorted(buckets):
+        group = buckets[index]
+        merged: dict[str, Any] = {"at": int(sum(a for a, _ in group) / len(group) * 1000)}
+        for key in dict.fromkeys(k for _, d in group for k in d):
+            values = [d[key] for _, d in group if key in d]
+            if values:
+                # the highest ping of a bucket is its highest one; everything else is averaged
+                merged[key] = (values[-1] if key in LAST or key.startswith("pin:")
+                               else max(values) if key in HIGHEST
+                               else round(sum(values) / len(values)) if key in COUNTS
+                               else round(sum(values) / len(values), 3))
+        result.append(merged)
+    return result

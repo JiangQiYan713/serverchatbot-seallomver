@@ -1,0 +1,15 @@
+# module_plugins：插件检测（从 module_MCwebsite 2.12.0-beta.1 拆分出来）
+name: plugins
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.14
+package: module_plugins
+description: 插件检测：列出各服务器的全部插件（版本、启用状态、与网页的关系、缺少的前置），查询最新版本（只有 OP 能看自己的服务器；原来是 module_MCwebsite 的一部分）
+config_example: config_plugins.example.yml
+after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.12.0-beta.1, for: 网页组件、各服务器的插件列表}
+optional:
+  - {name: MCserver, for: 连接游戏服务器（没有它就没有服务器可查）}

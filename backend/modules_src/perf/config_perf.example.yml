@@ -1,0 +1,9 @@
+# module_perf 的设置（复制为 config_perf.yml 后修改）。
+# 从拆分前的网页更新过来时，第一次启动会把 config_MCwebsite.yml 里原来的 performance 小节写进这个文件（只一次）。
+
+# 是否定时采样（关掉后已有的记录照样按 keep_days 过期）
+enabled: true
+# 采样间隔（秒，至少 15）
+interval_seconds: 60
+# 记录保留天数（最多 365）
+keep_days: 30

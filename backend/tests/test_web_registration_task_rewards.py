@@ -169,7 +169,7 @@ class Website230Test(social_tests.Website210Test):
     async def test_recent_birthdays_follow_the_privacy_setting(self) -> None:
         alex, steve = await self.as_player("Alex"), await self.as_player("steve")
         past = date.today() - timedelta(days=3)
-        self.web.store.set_birthday("Alex", past.month, past.day, True)
+        __import__("tests.support", fromlist=["module"]).module(self.core, "birthday").store.set_birthday("Alex", past.month, past.day, True)
         coming = (await self.api(steve, "GET", "/api/widget/birthday"))["coming"]
         self.assertEqual([("Alex", -3)], [(c["name"], c["inDays"]) for c in coming])
         privacy = await self.api(alex, "GET", S + "privacy")

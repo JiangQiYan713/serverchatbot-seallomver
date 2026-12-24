@@ -146,7 +146,10 @@ def collect() -> list[str]:
                 strings |= js_strings(path.read_text(encoding="utf-8"))
             elif path.suffix == ".html":
                 strings |= html_strings(path.read_text(encoding="utf-8"))
-    for package in ("MCwebsite/module_mcwebsite", "jcoin/module_jcoin", "social/module_social"):
+    for package in ("MCwebsite/module_mcwebsite", "jcoin/module_jcoin", "social/module_social",
+                    # 2.12.0-beta.1: split out of module_MCwebsite
+                    "perf/module_perf", "plugins/module_plugins", "export/module_export", "birthday/module_birthday",
+                    "LANlink/module_lanlink"):
         for path in (MODULES / package).rglob("*.py"):
             strings |= py_strings(path.read_text(encoding="utf-8"))
     return sorted(strings)

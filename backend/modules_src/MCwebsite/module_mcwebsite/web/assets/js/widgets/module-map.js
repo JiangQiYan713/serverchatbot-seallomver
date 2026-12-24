@@ -266,8 +266,9 @@ function drawMap(nodes, edges, words) {
   const picture = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "module-map", role: "img", "aria-label": words.label });
   const defs = svg("defs");
   for (const kind of ["requires", "optional", "replaces", "old"]) {
-    defs.append(svg("marker", { id: `mm-arrow-${kind}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7",
-      markerHeight: "7", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: `mm-head mm-${kind}` })));
+    defs.append(svg("marker", { id: `mm-arrow-${kind}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "15",
+      // a fixed size: the double line (soft relation) is wider, its arrow should not be
+      markerHeight: "15", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: `mm-head mm-${kind}` })));
   }
   picture.append(defs);
   const edgeLayer = svg("g", { class: "mm-edges" });
@@ -302,7 +303,11 @@ function drawMap(nodes, edges, words) {
       labels.push(spot);
       label = svg("text", { x: spot[0], y: spot[1] + 4, class: `mm-edge-label mm-${kind}`, "text-anchor": "middle" }, `${e.min}+`);
     }
-    const group = svg("g", { "data-from": e.from, "data-to": e.to }, path, label);
+    // 2.12.0-beta.1: a soft relation is a double line (a thin gap of background colour inside a wide line), a hard
+    // one a single line: who depends on whom is the arrow, how much the line
+    const inner = e.kind === "optional" && !e.tooOld
+      ? svg("path", { d: `M${start[0]},${start[1]} Q${mx},${my} ${end[0]},${end[1]}`, class: "mm-edge mm-edge-gap" }) : null;
+    const group = svg("g", { "data-from": e.from, "data-to": e.to }, path, inner, label);
     edgeLayer.append(group);
     return group;
   });
@@ -385,10 +390,10 @@ function drawMap(nodes, edges, words) {
   }
   const legend = words.plugins
     ? el("div", { class: "module-map-legend small" },
-      el("span", { class: "mm-key mm-key-requires", text: "依赖（depend）" }), el("span", { class: "mm-key mm-key-optional", text: "软依赖（softdepend）" }),
+      el("span", { class: "mm-key mm-key-requires", text: "单线：依赖（depend）" }), el("span", { class: "mm-key mm-key-optional", text: "双线：软依赖（softdepend）" }),
       el("span", { class: "mm-key mm-key-ghost", text: "没有安装" }), el("span", { class: "mm-key mm-key-stopped", text: "未启用" }))
     : el("div", { class: "module-map-legend small" },
-      el("span", { class: "mm-key mm-key-requires", text: "需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "可选联动" }),
+      el("span", { class: "mm-key mm-key-requires", text: "单线：需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "双线：可选联动（软依赖）" }),
       el("span", { class: "mm-key mm-key-replaces", text: "替代" }), el("span", { class: "mm-key mm-key-old", text: "版本不够" }),
       el("span", { class: "mm-key mm-key-ghost", text: "未安装 / 已卸载" }), el("span", { class: "mm-key mm-key-disabled", text: "未启用" }),
       el("span", { class: "mm-key mm-key-update", text: "有新版本" }));

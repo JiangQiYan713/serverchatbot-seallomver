@@ -25,8 +25,15 @@ from .https.editor import (
     write_config,
 )
 from .inventory.icons.download import ItemAssets
-from .perf.backend import BackendSampler
 
+
+# 2.12.0-beta.1: (module, its website extension, its old website.db table, what it is)
+SPLIT_DATA = (
+    ("perf", "perf", "perf_samples", "服务器性能历史"),
+    ("export", "export", "export_jobs", "数据导出记录"),
+    ("birthday", "birthday", "birthdays", "生日"),
+    ("LANlink", "links", "lan_links", "“其他功能”按钮"),
+)
 
 class WebsiteModule(BridgeModule):
     def __init__(self, context: ModuleContext, options: WebsiteOptions):
@@ -74,17 +81,12 @@ class WebsiteModule(BridgeModule):
         self.website_api.bind(lambda *args, **kwargs: store.audit(*args, **kwargs), store.owner_keys,
                               self.app)
         self.app.https_admin = self
+        self.app.raw_config = self.context.config or {}              # 2.12.0-beta.1: website.config_section()
+        self.app.database_path = data_dir / "website.db"              # … and website.database_path
         self.app.service = self.context.service     # other modules' services (jcoin: paid downloads)
         self.app.loaded_modules = getattr(self.context, "modules", None)
         self.app.disabled_modules = getattr(self.context, "disabled_modules", None)   # shell 2.9.0+
         self.app.module_catalog = getattr(self.context, "module_catalog", None)       # shell 2.12.0-beta.9+
-        # 服务器性能历史 of the bot backend itself (2.11.0-beta.3); shells before 2.12.0-beta.3 have no layout
-        self.app.route_monitor = lambda: getattr(self.context, "route_monitor", None)
-        try:
-            self.app.backend_sampler = BackendSampler.from_layout(getattr(self.context, "layout", None),
-                                                                  self.context.config_base)
-        except Exception:  # noqa: BLE001 - the widget then has no backend tab
-            self.context.logger.warning("读取后台目录失败，服务器性能历史里不显示机器人后台", exc_info=True)
         self.app.lang_override_dir = self.context.config_base / "lang"   # DataAndConfig/lang/<code>.json
         self.runner = web.AppRunner(self.app.build(), access_log=None, handle_signals=False)
         await self.runner.setup()
@@ -95,13 +97,11 @@ class WebsiteModule(BridgeModule):
             await self.runner.cleanup()
             self.store.close()
             raise ModuleError(f"无法监听 {self.options.host}:{self.options.port}：{error}") from error
-        self.app.exports.start()
         self.context.spawn(self.certs.renew_loop())
         self.context.spawn(self._purge_loop())
         self.context.spawn(self.app.library_import_loop())
-        self.context.spawn(self.app.birthday_loop())
-        self.context.spawn(self.app.perf_loop())
         self.context.spawn(self._auth_watch_loop())
+        self.context.spawn(self._split_hint())
         if self._minecraft() is None:
             self.context.logger.warning("没有加载 module_MCserver：网页只能以游客身份进入。")
         self.context.logger.info(
@@ -112,7 +112,6 @@ class WebsiteModule(BridgeModule):
 
     async def stop(self) -> None:
         if self.app is not None:
-            await self.app.exports.stop()
             await self.app.close()
         if self.runner is not None:
             await self.runner.cleanup()
@@ -232,17 +231,25 @@ class WebsiteModule(BridgeModule):
             return self.https_settings()
 
     async def _purge_loop(self) -> None:
-        """Expired sessions and login records; data packages past export.keep_hours."""
+        """Expired sessions and login records."""
         while True:
             await asyncio.sleep(600)
             if self.store is not None:
                 self.store.purge()
             if self.app is not None and self.store is not None:
                 self.app.purge_map_keys()
-            if self.app is not None:
-                removed = self.app.exports.purge()
-                if removed:
-                    self.context.logger.info("已删除 %d 个过期的数据导出包", removed)
+
+    async def _split_hint(self) -> None:
+        """2.12.0-beta.1: features of earlier versions now live in modules; says which one to install when its
+        old data is still in website.db but the module is not running (the data stays there untouched)."""
+        await asyncio.sleep(30)   # the other modules start after this one
+        api = self.website_api
+        for module, extension, table, what in SPLIT_DATA:
+            count = api.legacy_count(table)
+            if count and api.extension(extension) is None:
+                self.context.logger.warning(
+                    "website.db 里有 %d 条%s，从 2.12.0-beta.1 起由 module_%s 提供，但它没有运行："
+                    "module install %s（第一次启动时自动搬过去，原来的数据不删）", count, what, module, module)
 
     async def _auth_watch_loop(self) -> None:
         """Logs which server website logins use whenever that changes (servers connect one by one)."""
@@ -305,12 +312,4 @@ def setup(context: ModuleContext) -> WebsiteModule:
         import cryptography  # noqa: F401
     except ImportError as error:
         raise ModuleError("缺少 Python 依赖 cryptography；请更新后台（requirements.txt）后重启") from error
-    if options.export_enabled:
-        try:
-            import pyzipper  # noqa: F401
-        except ImportError as error:
-            raise ModuleError(
-                "缺少 Python 依赖 pyzipper（数据导出的加密 zip）；请更新后台（requirements.txt）后重启，"
-                "或在 config_MCwebsite.yml 设置 export.enabled: false"
-            ) from error
     return WebsiteModule(context, options)

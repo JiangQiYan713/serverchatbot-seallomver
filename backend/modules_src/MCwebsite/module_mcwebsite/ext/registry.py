@@ -14,7 +14,8 @@ The extension is any object with:
 ``widgets``
     list of dicts ``{id, title, tier, description, min_w, min_h, w, h, dependencies, extras}``
     (``extras``: "op" / "owner" when the widget has management parts for that role, for its tag);
-    ``id`` must start with ``<name>_``; ``tier`` is guest / player / op / owner;
+    ``id`` must be ``<name>`` or start with ``<name>_`` (``<name>`` alone: 2.12.0-beta.1); ``tier`` is
+    guest / player / op / owner; ``area`` (optional): only those who may manage that area see it;
     ``dependencies`` is ``{modules: [...], plugins: [...], optional: [...]}``.
 ``static_dir``
     folder served at ``/ext/<name>/`` (no listing, no dot files).
@@ -42,6 +43,12 @@ The extension is any object with:
     a folder: uploads are streamed into a temporary file there instead of memory and ``handle`` gets
     ``{"_path": Path, "_size": bytes, "_type", "_name"}``; move the file away to keep it (it is deleted
     after ``handle`` returns otherwise). ``upload_max_bytes`` still limits the size.
+``routes`` (optional, 2.12.0-beta.1)
+    list of ``(method, path regex, handler)`` for paths of their own outside ``/api/ext/`` (features that
+    moved out of module_MCwebsite keep their URLs: ``/api/perf``, ``/lan/…``). Only ``/api/…`` and
+    ``/lan/…`` paths no built-in route answers reach them; ``method`` "*" = any. ``async handler(request,
+    call) -> dict | aiohttp response`` with ``call`` a :class:`RouteCall`. CSRF is checked like any
+    other request (not under /lan/); errors: raise ``website.Error``.
 ``async public(path, ip) -> website.PublicFile | None`` (optional, 2.11.0-beta.12)
     ``/pub/<name>/<path>`` **without login** (e.g. resource pack downloads for the Minecraft client);
     None = 404. Only for things meant to be public.
@@ -50,8 +57,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -68,7 +76,12 @@ def _log_failure(task: "asyncio.Future[Any]") -> None:
         LOGGER.error("网页访问事件的处理出错", exc_info=task.exception())
 
 
+# 2.12.0-beta.1: widget ids of features that moved into modules, kept so saved page layouts stay valid
+MOVED_WIDGET_IDS = {"birthday": ("birthdays",)}
+
+
 @dataclass(frozen=True, slots=True)
+
 class File:
     """An extension's non-JSON answer: an image, a download."""
 
@@ -86,6 +99,45 @@ class PublicFile:
     content_type: str = "application/octet-stream"
     filename: str = ""          # set: Content-Disposition attachment
     cache_seconds: int = 0      # public cache time (use only for URLs whose content never changes)
+
+
+class RouteCall:
+    """What a route handler of an extension gets (2.12.0-beta.1)."""
+
+    def __init__(self, app: Any, request: Any, match: re.Match[str]):
+        self._app = app
+        self.request = request
+        self.match = match
+        self.ip = app.client_ip(request)
+        self._session: Any = None
+
+    async def viewer(self, *, player: bool = False) -> Viewer:
+        """The signed-in visitor (401 when not signed in; ``player``: guests get 403 too)."""
+        self._session = await self._app._refresh_role(self._app._require(self.request, player=player))
+        return self._app._viewer(self._session, self.request)
+
+    def optional_viewer(self) -> Viewer | None:
+        """The visitor when signed in, else None (no error)."""
+        try:
+            session = self._app._require(self.request)
+        except ApiError:
+            return None
+        self._session = session
+        return self._app._viewer(session, self.request)
+
+    async def json(self) -> dict[str, Any]:
+        return await self._app._json(self.request)
+
+    def session_key(self) -> str:
+        """A key for the visitor's session that dies with it (what /map/<key>/… uses); call viewer() first."""
+        if self._session is None:
+            raise ApiError(401, "请先登录")
+        return self._app._map_key(self._session)
+
+    def session_by_key(self, key: str) -> Viewer | None:
+        """The visitor whose session has this key (for URLs like /lan/<key>/…; guests too), else None."""
+        session = self._app._session_for_map_key(key)
+        return None if session is None else self._app._viewer(session, self.request)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +159,12 @@ class Viewer:
     # 2.11.0-beta.11: the site's host names as this visitor reached it (Host / the proxy's forwarded host,
     # server.public_url), lower case without port, e.g. for module_social telling look-alike links apart
     hosts: frozenset[str] = frozenset()
+    # 2.12.0-beta.1: makes the per-session key (as in /map/<key>/…, /lan/<key>/…); see session_key()
+    key_source: Any = field(default=None, compare=False, repr=False)
+
+    def session_key(self) -> str:
+        """A key for this visitor's session that dies with it ("" for a guest or without a session)."""
+        return "" if self.guest or self.key_source is None else str(self.key_source())
 
     @property
     def is_op(self) -> bool:
@@ -173,7 +231,9 @@ class WebsiteAPI:
         if not NAME.fullmatch(name):
             raise ValueError(f"扩展名称无效：{name!r}")
         for widget in getattr(extension, "widgets", ()):
-            if not str(widget.get("id", "")).startswith(name + "_") or widget.get("tier") not in TIERS:
+            wid = str(widget.get("id", ""))
+            moved = wid in MOVED_WIDGET_IDS.get(name, ())   # ids from before the split keep saved layouts
+            if not (wid == name or wid.startswith(name + "_") or moved) or widget.get("tier") not in TIERS:
                 raise ValueError(f"扩展 {name} 的组件 {widget.get('id')!r} 无效")
         self._extensions[name] = extension
 
@@ -200,10 +260,12 @@ class WebsiteAPI:
 
     # ------------------------------------------------------------ helpers for extensions
 
-    def audit(self, viewer: Viewer, action: str, *, target: str = "", detail: dict[str, Any] | None = None) -> None:
+    def audit(self, viewer: Viewer, action: str, *, target: str = "", detail: dict[str, Any] | None = None,
+              server: str = "") -> None:
         """Adds a line to the website's sensitive-operation log (敏感操作记录)."""
         if self._audit is not None:
-            self._audit(viewer.name, viewer.role, action, target=target, ip=viewer.ip, detail=detail or {})
+            extra = {"server": server} if server else {}
+            self._audit(viewer.name, viewer.role, action, target=target, ip=viewer.ip, detail=detail or {}, **extra)
 
     async def icon_set(self, server_id: str) -> dict[str, str]:
         """2.11.0-beta.9: the item-icon set (``/api/icon?set=…``) of a connected server's version and resource
@@ -286,6 +348,222 @@ class WebsiteAPI:
         """Case-folded owner IDs (``owner id add``), elevated or not."""
         return self._owners()
 
+    # ------------------------------------------------------------ for features that moved out (2.12.0-beta.1)
+
+    def config_section(self, name: str) -> dict[str, Any]:
+        """A section of config_MCwebsite.yml as written (for a module whose settings used to live there)."""
+        app = self._app
+        raw = getattr(app, "raw_config", None) or {}
+        section = raw.get(name) if isinstance(raw, dict) else None
+        return dict(section) if isinstance(section, dict) else {}
+
+    def adopt_section(self, context: Any, section: str, untouched: bool) -> dict[str, Any] | None:
+        """2.12.0-beta.1, once per module: a module split out of this one got its config_<name>.yml from the
+        example (the shell copies it on first load), so an existing setup would quietly fall back to the
+        defaults. When ``untouched`` (the module's settings are still the defaults) and config_MCwebsite.yml
+        has ``section``, its values are written into the module's file (top-level keys that file has; comments
+        kept) and the resulting settings are returned; otherwise None. A marker in the module's data folder
+        makes sure it happens once."""
+        import json
+        marker = context.data_dir / "adopted-config_MCwebsite.txt"
+        old = self.config_section(section)
+        path = getattr(context, "config_path", None)
+        if marker.exists():
+            return None
+        context.data_dir.mkdir(parents=True, exist_ok=True)
+        # only the module's own config_<name>.yml (in the old single-config layout the shell hands out the
+        # read-only example of the module itself, which must never be written)
+        own = path is not None and Path(path).name == f"config_{context.name}.yml" and Path(path).is_file()
+        if not untouched or not old or not own:
+            marker.write_text("nothing to adopt\n", encoding="utf-8")
+            return None
+        lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)
+        taken: list[str] = []
+        for index, line in enumerate(lines):
+            found = re.match(r"([A-Za-z_][A-Za-z0-9_]*):(\s*)(\S.*)?$", line.rstrip("\r\n"))
+            if not found or found.group(1) not in old:
+                continue
+            value = old[found.group(1)]
+            if not isinstance(value, (bool, int, float, str)):
+                continue
+            text = ("true" if value else "false") if isinstance(value, bool) else (
+                json.dumps(value, ensure_ascii=False) if isinstance(value, str) else str(value))
+            ending = "\r\n" if line.endswith("\r\n") else "\n"
+            lines[index] = f"{found.group(1)}: {text}{ending}"
+            taken.append(found.group(1))
+        if taken:
+            Path(path).write_text("".join(lines), encoding="utf-8")
+        marker.write_text(f"config_MCwebsite.yml {section}: {', '.join(taken) or '-'}\n", encoding="utf-8")
+        if not taken:
+            return None
+        from app.config.settings import load_yaml
+        return load_yaml(Path(path))
+
+    def legacy_option(self, name: str, default: Any = None) -> Any:
+        """A setting as module_MCwebsite parsed it from config_MCwebsite.yml (e.g. ``perf_enabled``): for a
+        module without its own config file, so an existing setup keeps working as it was configured."""
+        return getattr(getattr(self._app, "options", None), name, default)
+
+    @property
+    def database_path(self) -> Path | None:
+        """website.db, read-only for others: a module copies the rows of its feature from there once."""
+        return getattr(self._app, "database_path", None)
+
+    def _legacy(self, table: str, query: str) -> list[Any] | None:
+        import sqlite3
+        path = self.database_path
+        if path is None or not path.is_file() or not re.fullmatch(r"[a-z_]{1,40}", table):
+            return None
+        # read-only (a URI, so spaces or # in the folder name do no harm)
+        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            return list(connection.execute(query.format(table=table)))
+        except sqlite3.OperationalError:   # no such table
+            return None
+        finally:
+            connection.close()
+
+    def legacy_rows(self, table: str) -> list[dict[str, Any]]:
+        """Every row of a website.db table as dicts, read-only ([] when there is no such table): what a module
+        copies once from the time its feature was part of module_MCwebsite. The table itself is kept."""
+        rows = self._legacy(table, "SELECT * FROM {table}")
+        return [dict(row) for row in rows] if rows else []
+
+    def legacy_count(self, table: str) -> int:
+        """How many rows a website.db table has (0 when there is no such table)."""
+        rows = self._legacy(table, "SELECT COUNT(*) FROM {table}")
+        return int(rows[0][0]) if rows else 0
+
+    def data_servers(self, integration: str = "") -> list[dict[str, Any]]:
+        """Connected game servers that hold player data (optionally only those with that plugin)."""
+        return self._app.data_servers(integration) if self._app is not None else []
+
+    def all_servers(self) -> list[dict[str, Any]]:
+        """Every connected server including BungeeCord proxies (``role`` "proxy")."""
+        return self._app._servers() if self._app is not None else []
+
+    async def plugin_report(self, server: dict[str, Any]) -> dict[str, Any]:
+        """web.plugins of a server (cached ~30 s): ``{server, minecraftVersion, plugins: [...]}`` or ``{error}``."""
+        if self._app is None:
+            return {"error": "网页没有运行"}
+        return await self._app.server_plugins(server)
+
+    def auth_server(self) -> dict[str, Any] | None:
+        """The server the website checks logins with (AuthMe), if any."""
+        return self._app.auth_server() if self._app is not None else None
+
+    def sub_server_view(self, sub: dict[str, Any]) -> dict[str, Any]:
+        """How a BungeeCord sub-server is shown (state, address …)."""
+        return self._app.sub_server_view(sub) if self._app is not None else {}
+
+    def integration_placeholders(self) -> dict[str, dict[str, str]]:
+        """PlaceholderAPI variables the website reads per plugin (config ``placeholders``)."""
+        return dict(getattr(getattr(self._app, "options", None), "integration_placeholders", {}) or {})
+
+    @property
+    def own_repository(self) -> str:
+        """This project's GitHub repository (owner/name)."""
+        return str(getattr(getattr(self._app, "options", None), "feedback_repository", "") or "")
+
+    def placeholders_for(self, server: dict[str, Any]) -> dict[str, str]:
+        """The PlaceholderAPI variables the website reads on this server (config placeholders + per plugin)."""
+        return self._app._placeholders_for(server) if self._app is not None else {}
+
+    def matrix_binding(self, server_id: str, name: str) -> str | None:
+        """The Matrix account a player bound on a server (module_MCserver), if any."""
+        api = self._app.minecraft() if self._app is not None else None
+        return api.binding_for_player(server_id, name) if api is not None else None
+
+    def password_login_possible(self) -> tuple[bool, str]:
+        """(can game passwords be checked now, the reason when not)."""
+        return self._app.login_state() if self._app is not None else (False, "网页没有运行")
+
+    async def check_game_password(self, viewer: Viewer, password: str) -> None:
+        """Checks the viewer's AuthMe password the way the login does (failure limits, login records);
+        raises Error 401 / 429 / 503 when it is wrong or cannot be checked."""
+        app = self._app
+        if app is None:
+            raise ApiError(503, "网页没有运行")
+        possible, reason = app.login_state()
+        if not possible:
+            raise ApiError(503, reason)
+        since = time.time() - app.options.failure_window_seconds
+        if app.store.failures(account=viewer.name, since=since) >= app.options.max_failures_account:
+            raise ApiError(429, "失败次数过多，请稍后再试")
+        result = await app._request(app.auth_server()["serverId"], "web.auth", {"player": viewer.name, "password": password})
+        if not result.get("valid"):
+            app.store.record_login(viewer.ip, viewer.name, False)
+            raise ApiError(401, "AuthMe 密码错误")
+
+    def account_data(self, name: str) -> dict[str, Any]:
+        """What the website keeps about one player, for their data export: ``settings``, ``css``, ``logins``,
+        ``audit`` (operations about them) and ``skins`` (each with its ``png`` bytes)."""
+        store = getattr(self._app, "store", None)
+        if store is None:
+            return {}
+        skins = []
+        for copy in store.skins(name):
+            found = store.skin_png(name, copy["id"])
+            skins.append({**copy, "png": found[0] if found else b""})
+        return {"settings": store.settings(name), "css": store.css(name), "logins": store.logins_of(name),
+                "audit": store.audit_entries(about=name, limit=1000), "skins": skins}
+
+    @property
+    def session_cookie(self) -> str:
+        """Name of the website's login cookie (never forward it to other sites)."""
+        from ..core.http import COOKIE
+        return COOKIE
+
+    @property
+    def sandbox_shim(self) -> bytes:
+        """The script a sandboxed page (CSP sandbox, opaque origin) needs so localStorage & co. do not throw."""
+        from ..map.routes import SANDBOX_SHIM
+        return SANDBOX_SHIM
+
+    @property
+    def site_title(self) -> str:
+        return str(getattr(getattr(self._app, "options", None), "title", "") or "")
+
+    @property
+    def version(self) -> str:
+        return str(getattr(self._app, "version", "") or "")
+
+    def require_manage(self, viewer: Viewer, area: str) -> None:
+        """403 (with the website's usual text) unless the viewer may manage ``area``."""
+        if not viewer.can(area):
+            app = self._app
+            from ..auth.access import MANAGEMENT_AREAS
+            level = app.options.management.get(area, "owner") if app is not None else "owner"
+            who = "OP 或 owner" if level == "op" else "已提权的 owner"
+            raise ApiError(403, f"只有{who}可以管理{MANAGEMENT_AREAS.get(area, area)}")
+
+    def require_server_op(self, viewer: Viewer, server_id: str) -> None:
+        if not viewer.server_op(server_id):
+            raise ApiError(403, "你不在这台服务器的 OP 列表里，不能管理它的数据")
+
+    def server_for(self, server_id: str | None, integration: str = "") -> dict[str, Any]:
+        """The data server a request names (404 when unknown), else the usual default one (503: none)."""
+        if self._app is None:
+            raise ApiError(503, "网页没有运行")
+        return self._app.server_for(server_id, integration)
+
+    async def online_players(self, server: dict[str, Any]) -> list[str] | None:
+        """Names of the players online on a server (cached a few seconds), None when it cannot tell."""
+        if self._app is None:
+            return None
+        try:
+            result = await self._app._overview_data(server)
+        except ApiError:
+            return None
+        if result is None:
+            return None
+        return [str(p.get("name", "")) for p in (result[1] or {}).get("players") or [] if p.get("name")]
+
+    def networks(self) -> list[dict[str, Any]]:
+        """BungeeCord networks: ``{proxyId, servers: [{name, serverId}]}``."""
+        return self._app.networks() if self._app is not None else []
+
     def bind(self, audit: Callable[..., None] | None, owners: Callable[[], frozenset[str]], app: Any = None) -> None:
         self._audit = audit
         self._owners = owners
@@ -335,22 +613,21 @@ class WebsiteAPI:
 
     def birthday(self, name: str, *, any_visibility: bool = False) -> str:
         """"M月D日" of a public birthday, or "". ``any_visibility``: also a private one
-        (the caller decides who may see it, e.g. module_social's privacy settings)."""
-        app = self._app
-        if app is None:
-            return ""
+        (the caller decides who may see it, e.g. module_social's privacy settings).
+        From module_birthday (2.12.0-beta.1); "" without it."""
+        extension = self._extensions.get("birthday")
         try:
-            return app.birthday_text(name, raw=any_visibility)
+            return str(extension.birthday_text(name, raw=any_visibility)) if extension is not None else ""
         except Exception:   # noqa: BLE001 - optional
             return ""
 
     def birthday_public(self, name: str) -> bool | None:
-        """The birthday's own public switch; None when the player has not set one."""
-        app = self._app
-        if app is None or not app.options.birthdays_enabled:
+        """The birthday's own public switch; None when the player has not set one (or no module_birthday)."""
+        extension = self._extensions.get("birthday")
+        try:
+            return extension.birthday_public(name) if extension is not None else None
+        except Exception:   # noqa: BLE001 - optional
             return None
-        entry = app.store.birthday(name)
-        return None if entry is None else bool(entry["public"])
 
     def online_sessions(self, name: str) -> float:
         """When the player last used the website (0: not in the session table)."""

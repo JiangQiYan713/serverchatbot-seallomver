@@ -1,0 +1,15 @@
+# module_perf：服务器性能历史（从 module_MCwebsite 2.12.0-beta.1 拆分出来）
+name: perf
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.14
+package: module_perf
+description: 服务器性能历史：定时记录各服务器的 TPS、MSPT、CPU、内存、实体、区块、在线人数、延迟、存储，以及 Bungee 代理和机器人后台本身，网页上画曲线（只能看自己有 OP 的服务器；原来是 module_MCwebsite 的一部分，数据自动搬过来）
+config_example: config_perf.example.yml
+after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.12.0-beta.1, for: 网页组件}
+optional:
+  - {name: MCserver, for: 采样游戏服务器和代理（没有它只记录机器人后台）}

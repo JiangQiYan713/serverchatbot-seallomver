@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 import aiohttp
-from module_mcwebsite.export.inspect import (
+import tests.support  # noqa: F401,I001 - puts the module sources on sys.path
+from module_export.inspect import (
     InspectError,
     describe,
     inspect_package,
@@ -24,7 +25,6 @@ from module_mcwebsite.https.editor import (
     write_config,
 )
 
-import tests.support  # noqa: F401 - puts the module sources on sys.path
 from app.config.settings import load_yaml
 from tests.test_web_layout_css_library import png
 from tests.test_web_basics import FakeMinecraft, WebsiteTest
@@ -350,7 +350,7 @@ class Website150Test(WebsiteTest):
                                      headers={"X-Requested-With": "mcweb"}) as response:
             self.assertEqual(400, response.status)
             self.assertIn("密码", (await response.json())["error"])
-        self.assertEqual([], list((self.web.app.exports.folder / "inspect").iterdir()))   # nothing kept
+        self.assertEqual([], list((__import__("tests.support", fromlist=["module"]).module(self.core, "export").queue.folder / "inspect").iterdir()))   # nothing kept
 
 
 # Only the tests above; the inherited website tests already run in test_web_basics.

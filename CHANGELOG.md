@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.12.0-beta.15 - 2026-12-24
+
+Pre-release. Shell 2.12.0-beta.15 (translations, module relations), plugin code unchanged (Paper as 2.12.0-beta.14,
+proxy as 2.12.0-beta.4), module_MCwebsite 2.12.0-beta.1, new module_perf, module_plugins, module_export,
+module_birthday and module_LANlink 1.0.0-beta.1.
+
+- module_MCwebsite 2.12.0-beta.1 (needs shell 2.12.0-beta.14+): 服务器性能历史, 插件检测, 数据导出, 生日 / 生日管理 and
+  其他功能 moved into their own modules. `module update MCwebsite` from an earlier version installs them (module.yml
+  `split`). On their first start each copies its rows from `data_MCwebsite/website.db` into its own database once
+  (perf_samples, export_jobs, birthdays + birthday_gifts + birthday_greetings, lan_links with the same ids and slugs)
+  and leaves the old tables as they are; export packages not yet expired move to `data_export/packages/`, the plugin
+  version cache is copied. Their `config_<name>.yml` (made from the example by the shell) takes over the old section
+  of config_MCwebsite.yml once (`performance`, `plugins`, `export`, `birthdays`; comments kept), so a site that had
+  e.g. exports turned off keeps them off. URLs (/api/perf, /api/plugins/check, /api/exports…, /api/birthday,
+  /api/admin/birthday…, /api/links…, /lan/…), widget ids and saved layouts are unchanged; a URL of a module that is
+  not running answers 404 naming it, and the log names the module to install when its old data is still in
+  website.db. 关系图: a soft dependency (plugin softdepend, module "optional") is drawn as a double line, a hard one
+  as a single line; MCwebsite lists the split modules, FAWE, resourcepack and coreprotect as optional.
+- Website extensions (for modules): `routes` (own URLs under /api/ and /lan/ with method, regex and handler, which
+  gets a RouteCall: viewer, JSON body, session keys), a widget id may equal the extension name, and new service
+  helpers (plugin reports, servers, AuthMe password check, a player's website records for exports, online players,
+  permission checks, the old config sections and website.db tables, `adopt_section`).
+- New modules: module_perf, module_plugins, module_export, module_birthday, module_LANlink 1.0.0-beta.1 (each needs
+  module_MCwebsite 2.12.0-beta.1+); a module started while module_MCwebsite is older says so. They register their
+  widgets again after module_MCwebsite was reloaded.
+- Shell: module relations know the new modules; the i18n extractor reads their Python messages.
+
 ## 2.12.0-beta.14 - 2026-12-24
 
 Pre-release. Shell 2.12.0-beta.14, plugin 2.12.0-beta.14 (Paper code changed, proxy as 2.12.0-beta.4),

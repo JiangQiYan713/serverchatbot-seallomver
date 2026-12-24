@@ -20,8 +20,7 @@ class SettingsRoutes:
 
         role = session if isinstance(session, str) else session.role
         widgets = available(role, self._integrations(), self.map_available(),
-                            css=self.options.allow_css, leaderboard=self.leaderboard_tier(),
-                            birthday=self.options.birthdays_enabled) + self.extension_widgets(session)
+                            css=self.options.allow_css, leaderboard=self.leaderboard_tier()) + self.extension_widgets(session)
         if isinstance(session, str):
             return widgets
         auth = self.auth_server()

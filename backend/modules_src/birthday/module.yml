@@ -1,0 +1,16 @@
+# module_birthday：生日（从 module_MCwebsite 2.12.0-beta.1 拆分出来）
+name: birthday
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.14
+package: module_birthday
+description: 生日：玩家设置自己的生日，生日当天网页特效、游戏内祝福和广播、生日礼物（控制台命令），“生日管理”组件（原来是 module_MCwebsite 的一部分，生日和礼物自动搬过来）
+config_example: config_birthday.example.yml
+after: [MCserver, MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.12.0-beta.1, for: 网页组件、生日当天的网页特效}
+optional:
+  - {name: MCserver, for: 游戏内祝福、广播和生日礼物}
+  - {name: social, for: 个人主页里的生日和“谁可以看到我的生日”}

@@ -5,8 +5,9 @@ import io
 import unittest
 from dataclasses import replace
 
-from module_mcwebsite.plugins.catalog import classify, dynmap_addons
-from module_mcwebsite.plugins.latest import compare, same_version
+import tests.support  # noqa: F401,I001 - puts the module sources on sys.path
+from module_plugins.catalog import classify, dynmap_addons
+from module_plugins.latest import compare, same_version
 from module_mcwebsite.widgets.catalog import (
     BY_ID,
     merge_saved,

@@ -1,0 +1,12 @@
+# module_LANlink：其他功能（局域网面板按钮，从 module_MCwebsite 2.12.0-beta.1 拆分出来）
+name: LANlink
+version: 1.0.0-beta.1
+api: 1
+# 通过测试的最早外壳版本（更早的外壳会拒绝加载）
+min_shell: 2.12.0-beta.14
+package: module_lanlink
+description: 其他功能：owner 设置的局域网面板按钮（UPS、路由器等），玩家在网页上通过 /lan/… 转发打开，地址不暴露给浏览器（原来是 module_MCwebsite 的一部分，按钮自动搬过来）
+after: [MCwebsite]
+# 2.12.0-beta.9+：模块关系（网页“查看关系”）
+requires:
+  - {name: MCwebsite, min: 2.12.0-beta.1, for: 网页组件、登录会话和 /lan/ 转发}

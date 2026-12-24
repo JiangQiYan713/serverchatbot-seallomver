@@ -36,8 +36,6 @@ WIDGETS: tuple[Widget, ...] = (
            description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", extras=("op",), min_w=3, min_h=4, w=4, h=5),
     Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱、潜影盒与 Slimefun 背包内容",
            min_w=4, min_h=4, w=5, h=5),
-    Widget("export", "数据导出", "player", description="打包下载自己的游戏数据（加密 zip）",
-           min_w=3, min_h=3, w=4, h=4),
     Widget("security", "账号安全", "player", requires="AuthMe", description="修改 AuthMe 密码、我的敏感操作记录",
            min_w=3, min_h=3, w=4, h=4),
     Widget("css", "自定义 CSS", "player", description="我的 CSS、公共 CSS 库（浅色 / 深色 / 其它）",
@@ -48,12 +46,6 @@ WIDGETS: tuple[Widget, ...] = (
            extras=("op",), min_w=3, min_h=3, w=6, h=5),
     Widget("leaderboard", "排行榜", "guest",
            description="网页排行（代币等）、各服务器 ajLeaderboards 和跑酷的排行榜：前几名、我的名次、完整榜单", extras=("op",), min_w=3, min_h=3, w=5, h=5),
-    Widget("birthday", "生日", "player", description="设置自己的生日；生日当天网页特效和游戏内祝福，最近过生日的玩家",
-           extras=("op",), min_w=3, min_h=3, w=4, h=4),
-    Widget("links", "其他功能", "player", description="打开服主设置的局域网面板（UPS 等），在新标签页里打开",
-           extras=("owner",), min_w=3, min_h=2, w=4, h=3),
-    Widget("perf", "服务器性能历史", "op", description="TPS、MSPT、CPU、内存、实体、区块、在线人数、延迟、存储的历史曲线（只能看自己有 OP 的服务器）",
-           min_w=5, min_h=4, w=7, h=5),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
            min_w=4, min_h=4, w=5, h=6),
@@ -61,10 +53,6 @@ WIDGETS: tuple[Widget, ...] = (
            min_w=3, min_h=3, w=4, h=4),
     Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
            extras=("owner",), min_w=4, min_h=3, w=6, h=5),
-    Widget("birthdays", "生日管理", "op", description="修改所有玩家的生日、设置生日礼物（当天上线时在指定服务器执行命令）",
-           extras=("owner",), min_w=4, min_h=4, w=6, h=6),
-    Widget("plugins", "插件检测", "op", description="全部插件的版本、启用状态、最新版本、与网页的关系",
-           extras=("owner",), min_w=4, min_h=3, w=6, h=6),
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
@@ -79,20 +67,15 @@ DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
     "account": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("PlaceholderAPI",)},
     "skin": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "SkinsRestorer")},
     "inventory": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
-    "export": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
     "security": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "AuthMe")},
     "css": {"modules": ("MCwebsite",)},
     "feedback": {"modules": ("MCwebsite",)},
     "map": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("dynmap", "Residence")},
     "leaderboard": {"modules": ("MCwebsite",), "optional": (_BRIDGE, "ajLeaderboards", "Parkour")},
-    "birthday": {"modules": ("MCwebsite",), "optional": (_BRIDGE,)},
     "online": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
-    "perf": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
     "inventories": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,), "optional": ("OpenInv", "Slimefun")},
     "admin": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE, "AuthMe")},
     "audit": {"modules": ("MCwebsite",)},
-    "birthdays": {"modules": ("MCwebsite",), "optional": (_BRIDGE,)},
-    "plugins": {"modules": ("MCwebsite", "MCserver"), "plugins": (_BRIDGE,)},
     "site": {"modules": ("MCwebsite",)},
 }
 
@@ -159,8 +142,6 @@ def available(role: str, integrations: dict[str, Any], dynmap: bool, *, css: boo
         if widget.requires and not integrations.get(widget.requires):
             continue
         if widget.id == "css" and not css:
-            continue
-        if widget.id in ("birthday", "birthdays") and not birthday:
             continue
         result.append(widget)
     return result

@@ -110,6 +110,15 @@ class ServerDirectory:
         except api.RequestError as error:
             raise ApiError(503, str(error)) from error
 
+    def _known_servers(self) -> list[dict[str, Any]]:
+        """Every server MCserver has seen (also offline ones), for their names."""
+        api = self.minecraft()
+        method = getattr(api, "known_servers", None) if api is not None else None
+        try:
+            return list(method()) if method is not None else []
+        except Exception:  # noqa: BLE001
+            return []
+
     def data_servers(self, integration: str = "") -> list[dict[str, Any]]:
         """Connected servers whose plugin answers website requests: all of
         them, or those in minecraft.data_servers. With ``integration``,

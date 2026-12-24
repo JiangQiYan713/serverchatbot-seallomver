@@ -10,7 +10,7 @@ import tests.support  # noqa: F401 - puts the module sources on sys.path
 from tests.test_mcserver_proxy_network import SUBS, Directory, ProxyNetworkTest, server
 
 from module_mcserver.core.api import MinecraftAPI
-from module_mcwebsite.plugins.catalog import REQUIRED_BY_ROLE, classify
+from module_plugins.catalog import REQUIRED_BY_ROLE, classify
 from module_social.module import SocialModule
 from module_social.store import PUBLIC_CHANNEL, SocialStore
 

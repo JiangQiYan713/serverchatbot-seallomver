@@ -1,0 +1,12 @@
+# module_export 的设置（复制为 config_export.yml 后修改）。
+# 从拆分前的网页更新过来时，第一次启动会把 config_MCwebsite.yml 里原来的 export 小节写进这个文件（只一次）。
+
+enabled: true
+# 同一个玩家两次导出之间至少隔多久（分钟）
+cooldown_minutes: 10
+# 打包好的数据包保留多久（小时），之后自动删除
+keep_hours: 6
+# 同时最多进行几个导出任务（1–4）
+max_parallel: 1
+# 每一步向游戏服务器请求之间的间隔（毫秒），减轻服务器压力
+step_delay_ms: 300

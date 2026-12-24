@@ -7,8 +7,8 @@ import tests.support  # noqa: F401 - puts the module sources on sys.path
 from tests.test_mcserver_proxy_network import ProxyNetworkTest
 
 from module_mcserver.core.api import MinecraftAPI
-from module_mcwebsite.plugins.catalog import missing_optional
-from module_mcwebsite.plugins.latest import code_unchanged, plugin_code
+from module_plugins.catalog import missing_optional
+from module_plugins.latest import code_unchanged, plugin_code
 
 
 class AnalysisTest(unittest.TestCase):

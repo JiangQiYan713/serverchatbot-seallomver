@@ -6,7 +6,7 @@ import aiohttp
 from aiohttp import web
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
-from module_mcwebsite.links.routes import lan_address, rewrite_cookie, rewrite_css, rewrite_html, rewrite_location
+from module_lanlink.proxy import lan_address, rewrite_cookie, rewrite_css, rewrite_html, rewrite_location
 
 import tests.test_web_roles_owner_social as social_tests
 from tests.test_web_basics import free_port
@@ -42,7 +42,8 @@ class HelpersTest(unittest.TestCase):
                 b"<script src=/static/app.js></script></head><body style=\"background:url(/img/bg.png)\">"
                 b"<a href=\"//cdn.example/x\">cdn</a><a href=\"/lan/k/s/done\">done</a><a href=\"rel.html\">rel</a>"
                 b"<form action=\"/login\" method=post></form><div data-x=\"/keep\"></div></body></html>")
-        out = rewrite_html(page, "/lan/k/s/", True)
+        from module_mcwebsite.map.routes import SANDBOX_SHIM   # the website service hands it to module_LANlink
+        out = rewrite_html(page, "/lan/k/s/", True, SANDBOX_SHIM)
         self.assertTrue(out.startswith(b"<!doctype html><html lang=en><head><script>"))
         body = out
         for moved in (b"href='/lan/k/s/static/a.css'", b"src=/lan/k/s/static/app.js", b"url(/lan/k/s/img/bg.png)",
@@ -51,7 +52,7 @@ class HelpersTest(unittest.TestCase):
             self.assertIn(moved, body)
         self.assertIn(b'var P="/lan/k/s/",I=true', out)
         self.assertIn(b"localStorage", out)                                   # the sandbox shim
-        self.assertNotIn(b"localStorage", rewrite_html(page, "/lan/k/s/", False))
+        self.assertNotIn(b"localStorage", rewrite_html(page, "/lan/k/s/", False, SANDBOX_SHIM))
         self.assertEqual(b"a{b:url('/lan/k/s/x.png')}@import \"/lan/k/s/y.css\";c{d:url(//cdn/z)}",
                          rewrite_css(b"a{b:url('/x.png')}@import \"/y.css\";c{d:url(//cdn/z)}", "/lan/k/s/"))
 
