@@ -199,16 +199,20 @@ function renderDm(data, { reload }) {
         } }))));
   };
   const refreshList = () => call("GET", "dms").then((result) => { data = result; drawList(); }).catch(() => {});
+  // 1.9.0-beta.3：组件窄时只显示一栏：先是会话列表，点进去看对话，“← 会话列表”返回
+  const back = () => el("div", { class: "row gap social-dm-head" },
+    el("button", { type: "button", class: "ghost small social-dm-back", text: "← 会话列表", onclick: () => root.classList.remove("chatting") }));
   const open = async (c) => {
     current = c.name;
     drawList();
+    root.classList.add("chatting");
     try {
       const result = await call("POST", `dm/${encodeURIComponent(c.name)}`);
-      pane.replaceChildren(chatView(result.channel, { onRead: refreshList }),
+      pane.replaceChildren(back(), chatView(result.channel, { onRead: refreshList }),
         el("p", { class: "muted small", text: c.self ? "发给自己的消息只有你能看到，不会发到游戏里；发出的红包没有人会领，到期后自动退还。"
           : "对方在线时消息会以悄悄话发到游戏里；你们在游戏里互相 /msg 的悄悄话也会出现在这里。" }));
       refreshList();
-    } catch (error) { pane.replaceChildren(el("p", { class: "error", text: error.message })); }
+    } catch (error) { pane.replaceChildren(back(), el("p", { class: "error", text: error.message })); }
   };
   drawList();
   const root = el("div", { class: "social-dm" }, list, pane);

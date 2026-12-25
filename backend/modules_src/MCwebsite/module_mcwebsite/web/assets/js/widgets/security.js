@@ -77,50 +77,68 @@ export function renderAdmin(data) {
   return box;
 }
 
+// 2.12.0-beta.4：组件里只放筛选、最近几条的一行概述和“查看记录表”按钮；完整的表格（分页、删除）在弹窗里
+function auditLine(entry) {
+  const when = new Date(entry.at * 1000).toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return el("li", { title: JSON.stringify(entry.detail) + (entry.ip ? ` · ${entry.ip}` : "") },
+    el("span", { class: "muted small nowrap", text: when }),
+    el("span", { class: "audit-line-text", text: `${entry.label} · ${entry.actor}${entry.target || entry.detail?.player ? " → " + (entry.target || entry.detail.player) : ""}` }),
+    el("span", { class: entry.ok ? "yes small" : "no small", text: entry.ok ? "成功" : "失败" }));
+}
+
 export function renderAudit(data) {
-  const box = el("div");
+  const box = el("div", { class: "audit-widget" });
   const holder = el("div");
-  const filter = el("select", {}, el("option", { value: "", text: "全部操作" }), el("option", { value: "security", text: "安全提醒（全部）" }));
+  const filter = el("select", { "aria-label": "筛选操作" }, el("option", { value: "", text: "全部操作" }), el("option", { value: "security", text: "安全提醒（全部）" }));
+  const actions = {};
+  for (const entry of data.entries) actions[entry.action] = entry.label;
+  for (const [id, label] of Object.entries(actions)) filter.append(el("option", { value: id, text: label }));
+  let total = data.total;
+  const draw = (entries) => {
+    holder.replaceChildren(
+      entries.length ? el("ul", { class: "audit-lines" }, ...entries.slice(0, 5).map(auditLine)) : el("p", { class: "muted", text: "没有记录" }),
+      el("button", { type: "button", class: "audit-open", text: `查看记录表（共 ${total} 条）`, onclick: openTable }));
+  };
   async function load() {
     try {
-      const result = await api("GET", "/api/audit?scope=all&limit=10" + (filter.value ? `&action=${filter.value}` : ""));
-      holder.replaceChildren(auditTable(result.entries, result.canDelete), more(result.total, result.entries.length));
+      const result = await api("GET", "/api/audit?scope=all&limit=5" + (filter.value ? `&action=${filter.value}` : ""));
+      total = result.total;
+      draw(result.entries);
     } catch (error) {
       holder.replaceChildren(el("p", { class: "error", text: error.message }));
     }
   }
-  const actions = {};
-  for (const entry of data.entries) actions[entry.action] = entry.label;
-  for (const [id, label] of Object.entries(actions)) filter.append(el("option", { value: id, text: label }));
-  filter.addEventListener("change", load);
-  // 2.11.0-beta.11: silent alerts (the players concerned are not told and do not see them)
-  const recent = data.securityRecent || 0;
-  box.append(el("div", { class: "row gap" }, filter,
-    recent ? el("button", { type: "button", class: "ghost small security-recent", text: `最近 7 天有 ${recent} 条安全提醒`,
-      onclick: () => { filter.value = "security"; load(); } }) : null));
-  const more = (total, shown) => moreButton(total, shown, () => pagedDialog("全部敏感操作记录", {
-    load: async (page, size) => {
-      const r = await api("GET", `/api/audit?scope=all&page=${page}&size=${size}` + (filter.value ? `&action=${filter.value}` : ""));
-      return { rows: r.entries, total: r.total };
-    },
-    render: (rows) => auditTable(rows, false) })) || "";
-  holder.append(auditTable(data.entries, data.canDelete), more(data.total, data.entries.length));
-  box.append(holder);
-  if (data.canDelete) {
-    const before = el("input", { type: "date" });
-    box.append(el("div", { class: "row gap" },
+  function openTable() {
+    const title = filter.value ? `敏感操作记录：${filter.selectedOptions[0].textContent}` : "全部敏感操作记录";
+    const view = pagedDialog(title, {
+      load: async (page, size) => {
+        const r = await api("GET", `/api/audit?scope=all&page=${page}&size=${size}` + (filter.value ? `&action=${filter.value}` : ""));
+        return { rows: r.entries, total: r.total };
+      },
+      render: (rows) => auditTable(rows, data.canDelete) });
+    if (!data.canDelete) return;
+    const before = el("input", { type: "date", "aria-label": "日期" });
+    const after = () => { view.reload(); load(); };
+    view.foot.append(el("div", { class: "row gap wrap" },
       el("button", { type: "button", class: "ghost danger", text: "删除选中", onclick: async () => {
-        const ids = [...holder.querySelectorAll("input[type=checkbox]:checked")].map((i) => Number(i.value));
+        const ids = [...view.body.querySelectorAll("input[type=checkbox]:checked")].map((i) => Number(i.value));
         if (!ids.length || !(await confirmDialog("删除记录", `删除 ${ids.length} 条敏感操作记录？此操作也会被记录。`, { ok: "删除", danger: true }))) return;
         await api("DELETE", "/api/audit", { ids }).catch(errorDialog);
-        load();
+        after();
       } }),
-      el("span", { class: "muted", text: "或删除此日期之前的全部：" }), before,
+      el("span", { class: "muted small", text: "或删除此日期之前的全部：" }), before,
       el("button", { type: "button", class: "ghost danger", text: "删除", onclick: async () => {
         if (!before.value || !(await confirmDialog("删除记录", `删除 ${before.value} 之前的全部记录？`, { ok: "全部删除", danger: true }))) return;
         await api("DELETE", "/api/audit", { before: before.value }).catch(errorDialog);
-        load();
+        after();
       } })));
   }
+  filter.addEventListener("change", load);
+  // 2.11.0-beta.11: silent alerts (the players concerned are not told and do not see them)
+  const recent = data.securityRecent || 0;
+  box.append(el("div", { class: "row gap wrap" }, filter,
+    recent ? el("button", { type: "button", class: "ghost small security-recent", text: `最近 7 天有 ${recent} 条安全提醒`,
+      onclick: () => { filter.value = "security"; load(); } }) : null), holder);
+  draw(data.entries);
   return box;
 }

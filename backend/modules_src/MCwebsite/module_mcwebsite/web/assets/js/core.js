@@ -325,6 +325,7 @@ export function pagedDialog(title, { load, render, size = 20 }) {
   view.foot.append(el("div", { class: "row gap wrap pager" }, prev, next, info,
     el("label", { class: "row gap small" }, "跳到第", jump, "页"), sizeSelect));
   go(1);
+  view.reload = () => go(page);     // 2.12.0-beta.4: after deleting rows in the dialog
   return view;
 }
 

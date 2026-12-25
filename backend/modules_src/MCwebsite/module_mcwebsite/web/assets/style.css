@@ -263,6 +263,9 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--card-shadow); }
 .card header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; gap: 8px; }
 .card header .tier { font-size: 12px; color: var(--muted); }
+/* 2.12.0-beta.4：标题栏放不下时先截短“仅OP可见-含Owner功能”这类标记（鼠标停留看全文），标题尽量完整 */
+.card-head h2 { flex: 0 1 auto; }
+.card-head .tier { flex: 0 100 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 组件网格：一行 10 个正方形格子（--cell 由脚本按宽度算出），组件按格子定位，互不重叠 */
 .board { --cell: 120px; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr));
@@ -271,7 +274,7 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
   padding: 12px 14px; overflow: hidden; }
 .board > .card.no-gap { margin: 0; border-radius: 0; }
 .card-head { flex: none; margin-bottom: 8px !important; }
-.card-head h2 { font-size: 16px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-body { flex: 1; min-height: 0; overflow: auto; position: relative; container: card / inline-size; }
 /* 2.12.0-beta.17：组件按自己的宽度（不是屏幕宽度）排版。小标记、状态这类短词永远不拆开（窄格子里不会一字一行）；
    勾选项的长说明可以换行（窄组件里不会伸出去）；窄组件里的表格只在表格里左右滑动 */
@@ -307,7 +310,13 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
   .board > .card.widget-map > .card-body { flex: 1 1 auto; }
   .jcoin-progress { height: auto; min-height: 20px; }
   .jcoin-progress span { display: block; white-space: normal; }
+  /* 2.12.0-beta.4：收起的组件只剩标题栏 */
+  .card-head .card-fold { display: inline-flex; margin-left: auto; flex: none; }
+  .board > .card.folded { height: auto !important; }
+  .board > .card.folded > .card-head { margin-bottom: 0 !important; }
+  .board > .card.folded > .card-body { display: none; }
 }
+.card-fold { display: none; }
 
 /* 组件箱（编辑状态） */
 .design-panel { margin: 0 var(--cell-gap) 12px; }
@@ -479,6 +488,12 @@ button.danger { color: var(--danger); }
 @media (max-width: 480px) {
   .inventory { --gui: var(--inv-gui, 1.6); }
   .inv-panel { padding: 6px; gap: 6px; }
+}
+/* 2.12.0-beta.4：“自动”尺寸时一格最多是 2 倍界面尺寸，组件窄时按组件宽度缩小（盔甲 1 列 + 背包 9 列 + 间距和内边距） */
+.inv-auto .inventory { --slot: min(calc(var(--gui) * 18px), max(14px, calc((100cqi - 60px) / 10))); }
+@container card (max-width: 420px) {
+  .inv-panel { padding: 6px; gap: 6px; }
+  .inv-scale { margin-left: 0; }
 }
 .slot .count { position: absolute; right: 1px; bottom: -2px; color: var(--inv-count); font: 600 calc(var(--slot) * .36)/1 var(--font);
   text-shadow: calc(var(--slot) / 18) calc(var(--slot) / 18) 0 #3f3f3f; }
@@ -1018,3 +1033,11 @@ text.mm-edge-label { stroke: var(--bg); stroke-width: 3px; paint-order: stroke; 
   .module-map-wrap { grid-template-columns: minmax(0, 1fr); }
   .module-map-details { max-height: none; }
 }
+
+/* 2.12.0-beta.4：敏感操作记录组件里每条一行，完整的表格在“查看记录表”弹窗里 */
+.audit-lines { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.audit-lines li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.audit-line-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audit-open { margin-top: 4px; }
+.css-help { margin-top: 8px; }
+.css-help > summary { cursor: pointer; color: var(--muted); }

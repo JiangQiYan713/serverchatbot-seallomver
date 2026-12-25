@@ -315,14 +315,18 @@ function membersView(view, redraw) {
 
 // ------------------------------------------------------------------ 团队-管理: the team itself and its 贡献库
 
+// 1.9.0-beta.3：原来的“团队-管理”拆成 团队-设置 / 团队-公告 / 团队-贡献库 / 团队-贡献库记录 四个组件
+function manageOnly(data, what) {
+  if (!data.team) return el("p", { class: "muted", text: `加入团队后，队长和副队长在这里${what}。` });
+  if (!data.canManage) return el("div", {}, teamHeader(data.team), el("p", { class: "muted", text: `只有队长和副队长可以${what}。` }));
+  return null;
+}
+
 function renderTeamAdmin(data, { reload }) {
-  if (!data.team) return el("p", { class: "muted", text: "加入团队后，队长和副队长在这里管理团队。" });
+  const blocked = manageOnly(data, "管理团队设置");
+  if (blocked) return blocked;
   const team = data.team;
   const note = message();
-  if (!data.canManage) {
-    return el("div", {}, teamHeader(team), el("p", { class: "muted", text: "只有队长和副队长可以管理团队。" }),
-      data.isAdmin ? logTable(data, team, note, reload) : null, note);
-  }
   const name = el("input", { value: team.name, maxlength: "16" });
   const mode = el("select", {}, ...Object.entries(data.joinModes).map(([id, label]) => el("option", { value: id, text: label })));
   mode.value = team.joinMode;
@@ -330,52 +334,76 @@ function renderTeamAdmin(data, { reload }) {
   approval.checked = team.approval;
   const condition = el("textarea", { rows: "3", placeholder: "papi %player_level% >= 10\njcoin >= 1000", spellcheck: "false" });
   condition.value = team.joinCondition;
-  const notice = el("textarea", { rows: "6", placeholder: "Markdown", "aria-label": "公告（Markdown）" });
-  notice.value = team.notice;
   const avatarInput = el("input", { type: "file", accept: "image/*" });
   avatarInput.addEventListener("change", tryRun(note, () => upload("team/avatar", avatarInput.files[0]), reload));
-  const subsidyName = el("select", { "aria-label": "补助给谁" }, ...team.members.map((m) => el("option", { value: m.name, text: m.name })));
-  const subsidyAmount = el("input", { type: "number", min: "1", placeholder: "数量", "aria-label": "补助数量" });
   return el("div", { class: "social-team-admin" }, teamHeader(team),
-    el("h3", { text: "团队设置" }),
     el("div", { class: "form-grid" }, el("label", {}, "名称", name), el("label", {}, "加入方式", mode),
       el("label", { class: "check wide" }, approval, "加入需要审批（队长或副队长在“团队-成员管理”里同意、拒绝或拉黑）"),
       el("label", { class: "wide" }, "加入条件（每行一个，全部满足才能加入）", condition)),
-    el("p", { class: "muted small", text: "条件写法：papi %变量% >= 数 [server=服务器ID]（在服务器上查询申请人的变量）、jcoin >= 数（代币余额）。" }),
-    el("label", { class: "wide" }, "公告（Markdown）"), markdownToolbar(notice), notice,
+    el("details", { class: "social-help" }, el("summary", { text: "条件写法" }),
+      el("p", { class: "muted small", text: "papi %变量% >= 数 [server=服务器ID]（在服务器上查询申请人的变量）、jcoin >= 数（代币余额）。" })),
     el("div", { class: "row gap wrap" },
       el("button", { type: "button", text: "保存设置", onclick: tryRun(note, () => call("PUT", "team/settings", {
-        name: name.value, joinMode: mode.value, approval: approval.checked, joinCondition: condition.value, notice: notice.value }),
+        name: name.value, joinMode: mode.value, approval: approval.checked, joinCondition: condition.value }),
       () => { note.textContent = "已保存。"; }) }),
-      el("button", { type: "button", class: "ghost small", text: "公告示例", onclick: () => { notice.value = data.noticeExample; } }),
-      el("label", { class: "button ghost small" }, "上传头像", avatarInput),
-      el("span", { class: "muted small", text: "头像裁成正方形（最大 1000×1000），并生成 100×100 缩略图。" })),
-    el("h3", { text: "贡献库管理" }),
-    data.hasCoins ? el("div", { class: "social-pool-admin" },
-      el("p", {}, `贡献库：${team.pool} ${data.coin}`),
-      el("div", { class: "row gap wrap" }, el("strong", { text: "升级" }),
-        team.upgradeCost !== null ? el("button", { type: "button", class: "ghost", text: `升到 ${team.level + 1} 级（${team.upgradeCost} ${data.coin}）`,
-          onclick: tryRun(note, async () => {
-            await confirmed("升级团队", `从贡献库花费 ${team.upgradeCost} 升到 ${team.level + 1} 级？升级后最多 ${Math.floor(10 + 5 * (team.level + 1))} 人、${Math.floor(2 + 0.2 * (team.level + 1))} 个副队长。`, { ok: "确认升级", danger: false });
-            return call("POST", "team/upgrade");
-          }, reload) })
-          : el("span", { class: "muted small", text: `已经是最高等级 ${team.maxLevel}` })),
-      el("div", { class: "row gap wrap" }, el("strong", { text: "补助" }), subsidyName, subsidyAmount,
-        el("button", { type: "button", class: "ghost", text: "发放", onclick: tryRun(note, async () => {
-          const n = Math.floor(Number(subsidyAmount.value));
-          if (!n) throw new Error("请输入数量");
-          await confirmed("补助队员", `从贡献库补助 ${subsidyName.value} ${n} ${data.coin}？（收税 ${data.taxPercent}%）`, { ok: "确认发放", danger: false });
-          return call("POST", "team/subsidy", { name: subsidyName.value, amount: n });
-        }, reload) })),
-      el("p", { class: "muted small", text: `补助和贡献一样收转账税（${data.taxPercent}%）。` }))
-      : el("p", { class: "muted small", text: "没有安装代币模块，贡献库不可用。" }),
-    note, logTable(data, team, note, reload));
+      el("label", { class: "button ghost small", title: "头像裁成正方形（最大 1000×1000），并生成 100×100 缩略图" }, "上传头像", avatarInput)),
+    note,
+    el("p", { class: "muted small", text: "公告、贡献库和贡献库记录在“团队-公告”“团队-贡献库”“团队-贡献库记录”组件里（组件箱）。" }));
 }
 
-function logTable(data, team, note, reload) {
+function renderTeamNotice(data) {
+  const blocked = manageOnly(data, "编辑团队公告");
+  if (blocked) return blocked;
+  const note = message();
+  const notice = el("textarea", { rows: "8", placeholder: "Markdown", "aria-label": "公告（Markdown）", class: "social-notice-editor" });
+  notice.value = data.team.notice;
+  return el("div", { class: "social-team-notice" }, markdownToolbar(notice), notice,
+    el("div", { class: "row gap wrap" },
+      el("button", { type: "button", text: "保存公告", onclick: tryRun(note, () => call("PUT", "team/settings", { notice: notice.value }),
+        () => { note.textContent = "已保存。"; }) }),
+      el("button", { type: "button", class: "ghost small", text: "公告示例", onclick: () => { notice.value = data.noticeExample; } })),
+    note);
+}
+
+function renderTeamPool(data, { reload }) {
+  const blocked = manageOnly(data, "管理贡献库");
+  if (blocked) return blocked;
+  if (!data.hasCoins) return el("p", { class: "muted small", text: "没有安装代币模块，贡献库不可用。" });
+  const team = data.team;
+  const note = message();
+  const subsidyName = el("select", { "aria-label": "补助给谁" }, ...team.members.map((m) => el("option", { value: m.name, text: m.name })));
+  const subsidyAmount = el("input", { type: "number", min: "1", placeholder: "数量", "aria-label": "补助数量", class: "social-amount" });
+  return el("div", { class: "social-pool-admin" },
+    el("p", { class: "social-pool-total" }, "贡献库：", el("strong", { text: String(team.pool) }), ` ${data.coin}`),
+    el("div", { class: "row gap wrap" }, el("strong", { text: "升级" }),
+      team.upgradeCost !== null ? el("button", { type: "button", class: "ghost", text: `升到 ${team.level + 1} 级（${team.upgradeCost} ${data.coin}）`,
+        onclick: tryRun(note, async () => {
+          await confirmed("升级团队", `从贡献库花费 ${team.upgradeCost} 升到 ${team.level + 1} 级？升级后最多 ${Math.floor(10 + 5 * (team.level + 1))} 人、${Math.floor(2 + 0.2 * (team.level + 1))} 个副队长。`, { ok: "确认升级", danger: false });
+          return call("POST", "team/upgrade");
+        }, reload) })
+        : el("span", { class: "muted small", text: `已经是最高等级 ${team.maxLevel}` })),
+    el("div", { class: "row gap wrap" }, el("strong", { text: "补助" }), subsidyName, subsidyAmount,
+      el("button", { type: "button", class: "ghost", text: "发放", onclick: tryRun(note, async () => {
+        const n = Math.floor(Number(subsidyAmount.value));
+        if (!n) throw new Error("请输入数量");
+        await confirmed("补助队员", `从贡献库补助 ${subsidyName.value} ${n} ${data.coin}？（收税 ${data.taxPercent}%）`, { ok: "确认发放", danger: false });
+        return call("POST", "team/subsidy", { name: subsidyName.value, amount: n });
+      }, reload) })),
+    el("p", { class: "muted small", text: `补助和贡献一样收转账税（${data.taxPercent}%）。` }), note);
+}
+
+function renderTeamLog(data, { reload }) {
+  if (!data.team) return el("p", { class: "muted", text: "加入团队后，这里显示贡献库的记录。" });
+  if (!data.hasCoins) return el("p", { class: "muted small", text: "没有安装代币模块，贡献库不可用。" });
+  if (!data.canManage && !data.isAdmin) return el("p", { class: "muted", text: "只有队长、副队长和 owner 可以查看贡献库记录。" });
+  const note = message();
+  return el("div", {}, logTable(data, data.team, note, reload, false), note);
+}
+
+function logTable(data, team, note, reload, heading = true) {
   const rows = data.log || [];
   return el("div", {},
-    el("h3", { text: `贡献库记录（保留 ${data.logDays} 天）` }),
+    heading ? el("h3", { text: `贡献库记录（保留 ${data.logDays} 天）` }) : el("p", { class: "muted small", text: `保留 ${data.logDays} 天` }),
     data.isAdmin && rows.length ? el("button", { type: "button", class: "ghost small danger", text: "删除全部记录（owner）",
       onclick: tryRun(note, async () => { await confirmed("删除记录", "删除这个团队的全部贡献库记录？", { ok: "全部删除" }); return call("DELETE", `team/${team.id}/log`, {}); }, reload) }) : null,
     rows.length ? el("table", { class: "social-table" },
@@ -395,4 +423,7 @@ export const TEAM_RENDERERS = {
   social_team_board: renderTeamBoard,
   social_team_members: renderTeamMembers,
   social_team_admin: renderTeamAdmin,
+  social_team_notice: renderTeamNotice,
+  social_team_pool: renderTeamPool,
+  social_team_log: renderTeamLog,
 };

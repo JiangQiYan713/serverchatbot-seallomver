@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.records import rank
-from .layout import normalise_layout
+from .layout import normalise_layout, resolve
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +24,8 @@ class Widget:
     min_h: int = 2
     w: int = 4
     h: int = 3
+    # 2.12.0-beta.4: split out of this (older) widget; a saved layout with the old one gets this one once, below it
+    split_from: str = ""
 
 
 WIDGETS: tuple[Widget, ...] = (
@@ -35,7 +37,7 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("skin", "皮肤", "player", requires="SkinsRestorer",
            description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", extras=("op",), min_w=3, min_h=4, w=4, h=5),
     Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱、潜影盒与 Slimefun 背包内容",
-           min_w=4, min_h=4, w=5, h=5),
+           min_w=3, min_h=4, w=5, h=5),
     Widget("security", "账号安全", "player", requires="AuthMe", description="修改 AuthMe 密码、我的敏感操作记录",
            min_w=3, min_h=3, w=4, h=4),
     Widget("css", "自定义 CSS", "player", description="我的 CSS、公共 CSS 库（浅色 / 深色 / 其它）",
@@ -48,11 +50,11 @@ WIDGETS: tuple[Widget, ...] = (
            description="网页排行（代币等）、各服务器 ajLeaderboards 和跑酷的排行榜：前几名、我的名次、完整榜单", extras=("op",), min_w=3, min_h=3, w=5, h=5),
     Widget("online", "在线玩家", "op", description="在线玩家、延迟、TPS", min_w=3, min_h=2, w=4, h=4),
     Widget("inventories", "玩家背包", "op", description="查看任意玩家的背包和末影箱（离线玩家需要 OpenInv）",
-           min_w=4, min_h=4, w=5, h=6),
+           min_w=3, min_h=4, w=5, h=6),
     Widget("admin", "管理员", "owner", requires="AuthMe", description="不需要旧密码，直接修改玩家的 AuthMe 密码（只有已提权的 owner）",
            min_w=3, min_h=3, w=4, h=4),
     Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
-           extras=("owner",), min_w=4, min_h=3, w=6, h=5),
+           extras=("owner",), min_w=3, min_h=3, w=6, h=5),
     Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
@@ -201,6 +203,7 @@ def normalise_settings(raw: Any, visible: list[Widget]) -> dict[str, Any]:
     for tab in layout["tabs"]:
         tab["widgets"] = [item for item in tab["widgets"] if item["id"] not in hidden]
     _place_sessions(raw, layout, visible)
+    _place_splits(raw, layout, visible)
     # 2.0.0-alpha.2: the theme is chosen with the built-in looks of the CSS library
     return {"theme": "auto", "viewer": normalise_viewer(raw.get("viewer")), "layout": layout,
             "css": _css_choice(raw.get("css")), "prefs": normalise_prefs(raw.get("prefs"))}
@@ -243,7 +246,47 @@ def merge_saved(previous: Any, update: Any, visible: list[Widget]) -> dict[str, 
         **({key: previous[key] for key in ("feedbackSeen", "cssSlots", "leaderboardFollow", "prefs") if key in previous}),
         # the 会话管理 widget was offered once (2.1.0); removing it afterwards is the player's choice
         "sessionsPlaced": True,
+        # widgets split out of an older one were offered once (2.12.0-beta.4); the same goes for them
+        "splitsPlaced": sorted(set(_list(previous.get("splitsPlaced"))) | {_split_key(w) for w in visible if w.split_from}),
     }
+
+
+def _list(value: Any) -> list[str]:
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def _split_key(widget: Widget) -> str:
+    return f"{widget.split_from}>{widget.id}"
+
+
+def _place_splits(raw: dict[str, Any], layout: dict[str, Any], visible: list[Widget]) -> None:
+    """2.12.0-beta.4: a widget split into several (团队-管理 → 团队-设置 / 公告 / 贡献库 / 贡献库记录): a layout that
+    has the old one gets the new ones once, in their order below the old one in its tab (what was below moves down)."""
+    done = set(_list(raw.get("splitsPlaced")))
+    placed = {item["id"] for tab in layout["tabs"] for item in tab["widgets"]}
+    groups: dict[str, list[Widget]] = {}
+    for widget in visible:
+        if widget.split_from and _split_key(widget) not in done and widget.id not in placed:
+            groups.setdefault(widget.split_from, []).append(widget)
+    for old_id, new in groups.items():
+        for tab in layout["tabs"]:
+            old = next((item for item in tab["widgets"] if item["id"] == old_id), None)
+            if old is None:
+                continue
+            below = old["y"] + old["h"]
+            height = sum(widget.h for widget in new)
+            for item in tab["widgets"]:
+                if item is not old and item["y"] >= below:
+                    item["y"] += height
+            for widget in new:
+                tab["widgets"].append({"id": widget.id, "x": old["x"], "y": below, "w": max(widget.min_w, old["w"]),
+                                       "h": widget.h, "gap": old.get("gap")})
+                below += widget.h
+            tab["widgets"][:] = resolve(tab["widgets"])
+            if isinstance(tab.get("order"), list) and old_id in tab["order"]:     # the order on phones
+                at = tab["order"].index(old_id) + 1
+                tab["order"][at:at] = [widget.id for widget in new]
+            break
 
 
 def _place_sessions(raw: dict[str, Any], layout: dict[str, Any], visible: list[Widget]) -> None:

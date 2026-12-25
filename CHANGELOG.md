@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.12.0-beta.18 - 2026-12-25
+
+Pre-release. Shell 2.12.0-beta.18 (translations, `tools/ui_audit.py`), plugin code unchanged (Paper as
+2.12.0-beta.16, proxy as 2.12.0-beta.4). module_MCwebsite 2.12.0-beta.4, module_social 1.9.0-beta.3, module_FAWE
+1.3.0-beta.3, module_coreprotect 1.1.0-beta.3.
+
+- module_social 1.9.0-beta.3: 团队-管理 is split into four widgets: 团队-设置 (name, avatar, how to join, approval,
+  conditions; same widget id, so saved layouts keep it), 团队-公告, 团队-贡献库 (upgrade, grants) and 团队-贡献库记录.
+  With module_MCwebsite 2.12.0-beta.4+ a layout that has the old widget gets the three new ones once, below it (older
+  module_MCwebsite: add them from the widget box). 私信: in a widget narrower than 480px only one pane shows — the
+  conversation list, then the conversation with “← 会话列表” — and the minimum width is 3 columns.
+- module_MCwebsite 2.12.0-beta.4: widgets may declare `split_from` (placed once below the widget they were split
+  from; `splitsPlaced` in the settings). 我的背包 / 玩家背包: with the 自动 size the slots shrink to the widget's width
+  (minimum width 3 columns). 敏感操作记录: the widget shows the newest five as one line each and a “查看记录表” button;
+  the table (pages, deleting) is in a dialog, cards on phones (minimum width 3 columns). Phones: every widget's
+  title bar has 收起 / 展开 (remembered per device). The title bar shortens the 仅OP可见… tag before the title.
+  自定义 CSS: the long note at the bottom is folded under 说明.
+- module_FAWE 1.3.0-beta.3: 结构文件管理 has tabs (各服务器 / 上传限额 / 安全提醒 / 上传锁定 / 上传检查); each server is
+  one line (FAWE version, 正常 or the problem) that opens for the details (open by itself when something is wrong).
+- module_coreprotect 1.1.0-beta.3: 查看结果 runs the lookup and shows the table in a dialog (pages in its footer,
+  cards on phones); the widget keeps a one-line status and “再次打开结果”.
+- `backend/tools/ui_audit.py`: the layout check used for these releases (every widget at its minimum size on a
+  1280px desktop and 390 / 360px phones: overflow, a character per line, tall rows, page overflow, script errors);
+  run it against a test site before a release.
+
 ## 2.12.0-beta.17 - 2026-12-25
 
 Pre-release. Shell 2.12.0-beta.17 (translations), plugin code unchanged (Paper as 2.12.0-beta.16, proxy as

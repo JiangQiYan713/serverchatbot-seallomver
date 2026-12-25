@@ -48,7 +48,7 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
          "description": "所有人的公共频道：与各服务器的游戏聊天互通、代币红包、协管", "dependencies": _COINS},
         {"id": "social_friends", "title": "关注与好友", "tier": "player", "w": 4, "h": 5, "min_w": 3, "min_h": 3,
          "description": "我关注的人、关注我的人、好友（互相关注）；回关、拒绝被关注、拉黑", "dependencies": _WEB},
-        {"id": "social_dm", "extras": ["owner"], "title": "私信", "tier": "player", "w": 6, "h": 6, "min_w": 4, "min_h": 4,
+        {"id": "social_dm", "extras": ["owner"], "title": "私信", "tier": "player", "w": 6, "h": 6, "min_w": 3, "min_h": 4,
          "description": "和好友的私信（未读、历史），与游戏内悄悄话互通", "dependencies": _GAME},
         {"id": "social_privacy", "title": "隐私设置", "tier": "player", "w": 4, "h": 4, "min_w": 3, "min_h": 3,
          "description": "个人主页、调用主页、关注、私信分别允许谁", "dependencies": _WEB},
@@ -67,10 +67,23 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
         {"id": "social_team_members", "title": "团队-成员管理", "tier": "player", "w": 5, "h": 6, "min_w": 3, "min_h": 4,
          "description": "队长 / 副队长：设为副队长、移出、转让队长、加入申请审批、黑名单、成员变更记录（owner 可查看所有团队）",
          "dependencies": _COINS},
-        {"id": "social_team_admin", "title": "团队-管理", "tier": "player", "w": 5, "h": 6, "min_w": 3, "min_h": 4,
-         "description": "队长 / 副队长：团队名称、头像、加入方式和审批、公告；贡献库管理（升级、补助、记录）",
-         "dependencies": {"modules": ["MCwebsite", "social"], "optional": ["jcoin", "MCserver", _BRIDGE,
-                                                                           "PlaceholderAPI"]}},
+        # 1.9.0-beta.3: 团队-管理 split into 团队-设置 (same id: saved layouts keep it), 团队-公告, 团队-贡献库,
+        # 团队-贡献库记录; module_MCwebsite 2.12.0-beta.4+ adds the new ones below it once (split_from)
+        {"id": "social_team_admin", "title": "团队-设置", "tier": "player", "w": 5, "h": 5, "min_w": 3, "min_h": 3,
+         "description": "队长 / 副队长：团队名称、头像、加入方式、加入审批和加入条件",
+         "dependencies": {"modules": ["MCwebsite", "social"], "optional": ["MCserver", _BRIDGE, "PlaceholderAPI"]}},
+        {"id": "social_team_notice", "title": "团队-公告", "tier": "player", "w": 5, "h": 5, "min_w": 3, "min_h": 3,
+         "split_from": "social_team_admin",
+         "description": "队长 / 副队长：编辑团队公告（Markdown，带工具栏和示例）",
+         "dependencies": {"modules": ["MCwebsite", "social"]}},
+        {"id": "social_team_pool", "title": "团队-贡献库", "tier": "player", "w": 4, "h": 4, "min_w": 3, "min_h": 3,
+         "split_from": "social_team_admin",
+         "description": "队长 / 副队长：贡献库余额、用贡献库升级团队、补助队员",
+         "dependencies": {"modules": ["MCwebsite", "social", "jcoin"]}},
+        {"id": "social_team_log", "title": "团队-贡献库记录", "tier": "player", "w": 5, "h": 4, "min_w": 3, "min_h": 3,
+         "split_from": "social_team_admin",
+         "description": "贡献、升级、补助的记录（owner 可以删除）",
+         "dependencies": {"modules": ["MCwebsite", "social", "jcoin"]}},
     ]
 
     @property
@@ -149,7 +162,7 @@ class SocialWeb(ProfileRoutes, ChannelRoutes, DmRoutes, PacketRoutes, ExportRout
     # ------------------------------------------------------------ website hooks
 
     def visible(self, widget_id: str, role: str) -> bool:
-        if widget_id == "social_team_board":
+        if widget_id in ("social_team_board", "social_team_pool", "social_team_log"):
             return self.module.jcoin() is not None
         return True
 

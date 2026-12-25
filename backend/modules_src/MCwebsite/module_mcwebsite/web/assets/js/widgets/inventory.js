@@ -24,6 +24,8 @@ function savedScale() {
 function applyScale(value) {
   if (value === "auto") document.documentElement.style.removeProperty("--inv-gui");
   else document.documentElement.style.setProperty("--inv-gui", value);
+  // 2.12.0-beta.4：“自动”时格子随组件宽度缩小（组件最小 3 格宽也能放下整个背包）
+  document.documentElement.classList.toggle("inv-auto", value === "auto");
 }
 applyScale(savedScale());
 
@@ -33,7 +35,7 @@ function scalePicker() {
     const current = savedScale();
     box.replaceChildren(box.firstChild, ...SCALES.map((value) => el("button", {
       type: "button", class: "tab" + (value === current ? " active" : ""), text: value === "auto" ? "自动" : value,
-      title: value === "auto" ? "默认大小，窄屏自动缩小" : `和游戏里“界面尺寸 ${value}”一样大`,
+      title: value === "auto" ? "默认大小，组件或屏幕窄时自动缩小" : `和游戏里“界面尺寸 ${value}”一样大`,
       onclick: () => {
         try { localStorage.setItem(SCALE_KEY, value); } catch { /* private mode: only this page */ }
         applyScale(value);

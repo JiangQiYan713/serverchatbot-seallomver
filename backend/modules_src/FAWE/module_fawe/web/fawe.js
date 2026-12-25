@@ -228,32 +228,65 @@ function openViewerError(title, text) {
 
 // ------------------------------------------------------------------ 结构文件管理
 
+// 1.3.0-beta.3：分成子标签（各服务器 / 上传限额 / 安全提醒 / 上传锁定 / 上传检查）；每台服务器先显示一行概述，点开看说明
 function renderAdmin(data, { reload }) {
-  const box = el("div", { class: "fawe-admin" });
-  // FAWE on each server
+  const unseen = (data.alerts || []).filter((a) => !a.seen).length;
+  const panels = [
+    ["servers", "各服务器", () => serverView(data)],
+    ["quotas", "上传限额", () => quotaView(data, reload)],
+    ["alerts", unseen ? `安全提醒（${unseen}）` : "安全提醒", () => alertView(data)],
+    ["locks", (data.locks || []).length ? `上传锁定（${data.locks.length}）` : "上传锁定", () => lockView(data)],
+    ["rules", "上传检查", () => rulesView(data)],
+  ];
+  const body = el("div", { class: "fawe-admin-panel" });
+  const tabs = el("div", { class: "tabs fawe-admin-tabs", role: "tablist", "aria-label": "结构文件管理" });
+  const show = (key) => {
+    for (const button of tabs.children) {
+      const on = button.dataset.key === key;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-selected", String(on));
+    }
+    body.replaceChildren(panels.find((p) => p[0] === key)[2]());
+    show.current = key;
+  };
+  tabs.append(...panels.map(([key, text]) => el("button", { type: "button", class: "tab", role: "tab", "data-key": key, text, onclick: () => show(key) })));
+  show(sessionStorage.getItem("fawe-admin-tab") && panels.some((p) => p[0] === sessionStorage.getItem("fawe-admin-tab"))
+    ? sessionStorage.getItem("fawe-admin-tab") : "servers");
+  tabs.addEventListener("click", () => { try { sessionStorage.setItem("fawe-admin-tab", show.current); } catch { /* private mode */ } });
+  return el("div", { class: "fawe-admin" }, tabs, body);
+}
+
+function serverView(data) {
   const status = el("div", { class: "fawe-status-list" });
-  box.append(el("h4", { text: "各服务器的 FAWE" }), status);
   if (!data.servers.length) status.append(el("p", { class: "muted small", text: "你不是任何服务器的 OP。" }));
   for (const server of data.servers) {
-    const row = el("div", { class: "fawe-server" }, el("strong", { text: server.name }), el("span", { class: "muted small", text: "读取中…" }));
+    const line = el("span", { class: "muted small fawe-server-line", text: "读取中…" });
+    const detail = el("div", { class: "fawe-server-detail" });
+    const row = el("details", { class: "fawe-server" }, el("summary", {}, el("strong", { text: server.name }), line), detail);
     status.append(row);
     if (!server.fawe || !server.supported) {
-      row.lastChild.textContent = !server.fawe ? (server.worldedit ? "只装了 WorldEdit：结构文件库需要 FastAsyncWorldEdit" : "没有安装 FastAsyncWorldEdit")
-        : "插件版本过旧（需要 2.12.0-beta.9+）";
+      line.textContent = !server.fawe ? (server.worldedit ? "只装了 WorldEdit" : "没有 FAWE") : "插件过旧";
+      line.className = "error small fawe-server-line";
+      detail.append(el("p", { class: "muted small", text: !server.fawe
+        ? (server.worldedit ? "只装了 WorldEdit：结构文件库需要 FastAsyncWorldEdit。" : "没有安装 FastAsyncWorldEdit。")
+        : "插件版本过旧（需要 2.12.0-beta.9+）。" }));
       continue;
     }
     call("GET", "status?" + query({ server: server.id })).then(({ info }) => {
-      row.lastChild.replaceWith(el("span", { class: "small" },
-        `FAWE ${info.version} · 文件夹 ${info.folder} · `,
+      const guard = info.protection || {};
+      const problems = [!info.perPlayer ? "没有独立文件夹" : "", guard.regionRestrictions === false ? "领地限制关" : ""].filter(Boolean);
+      line.textContent = `FAWE ${info.version} · ${problems.length ? problems.join(" · ") : "正常"}`;
+      line.className = `${problems.length ? "error" : "muted"} small fawe-server-line`;
+      if (problems.length) row.open = true;
+      detail.append(el("p", { class: "small" }, `文件夹 ${info.folder} · `,
         el("span", { class: info.perPlayer ? "" : "error", text: info.perPlayer ? "每个玩家独立文件夹" : "没有开启每个玩家独立文件夹（per-player-schematics）" }),
         ` · FAWE 默认限额 ${kb(info.defaultLimit.sizeKb)}、${files(info.defaultLimit.files)}`));
       if (!info.perPlayer) {
-        row.append(el("p", { class: "muted small", text: "玩家的文件库需要在 plugins/FastAsyncWorldEdit/config.yml 设置 paths.per-player-schematics: true（然后 /fawe reload 或重启）。" }));
+        detail.append(el("p", { class: "muted small", text: "玩家的文件库需要在 plugins/FastAsyncWorldEdit/config.yml 设置 paths.per-player-schematics: true（然后 /fawe reload 或重启）。" }));
       }
-      const guard = info.protection || {};
       if (guard.regionRestrictions !== undefined) {
         const INVENTORY = { 0: "0 不用背包（创造）", 1: "1 拆和放都走背包", 2: "2 放置走背包（生存）" };
-        row.append(el("p", { class: "small" },
+        detail.append(el("p", { class: "small" },
           el("span", { class: guard.regionRestrictions ? "" : "error", text: guard.regionRestrictions
             ? `领地限制：开（${guard.mode === "OWNER" ? "只有领地主人" : "领地成员"}才能在领地里用 FAWE；领地外、他人领地需要 fawe.<插件名> 等绕过权限）`
             : "领地限制：关（region-restrictions: false，玩家在任何地方都能用 FAWE）" }),
@@ -261,28 +294,25 @@ function renderAdmin(data, { reload }) {
           guard.groups && guard.groups.length ? el("span", { class: "muted", text: ` · 限额组 ${guard.groups.join("、")}（权限 fawe.limit.<组名>，取玩家所有组里最大的）` }) : null));
       }
       if (info.defaultLimit.sizeKb < 0 && info.defaultLimit.files < 0) {
-        row.append(el("p", { class: "muted small", text: "FAWE 自己没有限额（limits.default.schem-file-size-limit / schem-file-num-limit 为 -1）：游戏里 //schem save 不受限，网页上传仍按网页限额。" }));
+        detail.append(el("p", { class: "muted small", text: "FAWE 自己没有限额（limits.default.schem-file-size-limit / schem-file-num-limit 为 -1）：游戏里 //schem save 不受限，网页上传仍按网页限额。" }));
       }
-    }).catch((error) => { row.lastChild.textContent = error.message; row.lastChild.className = "error small"; });
+    }).catch((error) => { line.textContent = error.message; line.className = "error small fawe-server-line"; row.open = true; });
   }
-  // quotas
-  box.append(el("h4", { text: "网页上传限额" }), quotaView(data, reload));
-  // alerts
-  box.append(el("h4", { text: "安全提醒" }), alertView(data));
-  box.append(el("h4", { text: "上传锁定" }), lockView(data));
+  return status;
+}
+
+function rulesView(data) {
   const o = data.options;
   const POLICY = { strip: "非 OP 上传含命令方块、基岩等的结构时只保存合法的部分（静默提醒）",
     refuse: "非 OP 不能上传含命令的结构", allow: "允许上传含命令的结构" };
-  box.append(el("p", { class: "muted small" },
-    el("span", { text: "上传检查（config_FAWE.yml）：" }),
-    el("span", { text: `单个文件 ≤ ${o.maxFileMb} MB，解压后 ≤ ${o.maxRawMb} MB，≤ ${o.maxVolume.toLocaleString()} 格；` }),
-    el("span", { text: POLICY[o.commandPolicy || (o.refuseCommands ? "refuse" : "allow")] }),
-    el("span", { text: `；每人每小时 ${o.uploadsPerHour} 次。` })));
-  if (o.commandPolicy === "strip" && o.stripBlocks) {
-    box.append(el("details", { class: "small" }, el("summary", { text: "非 OP 上传时换成空气的方块" }),
-      el("p", { class: "muted small", text: o.stripBlocks.map((b) => b.replace(/^minecraft:/, "")).join("、") })));
-  }
-  return box;
+  return el("div", { class: "fawe-rules" },
+    el("p", { class: "muted small", text: "在 config_FAWE.yml 里设置：" }),
+    el("ul", { class: "small fawe-rule-list" },
+      el("li", { text: `单个文件 ≤ ${o.maxFileMb} MB，解压后 ≤ ${o.maxRawMb} MB，≤ ${o.maxVolume.toLocaleString()} 格` }),
+      el("li", { text: POLICY[o.commandPolicy || (o.refuseCommands ? "refuse" : "allow")] }),
+      el("li", { text: `每人每小时 ${o.uploadsPerHour} 次` })),
+    o.commandPolicy === "strip" && o.stripBlocks ? el("details", { class: "small" }, el("summary", { text: "非 OP 上传时换成空气的方块" }),
+      el("p", { class: "muted small", text: o.stripBlocks.map((b) => b.replace(/^minecraft:/, "")).join("、") })) : null);
 }
 
 function quotaView(data, reload) {

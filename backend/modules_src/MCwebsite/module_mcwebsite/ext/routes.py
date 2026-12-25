@@ -70,7 +70,8 @@ class ExtensionRoutes:
                                 description=str(raw.get("description", "")),
                                 extras=tuple(str(x) for x in raw.get("extras") or () if x in ("op", "owner")),
                                 min_w=int(raw.get("min_w", 3)), min_h=int(raw.get("min_h", 2)),
-                                w=int(raw.get("w", 4)), h=int(raw.get("h", 3)))
+                                w=int(raw.get("w", 4)), h=int(raw.get("h", 3)),
+                                split_from=str(raw.get("split_from", "")))
                 if not allowed(widget, role):
                     continue
                 if callable(visible) and not visible(widget.id, role):

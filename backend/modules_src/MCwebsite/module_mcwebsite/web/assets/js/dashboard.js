@@ -87,6 +87,31 @@ export function cardFrame(widget, item, layout) {
   return { card, header, body };
 }
 
+// 2.12.0-beta.4：手机上（一栏）每个组件的标题栏有“收起 / 展开”，收起后只剩标题；每台设备自己记住
+const FOLD_KEY = "mcw-folded";
+function foldedSet() {
+  try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "[]")); } catch { return new Set(); }
+}
+function foldButton(card, header) {
+  const id = card.dataset.widget;
+  const button = el("button", { type: "button", class: "ghost small card-fold" });
+  const draw = () => {
+    const folded = card.classList.contains("folded");
+    button.textContent = folded ? "展开 ▸" : "收起 ▾";
+    button.setAttribute("aria-expanded", String(!folded));
+  };
+  card.classList.toggle("folded", foldedSet().has(id));
+  button.addEventListener("click", () => {
+    const set = foldedSet();
+    card.classList.toggle("folded");
+    if (card.classList.contains("folded")) set.add(id); else set.delete(id);
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch { /* private mode: only this page */ }
+    draw();
+  });
+  draw();
+  header.append(button);
+}
+
 // Widget bodies already loaded, handed between the page and the design
 // editor so entering / leaving the editor (and redrawing it) does not load
 // every widget again. Filled while editing, emptied by the next normal render.
@@ -128,7 +153,8 @@ export function renderBoard(layout, tabId) {
   const grid = board(items);
   const order = mobileOrder(tab, items);
   for (const item of items) {
-    const { card, body } = cardFrame(known.get(item.id), item, layout);
+    const { card, header, body } = cardFrame(known.get(item.id), item, layout);
+    foldButton(card, header);
     card.style.order = String(order.indexOf(item));   // 只影响手机上的一列（电脑上按格子定位）
     const kept = loaded.get(item.id);
     if (kept) { kept.inert = false; body.replaceWith(kept); } else loadWidget(item.id, body);

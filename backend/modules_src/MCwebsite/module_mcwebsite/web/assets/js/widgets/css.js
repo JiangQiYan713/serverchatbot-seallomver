@@ -458,6 +458,8 @@ export function renderCss(data) {
     el("h3", { text: "我的 CSS（3 个槽位）" }), slotsBox,
     state.library !== false ? el("button", { type: "button", class: "ghost", text: "公共 CSS 库…", title: "打开公共 CSS 库（预览、加载、审核）",
       onclick: openLibrary }) : null,
-    el("p", { class: "muted small", text: "CSS 开头的 @mcweb-css { … } 一段记录版本等可追溯信息（见示例 CSS；浏览器会跳过它，不影响外观，请不要删掉）。“编辑”里的“检查”和公共库的“信息”会按它写的网页版本检查缺少和写错的地方。从公共库加载的槽位在作者更新后会提示，可以更新、忽略这次或不再提醒。" })].filter(Boolean));
+    // 2.12.0-beta.4：长说明默认收起
+    el("details", { class: "css-help" }, el("summary", { class: "small", text: "说明" }),
+      el("p", { class: "muted small", text: "CSS 开头的 @mcweb-css { … } 一段记录版本等可追溯信息（见示例 CSS；浏览器会跳过它，不影响外观，请不要删掉）。“编辑”里的“检查”和公共库的“信息”会按它写的网页版本检查缺少和写错的地方。从公共库加载的槽位在作者更新后会提示，可以更新、忽略这次或不再提醒。" }))].filter(Boolean));
   return root;
 }

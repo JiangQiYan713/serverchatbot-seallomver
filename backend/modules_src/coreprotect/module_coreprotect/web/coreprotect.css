@@ -22,7 +22,8 @@
 .cp-coord { width: 6.5em; }
 .cp-check { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; flex: none; }
 .cp-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.cp-results { overflow-x: auto; min-width: 0; }
+.cp-status { align-items: baseline; }
+.cp-table.card-table td { white-space: normal; overflow-wrap: anywhere; }
 .cp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cp-table th, .cp-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .cp-rolled td { opacity: .55; text-decoration: line-through; }

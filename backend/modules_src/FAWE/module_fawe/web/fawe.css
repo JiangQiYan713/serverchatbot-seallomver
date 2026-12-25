@@ -118,3 +118,15 @@ dialog.fawe-viewer-dialog { width: 98vw; max-width: 98vw; height: 94vh; max-heig
   .fawe-side { border-left: 0; border-top: 1px solid var(--border); }
   .fawe-hud { right: 104px; font-size: 11px; }
 }
+
+/* 1.3.0-beta.3：结构文件管理的子标签和每台服务器的一行概述 */
+.fawe-admin-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.fawe-admin-tabs .tab { white-space: nowrap; }
+details.fawe-server { border-bottom: 1px solid var(--border); padding: 4px 0; }
+details.fawe-server > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6em; list-style: none; }
+details.fawe-server > summary::-webkit-details-marker { display: none; }
+details.fawe-server > summary::before { content: "▸"; color: var(--muted); }
+details.fawe-server[open] > summary::before { content: "▾"; }
+.fawe-server-line { min-width: 0; overflow-wrap: anywhere; }
+.fawe-server-detail { padding: 2px 0 2px 1.2em; }
+.fawe-rule-list { margin: 4px 0; padding-left: 1.4em; }

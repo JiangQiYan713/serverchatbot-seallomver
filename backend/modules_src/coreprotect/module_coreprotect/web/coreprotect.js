@@ -2,7 +2,8 @@
 // 1.1.0-beta.1：所有类型（聊天、命令、容器、物品、背包、登录、告示牌、改名……），每一项标出必填 / 可选，
 // 玩家名像背包查询那样从在线 / 来过的玩家里自动补全，并给出等同的 /co 命令。
 "use strict";
-import { api, confirmDialog, el, errorDialog, serverTabs, time } from "/assets/js/core.js";
+import * as core from "/assets/js/core.js";
+import { api, confirmDialog, el, errorDialog, openDialog, serverTabs, time } from "/assets/js/core.js";
 import { t } from "/assets/js/i18n.js";
 
 const BASE = "/api/ext/coreprotect/";
@@ -148,7 +149,10 @@ function renderLookup(data) {
 
     const status = el("p", { class: "muted small", role: "status" });
     const command = el("code", { class: "cp-command" });
-    const table = el("div", { class: "cp-results" });
+    // 1.1.0-beta.3：结果表格在“查看结果”弹窗里（组件里只显示一行状态），手机上每条记录是一张卡片
+    let view = null;
+    let last = null;
+    const again = el("button", { type: "button", class: "ghost small", text: "再次打开结果", hidden: "", onclick: () => showResults() });
 
     // ---- rows, each with 必填 / 可选
     const need = (required) => el("span", { class: required ? "cp-need" : "cp-may", text: required ? "必填" : "可选" });
@@ -273,6 +277,26 @@ function renderLookup(data) {
     };
 
     let page = 0;
+    function showResults() {
+      if (!last) return;
+      const { result, k, f } = last;
+      if (!view) view = openDialog(`CoreProtect 记录：${server.name}`, { wide: "xl", onClose: () => { view = null; } });
+      const cols = columns(k, result.rows);
+      view.tools.replaceChildren(el("p", { class: "muted small cp-dialog-filter", text: `${describe(f)} · 第 ${page + 1} 页` }));
+      const shown = result.rows.length ? el("table", { class: "cp-table" },
+        el("tr", {}, ...cols.map(([h]) => el("th", { text: h })), el("th", { text: "" })),
+        ...result.rows.map((r) => el("tr", { class: r.rolledBack ? "cp-rolled" : "" },
+          ...cols.map(([h, value]) => el("td", { class: h === "内容" ? "cp-text" : "", text: value(r) })),
+          el("td", { class: "muted small", text: r.rolledBack ? "已回滚" : "" }))))
+        : el("p", { class: "muted", text: page ? "没有更多记录" : "没有符合条件的记录" });
+      if (core.cardTables) core.cardTables(shown);
+      view.body.replaceChildren(shown);
+      view.body.scrollTop = 0;
+      view.foot.replaceChildren(el("div", { class: "row gap cp-pages" },
+        el("button", { type: "button", class: "ghost small", text: "上一页", disabled: page ? null : "", onclick: () => lookup(page - 1) }),
+        el("button", { type: "button", class: "ghost small", text: "下一页", disabled: result.more ? null : "", onclick: () => lookup(page + 1) }),
+        el("span", { class: "muted small", text: `第 ${page + 1} 页${result.rows.length ? `，${result.rows.length} 条` : ""}` })));
+    }
     async function lookup(to = 0) {
       const f = filter();
       const wrong = problem(f, false);
@@ -281,18 +305,10 @@ function renderLookup(data) {
       status.textContent = t("查询中…");
       try {
         const result = await api("POST", BASE + "lookup", { ...f, page });
-        const k = result.kind || f.kind;
-        status.textContent = t(result.rows.length ? `第 ${page + 1} 页` : (page ? "没有更多记录" : "没有符合条件的记录"));
-        const cols = columns(k, result.rows);
-        table.replaceChildren(
-          result.rows.length ? el("table", { class: "cp-table" },
-            el("thead", {}, el("tr", {}, ...cols.map(([h]) => el("th", { text: h })), el("th", { text: "" }))),
-            el("tbody", {}, ...result.rows.map((r) => el("tr", { class: r.rolledBack ? "cp-rolled" : "" },
-              ...cols.map(([h, value]) => el("td", { class: h === "内容" ? "cp-text" : "", text: value(r) })),
-              el("td", { class: "muted small", text: r.rolledBack ? "已回滚" : "" }))))) : el("span"),
-          el("div", { class: "cp-pages" },
-            el("button", { type: "button", class: "ghost small", text: "上一页", disabled: page ? null : "", onclick: () => lookup(page - 1) }),
-            el("button", { type: "button", class: "ghost small", text: "下一页", disabled: result.more ? null : "", onclick: () => lookup(page + 1) })));
+        last = { result, k: result.kind || f.kind, f };
+        status.textContent = t(result.rows.length ? `第 ${page + 1} 页：${result.rows.length} 条${result.more ? "（还有更多）" : ""}` : (page ? "没有更多记录" : "没有符合条件的记录"));
+        again.hidden = false;
+        showResults();
       } catch (error) { status.textContent = error.message; }
     }
     async function change(which) {
@@ -301,12 +317,12 @@ function renderLookup(data) {
       const wrong = problem(f, true);
       if (wrong) { status.textContent = t(wrong); return; }
       const text = (rollback ? `在 ${server.name} 上回滚：${describe(f)}。` : `在 ${server.name} 上恢复：${describe(f)}。`)
-        + "\n\n这会直接改动世界，并记进敏感操作记录。建议先点“查询”确认范围。";
+        + "\n\n这会直接改动世界，并记进敏感操作记录。建议先点“查看结果”确认范围。";
       if (!await confirmDialog(rollback ? "CoreProtect 回滚" : "CoreProtect 恢复", text, { ok: rollback ? "回滚" : "恢复", danger: rollback })) return;
       status.textContent = t(rollback ? "回滚中…（范围大时可能要几分钟）" : "恢复中…（范围大时可能要几分钟）");
       try {
         const result = await api("POST", BASE + which, f);
-        if (rights.lookup) await lookup(0);
+        if (rights.lookup && last) await lookup(0);
         status.textContent = t(rollback ? `回滚完成：${result.changed} 处` : `恢复完成：${result.changed} 处`);
       } catch (error) { status.textContent = error.message; }
     }
@@ -321,11 +337,11 @@ function renderLookup(data) {
       ...Object.values(rows).map((r) => r.node),
       el("div", { class: "cp-row" }, el("span", { class: "cp-label", text: "等同于" }), command),
       el("div", { class: "cp-buttons" },
-        rights.lookup ? el("button", { type: "button", text: "查询", onclick: () => lookup(0) }) : el("span", { class: "muted small", text: "你没有 coreprotect.lookup 权限" }),
+        rights.lookup ? el("button", { type: "button", text: "查看结果", title: "按上面的条件查询，结果在弹窗里", onclick: () => lookup(0) }) : el("span", { class: "muted small", text: "你没有 coreprotect.lookup 权限" }),
         rollbackButton, restoreButton, changeNote),
       el("p", { class: "muted small", text: `必填：类型、时间；改名记录要填玩家；选了“坐标 + 半径”要填 x、y、z 和半径。回滚 / 恢复只支持方块和击杀记录，必须填玩家或半径，最多 ${data.maxChangeDays} 天、半径 ${data.maxRadius} 格。权限按你在这台服务器上的 coreprotect.lookup / rollback / restore（不在线时按是否 OP）；已提权的 owner 不受限。` }),
       info.oldPlugin ? el("p", { class: "muted small", text: "这台服务器的插件早于 2.12.0-beta.16，只能查方块、交互和击杀记录。" }) : null,
-      status, table);
+      el("div", { class: "row gap wrap cp-status" }, status, again));
     update();
     return result;
   }
