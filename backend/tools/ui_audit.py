@@ -93,6 +93,8 @@ async def measure(page, ids: list[str]) -> dict:
 def problems(report: dict, ids: list[str]) -> list[str]:
     found = []
     for mode in ("desktop_min", "phone390", "phone360"):
+        if mode not in report:
+            continue
         for wid in ids:
             a = report[mode].get(wid)
             if a is None:
@@ -104,10 +106,10 @@ def problems(report: dict, ids: list[str]) -> list[str]:
             if bits:
                 found.append(f"[{mode}] {wid}（{a['width']}px）" + " | ".join(bits))
     for vw in (390, 360):
-        if report[f"phone{vw}_page_overflow"] > 0:
+        if f"phone{vw}" in report and report[f"phone{vw}_page_overflow"] > 0:
             found.append(f"[phone{vw}] 整个页面被撑宽 {report[f'phone{vw}_page_overflow']}px")
     for key in ("desktop_min_errors", "phone390_errors", "phone360_errors"):
-        if report[key]:
+        if report.get(key):
             found.append(f"[{key}] 脚本错误: " + "; ".join(report[key][:5]))
     return found
 
@@ -146,12 +148,29 @@ async def run(args) -> int:
             if status != 200:
                 print(f"保存临时布局失败：{status} {data}", file=sys.stderr)
                 return 2
-            for name, size in (("desktop_min", (1280, 900)), ("phone390", (390, 800)), ("phone360", (360, 800))):
+            sizes = [("desktop_min", (args.desktop_width, 900))]
+            if not args.try_columns:
+                sizes += [("phone390", (390, 800)), ("phone360", (360, 800))]
+            for name, size in sizes:
                 errors.clear()
                 await page.set_viewport_size({"width": size[0], "height": size[1]})
                 await page.goto(args.base + "/#tab=uiaudit")
                 await page.reload()
                 await page.wait_for_timeout(args.wait * 1000)
+                if args.try_columns and name == "desktop_min":
+                    # 试一个更小的最小宽度：只在页面里把每个组件改成 N 格宽（保存的布局会被夹到现有最小宽度）
+                    await page.evaluate("""([n, tall]) => {
+                        const cards = [...document.querySelectorAll('.board > .card')];
+                        cards.forEach((c, i) => {
+                          const m = c.style.gridColumn.match(/(\\d+) \\/ span (\\d+)/);
+                          if (tall) {   // each card alone in a 40-row band, so nothing overlaps
+                            c.style.gridColumn = `1 / span ${n}`; c.style.gridRow = `${1 + i * 40} / span 40`;
+                          } else if (m) c.style.gridColumn = `${m[1]} / span ${n}`;
+                        });
+                        if (tall) document.querySelector('.board').style.setProperty('--rows', String(cards.length * 40));
+                    }""",
+                                        [args.try_columns, args.tall])
+                    await page.wait_for_timeout(2000)
                 report[name] = await measure(page, ids)
                 report[f"{name}_errors"] = errors[:]
                 if name != "desktop_min":
@@ -166,7 +185,8 @@ async def run(args) -> int:
     report["failed_requests"] = sorted(failed)
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     found = problems(report, ids)
-    print(f"检查了 {len(ids)} 个组件（电脑最小尺寸、手机 390 / 360 宽），截图和 report.json 在 {out}/")
+    what = f"电脑 {args.desktop_width} 宽、每个组件 {args.try_columns} 格宽" if args.try_columns else "电脑最小尺寸、手机 390 / 360 宽"
+    print(f"检查了 {len(ids)} 个组件（{what}），截图和 report.json 在 {out}/")
     for line in found:
         print(line)
     if report["failed_requests"]:
@@ -185,6 +205,10 @@ def main() -> None:
     parser.add_argument("--owner-token", default="", help="owner 提权令牌（可选，一并检查 owner 组件）")
     parser.add_argument("--only", nargs="*", help="只检查这些组件 ID")
     parser.add_argument("--out", default="audit")
+    parser.add_argument("--try-columns", type=int, default=0, metavar="N",
+                        help="只在电脑上检查，把每个组件改成 N 格宽（看能不能把最小宽度改成 N）")
+    parser.add_argument("--tall", action="store_true", help="和 --try-columns 一起用：组件改得很高，截图里能看到全部内容")
+    parser.add_argument("--desktop-width", type=int, default=1280, help="电脑窗口宽度（默认 1280）")
     parser.add_argument("--wait", type=int, default=9, help="每次打开页面后等组件加载的秒数")
     parser.add_argument("--insecure", action="store_true", help="接受自签名证书（本地测试站）")
     sys.exit(asyncio.run(run(parser.parse_args())))

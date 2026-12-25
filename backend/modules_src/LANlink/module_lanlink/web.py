@@ -22,7 +22,7 @@ class LinksWeb:
     widgets = [
         {"id": "links", "title": "其他功能", "tier": "player", "extras": ["owner"],
          "description": "打开服主设置的局域网面板（UPS 等），在新标签页里打开",
-         "min_w": 3, "min_h": 2, "w": 4, "h": 3,
+         "min_w": 2, "min_h": 2, "w": 4, "h": 3,
          "dependencies": {"modules": ["MCwebsite", "LANlink"]}},
     ]
 

@@ -1,0 +1,7 @@
+/* module_birthday 1.0.0-beta.3：组件窄（最小 2 格）时，名字占一行，日期和“几天后”放在下一行。
+   放在模块自己的样式里，配合较旧的 module_MCwebsite 也能用（容器查询需要 module_MCwebsite 2.12.0-beta.3+，
+   更旧的网页按屏幕宽度：手机上本来就是一栏） */
+@container card (max-width: 280px) {
+  .birthday-list li { grid-template-columns: minmax(0, 1fr) max-content; gap: 0 8px; }
+  .birthday-list .birthday-name { grid-column: 1 / -1; }
+}

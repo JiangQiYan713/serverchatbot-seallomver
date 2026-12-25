@@ -361,6 +361,16 @@ button.danger:not(.ghost) { background: var(--danger); border-color: var(--dange
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 dl.kv dt { color: var(--muted); }
 dl.kv dd { margin: 0; word-break: break-all; }
+/* 2.12.0-beta.5：组件窄（最小 2 格）时名称和值上下排，值不会被挤成一字一行 */
+@container card (max-width: 220px) {
+  /* 最小 2 格宽的组件（小屏电脑上约 150 像素）：长按钮换成两行，不伸出组件；标签页、小标记照旧不拆开 */
+  .card-body button:not(.tab):not(.chip):not(.tab-button), .card-body a.button { white-space: normal; max-width: 100%; }
+  .card-body input:not([type=checkbox]):not([type=radio]), .card-body select { max-width: 100%; }
+}
+@container card (max-width: 260px) {
+  dl.kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  dl.kv dd { margin-bottom: 4px; overflow-wrap: anywhere; word-break: normal; }
+}
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 500; }

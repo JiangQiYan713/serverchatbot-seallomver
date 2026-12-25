@@ -1,6 +1,6 @@
 # module_export：数据导出（从 module_MCwebsite 2.12.0-beta.1 拆分出来）
 name: export
-version: 1.0.0-beta.1
+version: 1.0.0-beta.2
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
 min_shell: 2.12.0-beta.14

@@ -1463,6 +1463,7 @@
   "玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。Bungee代理-本服：代理像服务器列表那样 ping 本服的往返时间（代理每 30 秒 ping 一次子服，采样时直接用它最近一次的结果，不会另外再 ping；只有在代理后面的子服才有，需要代理装 2.12.0-beta.4+ 插件）。": "Spieler: der Ping der Spieler, wie der Server ihn sieht. Backend ↔ Plugin Hin und zurück: wie lange eine Datenanfrage des Bot-Backends an das Plugin dauert. Bungee-Proxy → dieser Server: die Zeit, in der der Proxy diesen Server wie eine Serverliste anpingt (der Proxy pingt seine Unterserver alle 30 Sekunden, die Messung nutzt das letzte Ergebnis, es wird nicht extra gepingt; nur für Unterserver hinter einem Proxy mit Plugin 2.12.0-beta.4+).",
   "现在": "Jetzt",
   "现在加入不需要审批；可以在“团队-管理”里开启“加入需要审批”。": "Beitritt derzeit ohne Freigabe; „加入需要审批“ in „团队-管理“ einschalten.",
+  "现在加入不需要审批；可以在“团队-设置”里开启“加入需要审批”。": "Beitritt derzeit ohne Freigabe; „加入需要审批“ in „团队-设置“ einschalten.",
   "现在没有连接的服务器。": "Kein Server ist verbunden.",
   "生命值": "Leben",
   "生成": "Gespawnt",

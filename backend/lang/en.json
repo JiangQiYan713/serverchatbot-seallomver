@@ -2230,6 +2230,7 @@
   "玩家：服务器看到的玩家延迟。后台↔插件往返：机器人后台向插件要一次数据的往返时间。Bungee代理-本服：代理像服务器列表那样 ping 本服的往返时间（代理每 30 秒 ping 一次子服，采样时直接用它最近一次的结果，不会另外再 ping；只有在代理后面的子服才有，需要代理装 2.12.0-beta.4+ 插件）。": "Players: the players’ ping as the server sees it. Backend ↔ plugin round trip: how long one data request from the bot backend to the plugin takes. Bungee proxy → this server: the round trip of the proxy pinging this server like a server list does (the proxy pings its sub-servers every 30 seconds and the sample uses its latest result, nothing is pinged again; only for sub-servers behind a proxy with plugin 2.12.0-beta.4+).",
   "现在": "Now",
   "现在加入不需要审批；可以在“团队-管理”里开启“加入需要审批”。": "Joining doesn't need approval now; turn on “加入需要审批” in “团队-管理”.",
+  "现在加入不需要审批；可以在“团队-设置”里开启“加入需要审批”。": "Joining doesn't need approval now; turn on “加入需要审批” in “团队-设置”.",
   "现在没有服务器在检测任务（需要 module_MCserver 和新版插件）。": "No server is checking tasks right now (module_MCserver and a new plugin are needed).",
   "现在没有连接的服务器。": "No server is connected.",
   "生命值": "Health",

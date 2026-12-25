@@ -927,6 +927,7 @@ python tools/module_release_plan.py     # 与 GitHub 上各模块最新发布的
 python tools/ui_audit.py --base https://测试站 --user 测试账号 --password … [--owner-token …] [--insecure]
                                         # 发布前的网页排版检查（需要 Playwright）：每个组件按最小尺寸、在 1280 / 390 / 360 宽下
                                         # 查伸出组件、一字一行、行过高、页面被撑宽和脚本错误，有问题时退出码为 1；会临时换掉这个账号的布局，结束后还原
+                                        # 加 --try-columns 2 [--tall] [--desktop-width 1024]：只在电脑上把每个组件改成 2 格宽检查，看最小宽度能不能再小
 ```
 
 发布约定：外壳与插件用标签 `v<版本>`；模块用标签 `module-<模块名>-v<版本>`，附件 `module_<模块名>.zip`，发布说明里写一行 `通过测试的最早外壳版本：<版本>`（`module check` 读取它），并包含单词 `bridgemodule`（模块发布页 `releases?q=bridgemodule` 靠它筛选）。外壳发布说明里链接模块发布页时把这个词写成 `bridge%6Dodule`，避免外壳发布自己也被搜出来。

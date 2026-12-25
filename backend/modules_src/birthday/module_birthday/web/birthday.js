@@ -65,7 +65,15 @@ export function birthdayEditor(data, { reload } = {}) {
   return el("div", { class: "birthday-editor" }, form, message);
 }
 
+let stylesheet = null;
+function ensureStyle() {
+  if (stylesheet) return;
+  stylesheet = el("link", { rel: "stylesheet", href: "/ext/birthday/birthday.css" });
+  document.head.append(stylesheet);
+}
+
 export function renderBirthday(data, { reload } = {}) {
+  ensureStyle();
   const greet = [data.greetInGame ? "生日当天进服时会收到祝福" : "", data.announce ? "全服玩家也会看到" : ""].filter(Boolean).join("，");
   const today = data.today ? el("div", { class: "birthday-today" },
     el("strong", { text: `🎂 ${data.name}，生日快乐！` }),

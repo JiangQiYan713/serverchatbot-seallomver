@@ -1,4 +1,4 @@
-// module_social 的团队组件：团队-主页 / 团队-频道 / 团队-贡献榜 / 团队-成员管理 / 团队-管理。
+// module_social 的团队组件：团队-主页 / 团队-频道 / 团队-贡献榜 / 团队-成员管理 / 团队-设置 / 团队-公告 / 团队-贡献库 / 团队-贡献库记录。
 "use strict";
 import { el, openDialog, time } from "/assets/js/core.js";
 import { chatView } from "./chat.js";
@@ -253,7 +253,7 @@ function membersView(view, redraw) {
   }));
   // 加入申请
   parts.push(el("h3", { text: `加入申请（${view.requests.length}）` }),
-    team.approval ? "" : el("p", { class: "muted small", text: "现在加入不需要审批；可以在“团队-管理”里开启“加入需要审批”。" }),
+    team.approval ? "" : el("p", { class: "muted small", text: "现在加入不需要审批；可以在“团队-设置”里开启“加入需要审批”。" }),
     view.requests.length ? el("ul", { class: "social-people" }, ...view.requests.map((r) => el("li", {}, avatar(r.name, r.avatar), nameLink(r.name),
       el("span", { class: "muted small", text: time(r.at) }),
       manage ? el("span", { class: "social-row-tools" },

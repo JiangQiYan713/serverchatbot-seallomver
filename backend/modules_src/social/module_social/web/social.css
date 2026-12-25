@@ -233,6 +233,7 @@ dialog h3 + p.muted.small { margin-top: 2px; }
 
 .social-privacy { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .social-privacy-row { display: grid; gap: 2px; min-width: 0; }
+.social-privacy-row select { min-width: 0; max-width: 100%; width: 100%; }   /* 1.9.0-beta.4：最小 2 格宽时不伸出组件 */
 .social-team-head { align-items: center; }
 .social-team-avatar { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
 .social-team-avatar.small { width: 32px; height: 32px; border-radius: 8px; }
@@ -251,7 +252,8 @@ dialog h3 + p.muted.small { margin-top: 2px; }
 .social-event-join, .social-event-approve, .social-event-create { border-color: var(--ok); color: var(--ok); }
 .social-team-notice { border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; margin: 6px 0; }
 .social-board { padding-left: 1.6em; display: grid; gap: 4px; }
-.social-board li { display: flex; align-items: center; gap: 6px; }
+.social-board li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.social-board li > :not(img):not(strong) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .social-board strong { margin-left: auto; }
 .social-history-row { border-top: 1px solid var(--border); padding: 4px 0; }
 .social-history-old { opacity: .8; }
@@ -318,3 +320,9 @@ dialog.social-profile-view { width: min(1180px, calc(100vw - 24px)); }
   .board > .card.widget-social_team_channel > .card-body { flex: 1 1 auto; }
 }
 .social-help > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+/* 1.9.0-beta.4：最小 2 格宽时团队-贡献库的输入框和按钮不伸出组件（较旧的 module_MCwebsite 没有通用规则） */
+.social-pool-admin .row > * { min-width: 0; max-width: 100%; }
+.social-pool-admin button { white-space: normal; }
+@container card (max-width: 220px) {
+  .card[class*="widget-social_"] .card-body button:not(.chip):not(.tab) { white-space: normal; max-width: 100%; }
+}

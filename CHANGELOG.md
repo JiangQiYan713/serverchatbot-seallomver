@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.12.0-beta.19 - 2026-12-25
+
+Pre-release. Shell 2.12.0-beta.19 (`tools/ui_audit.py --try-columns`, translations), plugin code unchanged (Paper as
+2.12.0-beta.16, proxy as 2.12.0-beta.4). module_MCwebsite 2.12.0-beta.5, module_social 1.9.0-beta.4, module_birthday
+1.0.0-beta.3, module_export 1.0.0-beta.2, module_LANlink 1.0.0-beta.2.
+
+- Minimum width 2 columns (checked at 2 columns on 1280px and 1024px desktops, all content visible): 账号信息, 管理员,
+  敏感操作记录, 用户反馈, 会话管理 (module_MCwebsite); 数据导出 (module_export); 其他功能 (module_LANlink); 生日
+  (module_birthday); 黑名单, 关注与好友, 聊天记录导出, 隐私设置, 个人主页, 团队-主页, 团队-设置, 团队-贡献榜, 团队-贡献库
+  (module_social). Kept at 3: widgets with record tables (账号安全, 代币, 团队-成员管理, 在线玩家, 生日管理…), forms with
+  many fields (CoreProtect 记录, 自定义 CSS, 结构文件管理) and the chats, maps and inventories.
+- module_MCwebsite 2.12.0-beta.5: in widgets narrower than 220px long buttons take two lines and inputs never get wider
+  than the widget; key-value lists (账号信息…) put the value under its name below 260px.
+- module_birthday 1.0.0-beta.3: own stylesheet; in a narrow widget the name takes a line and the date and “in N days”
+  the next. module_social 1.9.0-beta.4: 隐私设置 selects and 团队-贡献库 controls stay inside a 2-column widget; long
+  names in 团队-贡献榜 are shortened; 团队-成员管理 points to 团队-设置 for join approval.
+- `tools/ui_audit.py --try-columns N [--tall] [--desktop-width W]`: checks every widget at N columns on the desktop
+  (the size is changed in the page only), to find out which widgets can get a smaller minimum width.
+
 ## 2.12.0-beta.18 - 2026-12-25
 
 Pre-release. Shell 2.12.0-beta.18 (translations, `tools/ui_audit.py`), plugin code unchanged (Paper as
