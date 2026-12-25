@@ -318,7 +318,7 @@ server-names:                 # 消息里显示的子服名
 | `social` | 社交（前置模组：MCwebsite 2.1.0+）：个人主页、公共频道（与游戏聊天互通、代币红包）、关注 / 好友与私信（与游戏悄悄话互通）、团队、隐私设置、黑名单；见下面的“社交” | `config_social.yml` |
 | `FAWE` | FastAsyncWorldEdit 结构文件库（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 FAWE 和 2.12.0-beta.9+ 插件，编辑需要 2.12.0-beta.10+）：玩家在网页上传、下载、删除自己的 schem，大弹窗 3D 预览，按方块 / 生物群系 / 实体编辑后另存；见下面的“结构文件库” | `config_FAWE.yml` |
 | `resourcepack` | 材质包托管（前置模组：MCwebsite 2.11.0-beta.12+）：owner 上传资源包 zip，自动算 sha1，给出下载直链和 server.properties 的写法，一键复制，按文件夹分类；见下面的“材质包托管” | `config_resourcepack.yml` |
-| `coreprotect` | CoreProtect 网页查询（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 CoreProtect 和 2.12.0-beta.14+ 插件）：按时间、玩家、方块、操作、坐标半径查方块记录，按同样的条件回滚 / 恢复；见下面的“CoreProtect 记录” | `config_coreprotect.yml` |
+| `coreprotect` | CoreProtect 网页查询（前置模组：MCserver、MCwebsite 2.11.0-beta.9+；服务器装 CoreProtect 和 2.12.0-beta.14+ 插件）：按 CoreProtect 的全部记录类型（方块、交互、击杀、容器、物品、背包、聊天、命令、登录、告示牌、改名）查询，方块 / 击杀记录按同样的条件回滚 / 恢复；见下面的“CoreProtect 记录” | `config_coreprotect.yml` |
 | `game` | `#game` 掷骰、抛硬币、猜数字；装了 MCserver 时游戏内也能玩 | `config_game.yml` |
 | `demo` | 开发示例，默认不启用任何功能；`config_demo.yml` 就是模块开发说明 | `config_demo.yml` |
 | `--fake` | **调试用**（仓库 `backend/modules_src/--fake`，不发布）：假的游戏服务器、玩家和插件回答，代替 MCserver 测试网页；见下面的“未启用的模块” | `config_fake.yml` |
@@ -396,8 +396,14 @@ server-names:                 # 消息里显示的子服名
 安装：`module install coreprotect`（需要 MCserver、MCwebsite 2.11.0-beta.9+；服务器装 CoreProtect（以 25.0 测试，旧版用同样的 API 也能用）和 2.12.0-beta.14+ 插件）。插件通过 CoreProtect 自己的 API 查询，数据库还是 CoreProtect 的（SQLite / MySQL / DuckDB 都行），后台不直接读它。
 
 - **谁能用**：这台服务器的 OP 才能看到；插件再按网页账号在这台服务器上的 `coreprotect.lookup` / `coreprotect.rollback` / `coreprotect.restore` 检查（玩家在线时按实际权限，不在线时按是否 OP——CoreProtect 默认把这些权限给 OP）。已提权的 owner 不受限。
-- **查询**：时间（10 分钟到 365 天）、玩家（`#tnt`、`#fire` 等特殊来源也行）、方块、排除的方块、操作（破坏 / 放置 / 交互 / 击杀）、世界 + 坐标 + 半径（可以一键用自己在游戏里的位置），每页 50 条，已回滚的划线显示。
-- **回滚 / 恢复**：用同样的条件，必须填玩家或半径（不能对整个服务器），最多 `max_change_days`（默认 30）天、`max_radius`（默认 200）格；同一台服务器同时只做一个；确认框写明范围，结果记进敏感操作记录和后台日志。
+- **查询**（module_coreprotect 1.1.0-beta.1 起）：先选**类型**，对应游戏里 `/co lookup` 的 `a:`——方块破坏 / 放置、交互、击杀 / 生成实体、容器存取、物品、背包变动、聊天、命令、登录 / 退出、告示牌、改名记录。每一项旁边标明**必填**或**可选**，表单下方显示等同的 `/co lookup …` 命令：
+  - 必填：类型、时间（预设 10 分钟到 365 天，或自定义秒 / 分钟 / 小时 / 天 / 周）；改名记录还必须填玩家；位置选“坐标 + 半径”时 x、y、z 和半径都必填（可以一键用自己在游戏里的位置）。
+  - 可选（不填就是不限）：操作（例如方块只看破坏、容器只看取出、登录只看登录；不选 = 这一类全部）、玩家、排除玩家（`#tnt`、`#fire` 等特殊来源也行）、包含 / 排除的方块、物品或实体（随类型变化）、聊天 / 命令的开头文字（例如 `/give`，至少 3 个字）、位置（不限 / 整个世界 / 坐标 + 半径）。
+  - 某个类型用不到的条件不会显示；直接调用接口时填了也会报错，不会悄悄忽略。
+  - 玩家名像背包查询那样自动补全（这台服务器在线的和来过的玩家），也可以点“我（自己的游戏名）”或在线玩家一键加入。
+  - 每页 50 条，按类型显示方块 / 物品 / 实体、数量、聊天或命令内容、改名前的名字，已回滚的划线显示。
+  - 方块 / 交互 / 击杀以外的类型需要 2.12.0-beta.16+ 插件和 CoreProtect CE 23+（带 LookupOptions 的 API）；更旧的插件只能查方块、交互和击杀，表单里会标出原因。
+- **回滚 / 恢复**：用同样的条件，只支持方块和击杀记录（CoreProtect 的 API 只能回滚这些，其它请在游戏里用 `/co rollback`），必须填玩家或半径（不能对整个服务器，也不能只按世界），最多 `max_change_days`（默认 30）天、`max_radius`（默认 200）格；同一台服务器同时只做一个；确认框写明范围，结果记进敏感操作记录和后台日志。
 
 ### 社交（module_social）
 

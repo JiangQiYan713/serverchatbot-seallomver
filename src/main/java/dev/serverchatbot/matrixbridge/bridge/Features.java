@@ -37,6 +37,8 @@ public final class Features {
         // 2.12.0-beta.14: coreprotect.* (module_coreprotect: CoreProtect lookups and rollbacks on the website) and
         // web.plugins with plugin.yml "provides"
         features.add("coreprotect");
+        // 2.12.0-beta.16: coreprotect.lookup with kind (chat, command, container, item, session, sign, username …)
+        features.add("coreprotect_kinds");
         return features;
     }
 }

@@ -3,7 +3,22 @@
 .cp-form { display: grid; gap: 6px; min-width: 0; }
 .cp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .cp-row input[type=text] { flex: 1 1 16em; min-width: 0; }
-.cp-label { width: 5em; flex: none; color: var(--muted); font-size: 13px; }
+.cp-label { width: 8.5em; flex: none; color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cp-label > span { flex: none; }
+.cp-need, .cp-may { font-size: 11px; line-height: 1; padding: 2px 4px; border-radius: 4px; border: 1px solid currentColor; }
+.cp-need { color: var(--danger); }
+.cp-may { color: var(--muted); opacity: .8; }
+.cp-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.cp-inline[hidden] { display: none; }
+.cp-token-box { flex: 1 1 18em; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 4px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); }
+.cp-token-box input { flex: 1 1 8em; min-width: 6em; border: 0; background: transparent; padding: 3px 2px; }
+.cp-tokens { display: contents; }
+.cp-token { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; }
+.cp-token-x { border: 0; background: transparent; color: inherit; padding: 0 4px; cursor: pointer; font-size: 14px; line-height: 1; }
+.cp-quick { flex-basis: 100%; margin-left: calc(8.5em + 6px); }
+.cp-command { font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.cp-text { white-space: normal; min-width: 14em; word-break: break-word; }
 .cp-coord { width: 6.5em; }
 .cp-check { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; flex: none; }
 .cp-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -12,4 +27,4 @@
 .cp-table th, .cp-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .cp-rolled td { opacity: .55; text-decoration: line-through; }
 .cp-pages { display: flex; gap: 6px; margin-top: 6px; }
-@media (max-width: 600px) { .cp-label { width: 100%; } }
+@media (max-width: 600px) { .cp-label { width: 100%; } .cp-quick { margin-left: 0; } }

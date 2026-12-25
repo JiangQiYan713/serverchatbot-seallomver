@@ -956,8 +956,7 @@ button.perf-legend-item[aria-pressed="true"] { outline: 1px solid currentColor; 
 .mm-optional { stroke: var(--muted); fill: var(--muted); }
 .mm-replaces, .mm-old { stroke: var(--danger); fill: var(--danger); }
 path.mm-edge { fill: none; stroke-width: 2.2; }
-path.mm-edge.mm-optional { stroke-width: 6; }
-path.mm-edge.mm-edge-gap { stroke: var(--bg); stroke-width: 2; pointer-events: none; }
+path.mm-edge.mm-optional { stroke-dasharray: 7 5; }
 path.mm-edge.mm-replaces { stroke-dasharray: 2 5; stroke-linecap: round; }
 .mm-head { stroke: none; }
 text.mm-edge-label { stroke: var(--bg); stroke-width: 3px; paint-order: stroke; font-size: 12px; }
@@ -980,7 +979,8 @@ text.mm-edge-label { stroke: var(--bg); stroke-width: 3px; paint-order: stroke; 
 .mm-node.mm-ghost.mm-dim { opacity: .08; }
 .module-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--muted); }
 .mm-key::before { content: ""; display: inline-block; width: 22px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2px solid var(--accent); }
-.mm-key-optional::before { height: 2px; border-top: 2px solid var(--muted); border-bottom: 2px solid var(--muted); }
+.mm-key-optional::before { border-top: 2px dashed var(--muted); }
+.mm-key-mutual::before { height: 3px; border-top: 2px solid var(--accent); border-bottom: 2px dashed var(--muted); }
 .mm-key-replaces::before { border-top: 2px dotted var(--danger); }
 .mm-key-old::before { border-top-color: var(--danger); }
 .mm-key-ghost::before, .mm-key-disabled::before, .mm-key-update::before { width: 12px; height: 12px; border: 2px solid var(--muted); border-radius: 50%; }

@@ -1,11 +1,11 @@
 # module_coreprotect：在网页上查询 CoreProtect 记录、回滚 / 恢复（OP / owner）
 name: coreprotect
-version: 1.0.0-beta.1
+version: 1.1.0-beta.1
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
 min_shell: 2.12.0-beta.9
 package: module_coreprotect
-description: CoreProtect 网页查询：按时间、玩家、方块、操作、坐标半径查方块记录，按同样的条件回滚 / 恢复（这台服务器的 OP 且有 coreprotect.* 权限，或已提权的 owner；需要 module_MCserver、module_MCwebsite 2.11.0-beta.9+ 和 2.12.0-beta.14+ 插件，服务器装有 CoreProtect）
+description: CoreProtect 网页查询：按 CoreProtect 的全部记录类型（方块、交互、击杀、容器、物品、背包、聊天、命令、登录、告示牌、改名）查询，每项标明必填 / 可选，玩家名自动补全；方块和击杀记录按同样的条件回滚 / 恢复（这台服务器的 OP 且有 coreprotect.* 权限，或已提权的 owner；需要 module_MCserver、module_MCwebsite 2.11.0-beta.9+ 和 2.12.0-beta.14+ 插件，服务器装有 CoreProtect；方块 / 交互 / 击杀以外的类型需要 2.12.0-beta.16+ 插件和 CoreProtect CE 23+）
 config_example: config_coreprotect.example.yml
 after: [MCserver, MCwebsite]
 # 2.12.0-beta.9+：模块关系（网页“查看关系”）

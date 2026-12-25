@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.12.0-beta.16 - 2026-12-25
+
+Pre-release. Shell and Paper plugin 2.12.0-beta.16 (proxy plugin unchanged as 2.12.0-beta.4), module_coreprotect
+1.1.0-beta.1, module_MCwebsite 2.12.0-beta.2.
+
+- Plugin: coreprotect.lookup with `kind` (CoreProtect's `a:`: block, click, kill, container, item, inventory, chat,
+  command, session, sign, username) through CoreProtect's LookupOptions API (CE 23+; found by reflection as before),
+  with sub actions, include / exclude blocks, items or entities, users / excluded users, a whole world or a radius,
+  chat / command prefixes. A filter the kind does not take, a missing player for name changes, a radius without the
+  world or x / y / z, a prefix under 3 characters is an error. coreprotect.info also returns the kinds this
+  CoreProtect can look up and the names to suggest (online players, players who played here). Older CoreProtect:
+  block / click / kill as before. Requests without `kind` (module_coreprotect 1.0.0-beta.1) work as before. Feature
+  `coreprotect_kinds`.
+- module_coreprotect 1.1.0-beta.1: all kinds in the widget; every field says 必填 or 可选 (time always; a player for
+  name changes; x, y, z and the radius with "coordinates + radius"; a player or a radius for rollbacks), fields a kind
+  does not take are hidden and refused by the API, the equivalent `/co lookup …` command under the form, custom time
+  spans, player names autocompleted like the inventory lookup (online and known players, CoreProtect's #sources) with
+  a "me" chip and online chips, result columns by kind (item / entity, amount, chat or command text, old names).
+  Rollbacks / restores: block and kill records (CoreProtect's API has no other rollbacks), never a whole world. With a
+  plugin before 2.12.0-beta.16 the widget offers block / click / kill and sends the old request.
+- module_MCwebsite 2.12.0-beta.2: 关系图 draws soft dependencies dashed again; a double line now means two modules or
+  plugins point at each other (A → B and B → A, e.g. FAWE needs MCwebsite, MCwebsite can use FAWE): both edges share
+  one route side by side, each with its own style and arrow.
+
 ## 2.12.0-beta.15 - 2026-12-24
 
 Pre-release. Shell 2.12.0-beta.15 (translations, module relations), plugin code unchanged (Paper as 2.12.0-beta.14,

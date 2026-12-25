@@ -266,9 +266,8 @@ function drawMap(nodes, edges, words) {
   const picture = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "module-map", role: "img", "aria-label": words.label });
   const defs = svg("defs");
   for (const kind of ["requires", "optional", "replaces", "old"]) {
-    defs.append(svg("marker", { id: `mm-arrow-${kind}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "15",
-      // a fixed size: the double line (soft relation) is wider, its arrow should not be
-      markerHeight: "15", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: `mm-head mm-${kind}` })));
+    defs.append(svg("marker", { id: `mm-arrow-${kind}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7",
+      markerHeight: "7", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: `mm-head mm-${kind}` })));
   }
   picture.append(defs);
   const edgeLayer = svg("g", { class: "mm-edges" });
@@ -277,16 +276,30 @@ function drawMap(nodes, edges, words) {
   const radius = (n) => (["available", "missing"].includes(n.state) ? 30 : 38);
   const taken = [];       // points on the lines drawn so far
   const labels = [];      // label boxes so far
+  // 2.12.0-beta.2: A → B and B → A (e.g. FAWE needs MCwebsite, MCwebsite can use FAWE) share one route and are
+  // drawn as a double line, one line for each direction, each with its own style and arrow
+  const pairKey = (x, y) => (x < y ? `${x}\u0000${y}` : `${y}\u0000${x}`);
+  const directed = new Set(edges.map((e) => `${e.from}\u0000${e.to}`));
+  const shared = new Map();    // pair → control point
   const edgeNodes = edges.map((e) => {
     const a = at.get(e.from); const b = at.get(e.to);
     const from = nodes.find((n) => n.key === e.from); const to = nodes.find((n) => n.key === e.to);
-    // a curve round the other circles (and not on top of a line going the other way)
+    const mutual = e.from !== e.to && directed.has(`${e.to}\u0000${e.from}`);
+    // a curve round the other circles (and not on top of other lines)
     const obstacles = nodes.filter((n) => n.key !== e.from && n.key !== e.to)
       .map((n) => ({ x: at.get(n.key).x, y: at.get(n.key).y, r: radius(n) }));
-    const [mx, my] = route([a.x, a.y], [b.x, b.y], obstacles, taken);
-    for (let i = 1; i < 24; i++) taken.push(curveAt([a.x, a.y], [mx, my], [b.x, b.y], i / 24));
-    const start = [a.x + (mx - a.x) / Math.hypot(mx - a.x, my - a.y) * radius(from), a.y + (my - a.y) / Math.hypot(mx - a.x, my - a.y) * radius(from)];
-    const end = [b.x + (mx - b.x) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4), b.y + (my - b.y) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4)];
+    let control = mutual ? shared.get(pairKey(e.from, e.to)) : null;
+    if (!control) {
+      control = route([a.x, a.y], [b.x, b.y], obstacles, taken);
+      if (mutual) shared.set(pairKey(e.from, e.to), control);
+      for (let i = 1; i < 24; i++) taken.push(curveAt([a.x, a.y], control, [b.x, b.y], i / 24));
+    }
+    // the double line: each direction moved 3.5 px to its own left, so the two run side by side
+    const len = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+    const shift = mutual ? [-(b.y - a.y) / len * 3.5, (b.x - a.x) / len * 3.5] : [0, 0];
+    const mx = control[0] + shift[0]; const my = control[1] + shift[1];
+    const start = [a.x + shift[0] + (mx - a.x) / Math.hypot(mx - a.x, my - a.y) * radius(from), a.y + shift[1] + (my - a.y) / Math.hypot(mx - a.x, my - a.y) * radius(from)];
+    const end = [b.x + shift[0] + (mx - b.x) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4), b.y + shift[1] + (my - b.y) / Math.hypot(mx - b.x, my - b.y) * (radius(to) + 4)];
     const kind = e.tooOld ? "old" : e.kind;
     const text = `${from.name} ${KIND[e.kind]} ${to.name}${e.min ? ` ${e.min}+` : ""}${e.purpose ? `：${e.purpose}` : ""}${e.tooOld ? `（已安装的 ${to.version} 太旧）` : ""}`;
     const path = svg("path", { d: `M${start[0]},${start[1]} Q${mx},${my} ${end[0]},${end[1]}`, class: `mm-edge mm-${kind}`,
@@ -303,11 +316,7 @@ function drawMap(nodes, edges, words) {
       labels.push(spot);
       label = svg("text", { x: spot[0], y: spot[1] + 4, class: `mm-edge-label mm-${kind}`, "text-anchor": "middle" }, `${e.min}+`);
     }
-    // 2.12.0-beta.1: a soft relation is a double line (a thin gap of background colour inside a wide line), a hard
-    // one a single line: who depends on whom is the arrow, how much the line
-    const inner = e.kind === "optional" && !e.tooOld
-      ? svg("path", { d: `M${start[0]},${start[1]} Q${mx},${my} ${end[0]},${end[1]}`, class: "mm-edge mm-edge-gap" }) : null;
-    const group = svg("g", { "data-from": e.from, "data-to": e.to }, path, inner, label);
+    const group = svg("g", { "data-from": e.from, "data-to": e.to, ...(mutual ? { "data-mutual": "1" } : {}) }, path, label);
     edgeLayer.append(group);
     return group;
   });
@@ -390,10 +399,12 @@ function drawMap(nodes, edges, words) {
   }
   const legend = words.plugins
     ? el("div", { class: "module-map-legend small" },
-      el("span", { class: "mm-key mm-key-requires", text: "单线：依赖（depend）" }), el("span", { class: "mm-key mm-key-optional", text: "双线：软依赖（softdepend）" }),
+      el("span", { class: "mm-key mm-key-requires", text: "依赖（depend）" }), el("span", { class: "mm-key mm-key-optional", text: "软依赖（softdepend）" }),
+      el("span", { class: "mm-key mm-key-mutual", text: "双线：互相依赖（A→B 和 B→A）" }),
       el("span", { class: "mm-key mm-key-ghost", text: "没有安装" }), el("span", { class: "mm-key mm-key-stopped", text: "未启用" }))
     : el("div", { class: "module-map-legend small" },
-      el("span", { class: "mm-key mm-key-requires", text: "单线：需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "双线：可选联动（软依赖）" }),
+      el("span", { class: "mm-key mm-key-requires", text: "需要（前置）" }), el("span", { class: "mm-key mm-key-optional", text: "可选联动" }),
+      el("span", { class: "mm-key mm-key-mutual", text: "双线：互相关联（A→B 和 B→A）" }),
       el("span", { class: "mm-key mm-key-replaces", text: "替代" }), el("span", { class: "mm-key mm-key-old", text: "版本不够" }),
       el("span", { class: "mm-key mm-key-ghost", text: "未安装 / 已卸载" }), el("span", { class: "mm-key mm-key-disabled", text: "未启用" }),
       el("span", { class: "mm-key mm-key-update", text: "有新版本" }));

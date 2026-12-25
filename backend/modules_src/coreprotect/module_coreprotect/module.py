@@ -8,6 +8,7 @@ from app.modapi import BridgeModule, ModuleContext, ModuleError
 
 PLUGIN = "CoreProtect"
 FEATURE = "coreprotect"
+FEATURE_KINDS = "coreprotect_kinds"
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +64,9 @@ class CoreProtectModule(BridgeModule):
                 continue
             result.append({"id": server["serverId"], "name": server.get("displayName") or server["serverId"],
                            "coreprotect": (server.get("integrations") or {}).get(PLUGIN),
-                           "supported": FEATURE in (server.get("features") or [])})
+                           "supported": FEATURE in (server.get("features") or []),
+                           # 2.12.0-beta.16 plugin: every kind of record (chat, command, container …)
+                           "kinds": FEATURE_KINDS in (server.get("features") or [])})
         return result
 
     async def request(self, server: str, action: str, data: dict[str, Any], timeout: float = 30) -> dict[str, Any]:
