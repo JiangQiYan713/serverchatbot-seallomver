@@ -83,7 +83,7 @@ class FaweWeb:
          "dependencies": {"modules": ["MCwebsite", "FAWE", "MCserver"], "plugins": [_BRIDGE, "FastAsyncWorldEdit"]}},
         {"id": "fawe_admin", "title": "结构文件管理", "tier": "op", "extras": ["owner"],
          "description": "各服务器的 FAWE 设置和限额、网页上传限额（owner）、可疑上传的安全提醒",
-         "min_w": 3, "min_h": 4, "w": 6, "h": 6,
+         "min_w": 3, "min_h": 3, "w": 6, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "FAWE", "MCserver"], "plugins": [_BRIDGE, "FastAsyncWorldEdit"]}},
     ]
 

@@ -16,7 +16,7 @@ class PerfWeb:
     widgets = [
         {"id": "perf", "title": "服务器性能历史", "tier": "op",
          "description": "TPS、MSPT、CPU、内存、实体、区块、在线人数、延迟、存储的历史曲线（只能看自己有 OP 的服务器）",
-         "min_w": 5, "min_h": 4, "w": 7, "h": 5,
+         "min_w": 5, "min_h": 3, "w": 7, "h": 5,
          "dependencies": {"modules": ["MCwebsite", "perf", "MCserver"], "plugins": ["MatrixChatBridge"]}},
     ]
 

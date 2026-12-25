@@ -39,7 +39,7 @@ class JcoinWeb:
     static_dir = Path(__file__).resolve().parent / "web"
     widgets = [
         {"id": "jcoin_coins", "title": "代币", "tier": "player", "description": "我的代币余额、排名、转账给其他玩家、收支记录",
-         "min_w": 3, "min_h": 3, "w": 4, "h": 5,
+         "min_w": 3, "min_h": 2, "w": 4, "h": 5,
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE, "PlaceholderAPI"]}},
         {"id": "jcoin_tasks", "title": "任务", "tier": "player", "description": "代币任务：进度、自动完成、完成历史（按标签筛选）",
          "min_w": 3, "min_h": 4, "w": 5, "h": 6,
@@ -47,7 +47,7 @@ class JcoinWeb:
                           "optional": ["PlaceholderAPI", "ajLeaderboards", "Parkour"]}},
         {"id": "jcoin_admin", "title": "代币管理", "tier": "op", "area": "jcoin",
          "description": "代币名称、转账税率、修改玩家代币、任务标签和任务（条件、周期、奖励）",
-         "min_w": 4, "min_h": 5, "w": 7, "h": 7,
+         "min_w": 4, "min_h": 4, "w": 7, "h": 7,
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE]}},
     ]
 

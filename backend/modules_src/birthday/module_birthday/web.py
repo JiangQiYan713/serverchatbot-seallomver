@@ -26,10 +26,10 @@ class BirthdayWeb:
     widgets = [
         {"id": "birthday", "title": "生日", "tier": "player",
          "description": "设置自己的生日；生日当天网页特效和游戏内祝福，最近过生日的玩家",
-         "extras": ["op"], "min_w": 2, "min_h": 3, "w": 4, "h": 4, "dependencies": DEPENDENCIES},
+         "extras": ["op"], "min_w": 2, "min_h": 2, "w": 4, "h": 4, "dependencies": DEPENDENCIES},
         {"id": "birthdays", "title": "生日管理", "tier": "op", "area": "birthdays",
          "description": "修改所有玩家的生日、设置生日礼物（当天上线时在指定服务器执行命令）",
-         "extras": ["owner"], "min_w": 3, "min_h": 4, "w": 6, "h": 6, "dependencies": DEPENDENCIES},
+         "extras": ["owner"], "min_w": 3, "min_h": 3, "w": 6, "h": 6, "dependencies": DEPENDENCIES},
     ]
 
     def __init__(self, module: Any):

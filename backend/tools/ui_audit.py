@@ -151,7 +151,7 @@ async def run(args) -> int:
                 print(f"保存临时布局失败：{status} {data}", file=sys.stderr)
                 return 2
             sizes = [("desktop_min", (args.desktop_width, 900))]
-            if not args.try_columns:
+            if not (args.try_columns or args.try_rows):
                 sizes += [("phone390", (390, 800)), ("phone360", (360, 800))]
             for name, size in sizes:
                 errors.clear()
@@ -159,19 +159,22 @@ async def run(args) -> int:
                 await page.goto(args.base + "/#tab=uiaudit")
                 await page.reload()
                 await page.wait_for_timeout(args.wait * 1000)
-                if args.try_columns and name == "desktop_min":
+                if (args.try_columns or args.try_rows) and name == "desktop_min":
                     # 试一个更小的最小宽度：只在页面里把每个组件改成 N 格宽（保存的布局会被夹到现有最小宽度）
-                    await page.evaluate("""([n, tall]) => {
+                    await page.evaluate("""([n, tall, less]) => {
                         const cards = [...document.querySelectorAll('.board > .card')];
                         cards.forEach((c, i) => {
                           const m = c.style.gridColumn.match(/(\\d+) \\/ span (\\d+)/);
+                          const r = c.style.gridRow.match(/(\\d+) \\/ span (\\d+)/);
+                          const w = n || (m ? +m[2] : 3);     // 0: keep each widget's own width
+                          if (less && r) c.style.gridRow = `${r[1]} / span ${Math.max(1, +r[2] - less)}`;
                           if (tall) {   // each card alone in a 40-row band, so nothing overlaps
-                            c.style.gridColumn = `1 / span ${n}`; c.style.gridRow = `${1 + i * 40} / span 40`;
-                          } else if (m) c.style.gridColumn = `${m[1]} / span ${n}`;
+                            c.style.gridColumn = `1 / span ${w}`; c.style.gridRow = `${1 + i * 40} / span 40`;
+                          } else if (m) c.style.gridColumn = `${m[1]} / span ${w}`;
                         });
                         if (tall) document.querySelector('.board').style.setProperty('--rows', String(cards.length * 40));
                     }""",
-                                        [args.try_columns, args.tall])
+                                        [args.try_columns, args.tall, args.try_rows])
                     await page.wait_for_timeout(2000)
                 report[name] = await measure(page, ids)
                 report[f"{name}_errors"] = errors[:]
@@ -187,7 +190,10 @@ async def run(args) -> int:
     report["failed_requests"] = sorted(failed)
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     found = problems(report, ids)
-    what = f"电脑 {args.desktop_width} 宽、每个组件 {args.try_columns} 格宽" if args.try_columns else "电脑最小尺寸、手机 390 / 360 宽"
+    what = "电脑最小尺寸、手机 390 / 360 宽"
+    if args.try_columns or args.try_rows:
+        what = f"电脑 {args.desktop_width} 宽" + (f"、每个组件 {args.try_columns} 格宽" if args.try_columns else "") + \
+            (f"、比最小高度矮 {args.try_rows} 格" if args.try_rows else "")
     print(f"检查了 {len(ids)} 个组件（{what}），截图和 report.json 在 {out}/")
     for line in found:
         print(line)
@@ -209,6 +215,8 @@ def main() -> None:
     parser.add_argument("--out", default="audit")
     parser.add_argument("--try-columns", type=int, default=0, metavar="N",
                         help="只在电脑上检查，把每个组件改成 N 格宽（看能不能把最小宽度改成 N）")
+    parser.add_argument("--try-rows", type=int, default=0, metavar="N",
+                        help="只在电脑上检查，把每个组件改成比最小高度矮 N 格（看能不能把最小高度改小）")
     parser.add_argument("--tall", action="store_true", help="和 --try-columns 一起用：组件改得很高，截图里能看到全部内容")
     parser.add_argument("--desktop-width", type=int, default=1280, help="电脑窗口宽度（默认 1280）")
     parser.add_argument("--wait", type=int, default=9, help="每次打开页面后等组件加载的秒数")

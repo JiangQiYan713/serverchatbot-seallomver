@@ -27,7 +27,7 @@ class ExportWeb:
     static_dir = Path(__file__).resolve().parent / "web"
     widgets = [
         {"id": "export", "title": "数据导出", "tier": "player", "description": "打包下载自己的游戏数据（加密 zip）",
-         "min_w": 2, "min_h": 3, "w": 4, "h": 4,
+         "min_w": 2, "min_h": 2, "w": 4, "h": 4,
          "dependencies": {"modules": ["MCwebsite", "export", "MCserver"], "plugins": ["MatrixChatBridge"]}},
     ]
 

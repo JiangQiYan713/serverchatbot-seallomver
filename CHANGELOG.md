@@ -1,5 +1,20 @@
 # Changelog
 
+## Module minimum heights - 2026-12-25
+
+Pre-release modules only (shell stays 2.12.0-beta.19, plugin unchanged): module_MCwebsite 2.12.0-beta.7, module_birthday
+1.0.0-beta.4, module_export 1.0.0-beta.3, module_jcoin 1.7.0-beta.4, module_social 1.9.0-beta.5, module_coreprotect
+1.1.0-beta.4, module_FAWE 1.3.0-beta.4, module_perf 1.0.0-beta.2.
+
+- Every widget with a minimum height of 3 rows or more was checked one row lower on a 1024px desktop (the smallest
+  desktop cells); lowered where the main content or the main control still shows without scrolling:
+  3 → 2 rows: 账号信息, 网站状态, 生日, 数据导出, 代币, 隐私设置, 团队-贡献库记录;
+  4 → 3 rows: 生日管理, CoreProtect 记录, 结构文件管理, 服务器性能历史, 个人主页, 团队-主页, 团队-成员管理;
+  5 → 4 rows: 代币管理. Kept: widgets whose main button would scroll out of sight (password forms, 贡献, 升级, 查看记录表)
+  or whose main content would not show (CSS slots, the notice editor, inventories, chats, map, file and task lists).
+- `tools/ui_audit.py --try-rows N`: checks every widget N rows below its minimum height (desktop only, the size is
+  changed in the page only); `--try-columns 0` keeps each widget's own width.
+
 ## module_MCwebsite 2.12.0-beta.6 - 2026-12-25
 
 Pre-release (module only; shell stays 2.12.0-beta.19).

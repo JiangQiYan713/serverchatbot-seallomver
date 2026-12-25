@@ -33,7 +33,7 @@ WIDGETS: tuple[Widget, ...] = (
     Widget("sessions", "会话管理", "guest", description="退出当前账号、其它设备的登录、owner 提权",
            extras=("owner",), min_w=2, min_h=2, w=4, h=4),
     Widget("account", "账号信息", "player", description="UUID、Matrix 绑定、在线状态、变量",
-           min_w=2, min_h=3, w=4, h=5),
+           min_w=2, min_h=2, w=4, h=5),
     Widget("skin", "皮肤", "player", requires="SkinsRestorer",
            description="3D 皮肤预览（动作 / 旋转）、副本库、服务器皮肤库", extras=("op",), min_w=3, min_h=4, w=4, h=5),
     Widget("inventory", "我的背包", "player", description="背包、盔甲、副手、末影箱、潜影盒与 Slimefun 背包内容",
@@ -55,7 +55,7 @@ WIDGETS: tuple[Widget, ...] = (
            min_w=2, min_h=3, w=4, h=4),
     Widget("audit", "敏感操作记录", "op", description="全部敏感操作记录（owner 可以删除）",
            extras=("owner",), min_w=2, min_h=3, w=6, h=5),
-    Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=3, w=4, h=4),
+    Widget("site", "网站状态", "owner", description="会话、登录记录、HTTPS 证书", min_w=3, min_h=2, w=4, h=4),
 )
 BY_ID = {widget.id: widget for widget in WIDGETS}
 
