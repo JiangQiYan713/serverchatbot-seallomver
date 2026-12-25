@@ -86,16 +86,19 @@ export function server(data, { reload } = {}) {
   }
   box.append(el("div", { class: "big", text: String(data.total) }), el("p", { class: "muted", text: "全部服务器在线人数" }));
   const byId = new Map(data.servers.map((s) => [s.id, s]));
+  // 2.12.0-beta.6：组件窄时不显示“版本”一列，版本改在服务器名下面一行小字（sub2 是这份副本）
+  const sub2 = (node) => el("span", { class: "server-ver-sub muted small" }, node);
   const row = (s, name, indent) => el("tr", {}, el("td", { class: indent ? "sub-server" : "" }, name || s.name,
-      indent ? null : addressLine(s, reload)),
-    el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", {}, versionCell(s)));
-  const table = el("table", {}, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "在线" }), el("th", { text: "版本" })));
+      sub2(versionCell(s)), indent ? null : addressLine(s, reload)),
+    el("td", { class: "nowrap", text: s.reachable ? `${s.onlineCount} / ${s.maxPlayers}` : "无响应" }), el("td", { class: "server-ver" }, versionCell(s)));
+  const table = el("table", { class: "server-table" }, el("tr", {}, el("th", { text: "服务器" }), el("th", { text: "在线" }),
+    el("th", { class: "server-ver", text: "版本" })));
   for (const net of networks) {
     table.append(el("tr", { class: "network-row" },
       el("td", { title: net.software ? `${net.software} 代理` : "" }, net.name, " ", el("span", { class: "badge", text: "代理" }),
-        addressLine(net, reload)),
+        sub2(proxyVersionCell(net)), addressLine(net, reload)),
       el("td", { class: "nowrap", text: net.online ? String(net.onlineCount) : "代理离线" }),
-      el("td", {}, proxyVersionCell(net))));
+      el("td", { class: "server-ver" }, proxyVersionCell(net))));
     for (const sub of net.servers) {
       const own = sub.id && byId.get(sub.id);
       const state = subServerState(sub);
@@ -106,10 +109,11 @@ export function server(data, { reload } = {}) {
         table.append(line);
         byId.delete(sub.id);
       } else {
-        table.append(el("tr", {}, el("td", { class: "sub-server", text: sub.name }),
+        const status = () => el("span", { class: "status " + (state.warn ? "warn" : state.down ? "no" : "muted"), title: state.help,
+          text: state.text || "—" });
+        table.append(el("tr", {}, el("td", { class: "sub-server" }, sub.name, state.text ? sub2(status()) : null),
           el("td", { class: "nowrap", text: net.online && !state.down ? String(sub.onlineCount) : "—" }),
-          el("td", {}, el("span", { class: "status " + (state.warn ? "warn" : state.down ? "no" : "muted"), title: state.help,
-            text: state.text || "—" }))));
+          el("td", { class: "server-ver" }, status())));
       }
     }
   }

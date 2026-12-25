@@ -43,8 +43,10 @@ AUDIT = r"""
     if (text.length >= 4) {
       const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.4;
       // height of the text itself (a range), not of the box
-      const range = document.createRange(); range.selectNodeContents(e);
-      const rects = [...range.getClientRects()]; const tops = new Set(rects.map((q) => Math.round(q.top)));
+      // only the element's own text (a badge or icon inside, e.g. an unread count on a chip, is not a line)
+      const rects = [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).flatMap((n) => {
+        const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()]; });
+      const tops = new Set(rects.map((q) => Math.round(q.top)));
       const lines = tops.size;
       const chars = [...text].length;
       if (lines >= 3 && chars / lines < 6 && r.width < 140) out.narrow.push(`${desc(e)} ${lines}行/${Math.round(r.width)}px`);

@@ -720,6 +720,14 @@ table.audit td, table.audit th { font-size: 13px; }
 .network-row td { font-weight: 600; border-top: 1px solid var(--border); }
 td.sub-server { padding-left: 22px; position: relative; }
 td.sub-server::before { content: "└"; position: absolute; left: 8px; color: var(--muted); }
+/* 2.12.0-beta.6：组件窄时“版本”一列收到服务器名下面（一行小字），群组服那一行不再特别高 */
+.server-ver-sub { display: none; }
+@container card (max-width: 300px) {
+  .server-table th.server-ver, .server-table td.server-ver { display: none; }
+  .server-table .server-ver-sub { display: block; font-weight: normal; }
+  .server-table .server-ver-sub .version-cell { display: inline; }
+  .server-table .server-ver-sub .version-cell > span + span::before { content: " · "; }
+}
 
 .code-editor { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--code-bg);
   color: var(--code-text); font: 13px/1.5 var(--code-font); width: 100%; --code-gutter: calc(var(--code-digits, 2) * 1ch + 18px); }

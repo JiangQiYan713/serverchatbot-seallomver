@@ -1,5 +1,14 @@
 # Changelog
 
+## module_MCwebsite 2.12.0-beta.6 - 2026-12-25
+
+Pre-release (module only; shell stays 2.12.0-beta.19).
+
+- 服务器概况: in a widget narrower than 300px the 版本 column folds under the server name as one small line (the proxy's
+  client range · software; a sub-server's status), so the 群组服 row is no longer tall and the table no longer cut.
+- `tools/ui_audit.py`: the “a character per line” check counts only an element's own text (no false alarm on a chip
+  with an unread badge).
+
 ## 2.12.0-beta.19 - 2026-12-25
 
 Pre-release. Shell 2.12.0-beta.19 (`tools/ui_audit.py --try-columns`, translations), plugin code unchanged (Paper as
