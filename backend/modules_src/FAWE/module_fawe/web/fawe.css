@@ -1,5 +1,7 @@
 /* module_FAWE：结构文件库、结构文件管理、3D 预览 */
-.fawe-table td.fawe-name { overflow-wrap: anywhere; }
+.fawe-table td.fawe-name { overflow-wrap: anywhere; min-width: 7em; }
+/* 2.12.0-beta.17：窄组件里修改时间可以换成两行（日期 / 时间），文件名不会被挤成一字一行 */
+@container card (max-width: 520px) { .fawe-table td.nowrap.muted { white-space: normal; min-width: 6em; } }
 .fawe-actions { white-space: nowrap; text-align: right; }
 .fawe-actions > * { margin-left: 4px; }
 .fawe-quota { display: grid; gap: 4px; margin: 6px 0 10px; }

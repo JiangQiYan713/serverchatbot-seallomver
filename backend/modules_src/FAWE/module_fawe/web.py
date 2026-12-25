@@ -79,11 +79,11 @@ class FaweWeb:
     widgets = [
         {"id": "fawe_files", "title": "结构文件库", "tier": "player", "extras": ["owner"],
          "description": "FastAsyncWorldEdit 的结构文件（schem）：上传到自己的文件夹、下载、删除、3D 预览（owner 可以查看所有玩家的文件库）",
-         "min_w": 4, "min_h": 4, "w": 6, "h": 6,
+         "min_w": 3, "min_h": 4, "w": 6, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "FAWE", "MCserver"], "plugins": [_BRIDGE, "FastAsyncWorldEdit"]}},
         {"id": "fawe_admin", "title": "结构文件管理", "tier": "op", "extras": ["owner"],
          "description": "各服务器的 FAWE 设置和限额、网页上传限额（owner）、可疑上传的安全提醒",
-         "min_w": 4, "min_h": 4, "w": 6, "h": 6,
+         "min_w": 3, "min_h": 4, "w": 6, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "FAWE", "MCserver"], "plugins": [_BRIDGE, "FastAsyncWorldEdit"]}},
     ]
 

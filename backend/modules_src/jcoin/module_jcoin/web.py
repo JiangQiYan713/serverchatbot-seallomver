@@ -42,12 +42,12 @@ class JcoinWeb:
          "min_w": 3, "min_h": 3, "w": 4, "h": 5,
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE, "PlaceholderAPI"]}},
         {"id": "jcoin_tasks", "title": "任务", "tier": "player", "description": "代币任务：进度、自动完成、完成历史（按标签筛选）",
-         "min_w": 4, "min_h": 4, "w": 5, "h": 6,
+         "min_w": 3, "min_h": 4, "w": 5, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "jcoin", "MCserver"], "plugins": [_BRIDGE],
                           "optional": ["PlaceholderAPI", "ajLeaderboards", "Parkour"]}},
         {"id": "jcoin_admin", "title": "代币管理", "tier": "op", "area": "jcoin",
          "description": "代币名称、转账税率、修改玩家代币、任务标签和任务（条件、周期、奖励）",
-         "min_w": 5, "min_h": 5, "w": 7, "h": 7,
+         "min_w": 4, "min_h": 5, "w": 7, "h": 7,
          "dependencies": {"modules": ["MCwebsite", "jcoin"], "optional": ["MCserver", _BRIDGE]}},
     ]
 

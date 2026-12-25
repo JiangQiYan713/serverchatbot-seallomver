@@ -28,3 +28,5 @@
 .cp-rolled td { opacity: .55; text-decoration: line-through; }
 .cp-pages { display: flex; gap: 6px; margin-top: 6px; }
 @media (max-width: 600px) { .cp-label { width: 100%; } .cp-quick { margin-left: 0; } }
+/* 窄组件：标签单独一行在上面，输入框占满整行 */
+@container card (max-width: 560px) { .cp-label { width: 100%; } .cp-quick { margin-left: 0; } .cp-row input[type=text], .cp-token-box { flex-basis: 100%; } }

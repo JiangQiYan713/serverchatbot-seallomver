@@ -5,6 +5,13 @@
 import { api, el, errorDialog } from "/assets/js/core.js";
 import { subServerState } from "/assets/js/widgets/basic.js";
 
+let stylesheet = null;
+function ensureStyle() {
+  if (stylesheet) return;
+  stylesheet = el("link", { rel: "stylesheet", href: "/ext/plugins/plugins.css" });
+  document.head.append(stylesheet);
+}
+
 const STATUS = {
   latest: ["最新", "yes"], outdated: ["有更新", "warn"], newer: ["比发布版新", "muted"], different: ["版本不同", "muted"],
   // 本项目插件：新版本只是跟着外壳升版本号，插件代码没变（2.7.2）
@@ -71,6 +78,7 @@ function entries(data) {
 }
 
 export function renderPlugins(data, { reload }) {
+  ensureStyle();
   const box = el("div", { class: "plugins" });
   const counts = { all: 0, required: 0, optional: 0, unrelated: 0 };
   for (const server of data.servers) for (const p of server.plugins) { counts.all++; counts[p.category]++; }
@@ -154,17 +162,21 @@ function serverSection(server, data, reload, item) {
   if (server.missingRequired && server.missingRequired.length) {
     box.append(el("p", { class: "error", text: `缺少或未启用网页必选插件：${server.missingRequired.join("、")}` }));
   }
+  // 窄组件（CSS 容器查询）：版本并到插件名下面，“网页”分类并到状态下面，表格只剩三列
   const table = el("table", { class: "plugin-table" }, el("tr", {},
-    el("th", { text: "插件" }), el("th", { text: "版本" }), el("th", { text: "状态" }), el("th", { text: "网页" }), el("th", { text: "最新版本" })));
+    el("th", { text: "插件" }), el("th", { class: "plugin-wide", text: "版本" }), el("th", { text: "状态" }), el("th", { class: "plugin-wide", text: "网页" }), el("th", { text: "最新版本" })));
   const rows = server.plugins.filter((p) => filter === "all" || p.category === filter);
   for (const plugin of rows) {
+    const category = () => el("span", { class: "badge cat-" + plugin.category, title: plugin.use || "", text: data.categories[plugin.category] });
+    const sub = category(); sub.classList.add("plugin-sub");
     table.append(el("tr", { class: plugin.enabled ? "" : "disabled" },
       el("td", { title: plugin.description || "" }, plugin.website
         ? el("a", { href: plugin.website, target: "_blank", rel: "noopener noreferrer", text: plugin.name })
-        : el("span", { text: plugin.name })),
-      el("td", { class: "nowrap", text: plugin.version || "—" }),
-      el("td", {}, el("span", { class: "status " + (plugin.enabled ? "yes" : "no"), text: plugin.enabled ? "已启用" : "未启用" })),
-      el("td", {}, el("span", { class: "badge cat-" + plugin.category, title: plugin.use || "", text: data.categories[plugin.category] })),
+        : el("span", { text: plugin.name }),
+      el("span", { class: "plugin-sub muted small nowrap", text: plugin.version || "—" })),
+      el("td", { class: "nowrap plugin-wide", text: plugin.version || "—" }),
+      el("td", {}, el("span", { class: "status " + (plugin.enabled ? "yes" : "no"), text: plugin.enabled ? "已启用" : "未启用" }), sub),
+      el("td", { class: "plugin-wide" }, category()),
       el("td", {}, latestCell(plugin, server, reload, data.checkLatest && !server.error))));
   }
   box.append(rows.length ? table : el("p", { class: "muted", text: "没有符合筛选的插件。" }));

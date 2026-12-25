@@ -29,7 +29,7 @@ class BirthdayWeb:
          "extras": ["op"], "min_w": 3, "min_h": 3, "w": 4, "h": 4, "dependencies": DEPENDENCIES},
         {"id": "birthdays", "title": "生日管理", "tier": "op", "area": "birthdays",
          "description": "修改所有玩家的生日、设置生日礼物（当天上线时在指定服务器执行命令）",
-         "extras": ["owner"], "min_w": 4, "min_h": 4, "w": 6, "h": 6, "dependencies": DEPENDENCIES},
+         "extras": ["owner"], "min_w": 3, "min_h": 4, "w": 6, "h": 6, "dependencies": DEPENDENCIES},
     ]
 
     def __init__(self, module: Any):

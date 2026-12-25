@@ -1,0 +1,8 @@
+/* 插件检测（module_plugins 1.0.0-beta.2）：窄组件里版本并到插件名下面、“网页”分类并到状态下面，表格只剩三列
+   （按组件宽度判断，需要 module_MCwebsite 2.12.0-beta.3 的组件容器；更旧的网页照常显示五列） */
+.plugin-table .plugin-sub { display: none; }
+@container card (max-width: 560px) {
+  .plugin-table .plugin-wide { display: none; }
+  .plugin-table .plugin-sub { display: block; margin-top: 2px; }
+  .plugin-table .plugin-sub.badge { display: inline-block; }
+}

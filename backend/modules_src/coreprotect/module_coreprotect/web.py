@@ -65,7 +65,7 @@ class CoreProtectWeb:
     widgets = [
         {"id": "coreprotect_lookup", "title": "CoreProtect 记录", "tier": "op", "extras": ["owner"],
          "description": "按时间、玩家、方块、坐标半径查询 CoreProtect 的方块记录，按同样的条件回滚 / 恢复（需要 coreprotect.* 权限）",
-         "min_w": 4, "min_h": 4, "w": 8, "h": 7,
+         "min_w": 3, "min_h": 4, "w": 8, "h": 7,
          "dependencies": {"modules": ["MCwebsite", "coreprotect", "MCserver"], "plugins": ["MatrixChatBridge", "CoreProtect"]}},
     ]
 

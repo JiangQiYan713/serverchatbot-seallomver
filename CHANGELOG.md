@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.12.0-beta.17 - 2026-12-25
+
+Pre-release. Shell 2.12.0-beta.17 (translations), plugin code unchanged (Paper as 2.12.0-beta.16, proxy as
+2.12.0-beta.4). Widget layout review on phones and at the smallest widget sizes: module_MCwebsite 2.12.0-beta.3,
+module_plugins 1.0.0-beta.2, module_FAWE 1.3.0-beta.2, module_jcoin 1.7.0-beta.3, module_social 1.9.0-beta.2,
+module_birthday 1.0.0-beta.2, module_coreprotect 1.1.0-beta.2, module_resourcepack 1.0.0-beta.2.
+
+- module_MCwebsite 2.12.0-beta.3: a widget body is a CSS container (`card`), so widgets can lay out by their own
+  width, not the screen's. Badges and statuses in tables never wrap a character per line; checkbox labels wrap
+  instead of running out of a narrow widget; tables in a widget narrower than 520px scroll inside themselves; grids
+  with a minimum column width (排行榜, CSS 公共库, 设计面板…) no longer push a 360px phone sideways; 插件检测 shows the
+  server list above the plugins in narrow widgets. The top bar scrolls away on phones (wrapped in three rows it took a
+  fifth of the screen). 用户反馈: the version list is a one-line summary that opens on click (open by itself when a
+  module failed to start). 账号信息: each server is one line (online / last seen) that opens on click (open when online
+  or the only one); the note about offline placeholders appears once.
+- module_plugins 1.0.0-beta.2: in a narrow widget the version goes under the plugin name and the web category under
+  the status (three columns instead of five); own stylesheet, so it works with older module_MCwebsite as before.
+- Smaller minimum widths (3 columns): 任务, 个人主页, 公共频道, 团队-主页 / 频道 / 成员管理 / 管理, 生日管理, 结构文件库,
+  结构文件管理, CoreProtect 记录, 材质包托管; 代币管理 5 → 4. Checked at 3 columns: no overflow.
+- module_FAWE 1.3.0-beta.2: file names keep at least 7em in the file table, the date may take two lines in a narrow
+  widget. module_coreprotect 1.1.0-beta.2: in a narrow widget each label sits above its field.
+
 ## 2.12.0-beta.16 - 2026-12-25
 
 Pre-release. Shell and Paper plugin 2.12.0-beta.16 (proxy plugin unchanged as 2.12.0-beta.4), module_coreprotect

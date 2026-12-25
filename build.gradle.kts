@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "2.12.0-beta.16"
+version = "2.12.0-beta.17"
 
 repositories {
     mavenCentral()

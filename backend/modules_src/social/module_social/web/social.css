@@ -188,7 +188,7 @@ dialog.social-profile-dialog { background: transparent; border: 0; box-shadow: n
 .social-md-var { font-weight: 600; }
 .social-md-token { color: var(--accent); }
 .social-md-inventory { margin: 6px 0; }
-.social-md-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
+.social-md-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; }
 .social-md-editor { width: 100%; font-family: var(--code-font); min-height: 320px; }
 .social-md-preview { border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 60vh; overflow: auto; }
 .social-profile-head { align-items: center; }
@@ -251,7 +251,7 @@ dialog h3 + p.muted.small { margin-top: 2px; }
 label.button { display: inline-flex; align-items: center; cursor: pointer; }
 label.button input[type=file] { display: none; }
 .social-team-admin label.wide { display: grid; gap: 2px; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 6px 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; margin: 6px 0; }
 .form-grid label { display: grid; gap: 2px; font-size: 13px; }
 .form-grid label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: normal; align-self: end; }
 .form-grid label.check > input[type=checkbox] { width: auto; min-width: 0; flex: none; margin: 0; }

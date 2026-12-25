@@ -167,9 +167,15 @@ export function account(data) {
     // 其它模块加的行（例如 jcoin 的代币余额）
     ...(data.extra || []).map((row) => [row.label, row.value]),
   ]));
-  for (const s of data.servers) {
-    const section = el("section", { class: "server-block" }, el("h3", {}, s.name,
-      s.op ? el("span", { class: "badge op", title: "你在这台服务器的 ops.json 里", text: "OP", style: "margin-left:6px" }) : null));
+  // 2.12.0-beta.17：每台服务器折叠成一行概述（在线状态），点开看详情；在线的、或只有一台时默认展开。
+  // “你不在线”的说明只在最后写一次
+  const offlineNotes = new Set();
+  data.servers.forEach((s) => {
+    const status = s.error ? "读取失败" : !s.found ? "没进过" : s.online ? `在线${s.world ? `（${s.world}）` : ""}` : `离线 · 最近 ${time(s.lastPlayed)}`;
+    const section = el("details", { class: "server-block", open: data.servers.length === 1 || s.online || s.error ? "" : null },
+      el("summary", {}, el("strong", { text: s.name }),
+        s.op ? el("span", { class: "badge op", title: "你在这台服务器的 ops.json 里", text: "OP" }) : null,
+        el("span", { class: s.error ? "error small" : "muted small", text: status })));
     if (s.error) {
       section.append(el("p", { class: "error", text: s.error }));
     } else if (!s.found) {
@@ -185,13 +191,14 @@ export function account(data) {
       for (const [key, value] of Object.entries(s.placeholders || {})) pairs.push([key, value]);
       section.append(kv(pairs));
       if (!s.online) {
-        section.append(el("p", { class: "muted small", text: s.placeholderSource === "papi+openinv"
-          ? "你不在线：变量由 PlaceholderAPI 解析（部分借助 OpenInv 读取存档）；解析不了的显示原文。"
-          : "你不在线：变量由 PlaceholderAPI 按离线玩家解析（与 /papi parse 相同）；解析不了的显示原文。" }));
+        offlineNotes.add(s.placeholderSource === "papi+openinv"
+          ? "你不在线时，变量由 PlaceholderAPI 解析（部分借助 OpenInv 读取存档）；解析不了的显示原文。"
+          : "你不在线时，变量由 PlaceholderAPI 按离线玩家解析（与 /papi parse 相同）；解析不了的显示原文。");
       }
     }
     box.append(section);
-  }
+  });
+  for (const note of offlineNotes) box.append(el("p", { class: "muted small", text: note }));
   return box;
 }
 

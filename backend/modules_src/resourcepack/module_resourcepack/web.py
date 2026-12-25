@@ -28,7 +28,7 @@ class PackWeb:
     widgets = [
         {"id": "resourcepack_hosting", "title": "材质包托管", "tier": "owner",
          "description": "上传资源包 zip（可以多个，按文件夹分类）：sha1、下载直链、server.properties 的写法，一键复制",
-         "min_w": 4, "min_h": 4, "w": 8, "h": 6,
+         "min_w": 3, "min_h": 4, "w": 8, "h": 6,
          "dependencies": {"modules": ["MCwebsite", "resourcepack"], "plugins": []}},
     ]
 

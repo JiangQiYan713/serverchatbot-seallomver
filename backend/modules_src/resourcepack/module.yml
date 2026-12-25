@@ -1,6 +1,6 @@
 # module_resourcepack：材质包托管（只有 owner 能用）：上传 zip，算 sha1，给出下载直链和 server.properties 的写法
 name: resourcepack
-version: 1.0.0-beta.1
+version: 1.0.0-beta.2
 api: 1
 # 通过测试的最早外壳版本（更早的外壳会拒绝加载）
 min_shell: 2.12.0-beta.9
