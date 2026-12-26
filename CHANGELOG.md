@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.12.0-beta.20 - 2026-12-26
+
+Pre-release. Shell 2.12.0-beta.20, plugin code unchanged (Paper as 2.12.0-beta.16, proxy as 2.12.0-beta.4); no module
+changes. Brings `tools/ui_audit.py` as used for the module_MCwebsite 2.12.0-beta.6 / beta.7 releases: `--try-rows N`
+(every widget N rows below its minimum height), `--try-columns 0` (keep each widget's width), and the “a character per
+line” check counting only an element's own text.
+
 ## Module minimum heights - 2026-12-25
 
 Pre-release modules only (shell stays 2.12.0-beta.19, plugin unchanged): module_MCwebsite 2.12.0-beta.7, module_birthday
