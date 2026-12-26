@@ -25,7 +25,7 @@ from .store import CATEGORIES
 
 _NAME = re.compile(r"[^\x00-\x1f\x7f<>]{2,32}")
 SLOTS = (1, 2, 3)
-_SOURCE = re.compile(r"public:\d{1,9}|builtin:(auto|light|dark)")
+_SOURCE = re.compile(r"public:\d{1,9}|builtin:[a-z]{1,16}")
 
 
 class CssRoutes:
@@ -190,7 +190,9 @@ class CssRoutes:
         if not _SOURCE.fullmatch(source):
             raise ApiError(400, "来源无效")
         if source.startswith("builtin:"):
-            builtin = BUILTINS[source[8:]]
+            builtin = BUILTINS.get(source[8:])
+            if builtin is None:
+                raise ApiError(400, "来源无效")
             return builtin["css"], builtin["name"]
         if not self.options.css_library:
             raise ApiError(404, "本站未开放公共 CSS 库")
@@ -271,7 +273,7 @@ class CssRoutes:
                             headers={"Content-Disposition": "attachment; filename*=UTF-8''example.css"})
 
     async def load_css_slot(self, request: web.Request) -> web.StreamResponse:
-        """{"from": "public:<id>" | "builtin:auto|light|dark"}: overwrites the slot."""
+        """{"from": "public:<id>" | "builtin:<key>"}: overwrites the slot."""
         session = await self._refresh_role(self._css_session(request))
         slot = self._slot(request)
         source = str((await self._json(request)).get("from", ""))

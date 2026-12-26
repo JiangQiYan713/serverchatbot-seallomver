@@ -1,5 +1,15 @@
 # Changelog
 
+## module_MCwebsite 2.12.0-beta.9 - 2026-12-26
+
+Pre-release (module only; shell stays 2.12.0-beta.20 — the translations of the new names come with the next shell).
+
+- Six more built-in looks in the public CSS library, generated from the variable list like 浅色 / 深色 with some
+  values changed: 草地 (light green), 海洋 (teal), 纸张 (cream paper), 高对比 (black on white, strong borders),
+  下界 (dark red / lava orange) and 末地 (dark purple). Text colours keep a 4.5:1 contrast on cards and white button
+  text on the accent (a test checks this).
+- Loading a built-in look accepts any built-in key (`builtin:<key>`); an unknown key still answers 400.
+
 ## module_MCwebsite 2.12.0-beta.8 - 2026-12-26
 
 Pre-release (module only; shell stays 2.12.0-beta.20).

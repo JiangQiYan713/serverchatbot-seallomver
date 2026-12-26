@@ -1,5 +1,5 @@
 // 自定义 CSS：我的 CSS 是 3 个槽位（编辑、下载、启用、请求上传、清空），启用中的槽位按钮变灰；
-// 启用空槽位 = 网页默认外观。示例 CSS 只能下载。公共 CSS 库（含内置的 跟随系统 / 浅色 / 深色）
+// 启用空槽位 = 网页默认外观。示例 CSS 只能下载。公共 CSS 库（含网站内置的外观）
 // 点按钮才在弹窗里加载（列表 / 平铺），不能直接编辑或使用：预览后“加载”到某个槽位（覆盖原内容）。
 // 每个“预览”按钮用它自己那份 CSS 画（Shadow DOM，不受当前外观影响）。CSS 开头的 @mcweb-css { … } 是
 // 可追溯信息（版本等）；从公共库加载的槽位有新版本时可以更新、忽略这次或不再提醒。“信息”：版本、检查结果，
@@ -435,7 +435,7 @@ export function renderCss(data) {
   }
   function openLibrary() {
     const view = openDialog("公共 CSS 库", { wide: "xl", onClose: () => { libraryBox = null; } });
-    view.tools.append(el("p", { class: "muted small", text: "公共库里的 CSS 不能直接使用：先预览（每个预览按钮就是那份 CSS 的样子），满意后“加载”到自己的槽位。跟随系统 / 浅色 / 深色 是网站内置的外观。" }));
+    view.tools.append(el("p", { class: "muted small", text: "公共库里的 CSS 不能直接使用：先预览（每个预览按钮就是那份 CSS 的样子），满意后“加载”到自己的槽位。带“内置”标记的是网站自带的外观（跟随系统、浅色、深色，以及草地、海洋、纸张、高对比、下界、末地）。" }));
     libraryBox = el("div");
     view.body.append(libraryBox);
     drawLibrary();

@@ -1,4 +1,5 @@
-"""The three built-in appearances of the public CSS library (跟随系统 / 浅色 / 深色).
+"""The built-in appearances of the public CSS library: 跟随系统 / 浅色 / 深色, and themed looks
+(草地 海洋 纸张 高对比 下界 末地, 2.12.0-beta.9) that change some variables of the light or dark one.
 
 They replace the theme choice that used to sit in 网页风格设计: a player loads
 one into a slot of their own CSS and may change it there. The selector
@@ -134,14 +135,17 @@ ADDED: dict[str, tuple[str, ...]] = {
 }
 
 
-def declarations(dark: bool, indent: str = "  ", comments: bool = False) -> str:
-    """Every variable as ``--name: value;`` lines, grouped, for a light or dark look."""
+def declarations(dark: bool, indent: str = "  ", comments: bool = False,
+                 overrides: dict[str, str] | None = None) -> str:
+    """Every variable as ``--name: value;`` lines, grouped, for a light or dark look
+    (``overrides``: other values for some variables, for the themed looks)."""
     lines, group = [], ""
     for section, name, light, dark_value, note in VARIABLES:
         if section != group:
             group = section
             lines.append(f"{indent}/* {section} */")
         value = dark_value if dark and dark_value is not None else light
+        value = (overrides or {}).get(name, value)
         lines.append(f"{indent}{name}: {value};" + (f"  /* {note} */" if comments else ""))
     lines.append(f"{indent}color-scheme: {'dark' if dark else 'light'};")
     return "\n".join(lines)
@@ -182,6 +186,63 @@ BUILTINS: dict[str, dict[str, str]] = {
         "css": _look("深色", "深色：总是深色，不管系统设置", f":root[data-theme] {{\n{declarations(True)}\n}}\n"),
     },
 }
+
+
+# Themed looks: (key, name, category, description, dark base, values that differ from it).
+# Text colours keep a 4.5:1 contrast on --card (white on --accent too); the dark ones use
+# --link for text in the accent's hue.
+THEMED: list[tuple[str, str, str, str, bool, dict[str, str]]] = [
+    ("grass", "草地", "light", "浅绿色的草地和泥土色调", False, {
+        "--bg": "#eef3e8", "--card": "#fbfdf8", "--text": "#1e2a16", "--muted": "#566450", "--border": "#d3dec8",
+        "--accent": "#2e7a1f", "--danger": "#c62828", "--ok": "#2e7a1f", "--warn": "#9a5800",
+        "--card-shadow": "0 1px 2px rgb(30 60 20 / .06), 0 1px 3px rgb(30 60 20 / .08)",
+        "--grid-line": "rgb(46 122 31 / .25)", "--chart-1": "#2e7a1f", "--chart-3": "#8a5a2b",
+        "--skin-bg": "#6d8f5a", "--radius": "10px",
+    }),
+    ("ocean", "海洋", "light", "清爽的蓝绿色，像浅海", False, {
+        "--bg": "#eaf3f6", "--card": "#ffffff", "--text": "#10252c", "--muted": "#4b646c", "--border": "#d0e1e7",
+        "--accent": "#0e7490", "--danger": "#c2253a", "--warn": "#a15c07",
+        "--card-shadow": "0 1px 2px rgb(14 60 80 / .05), 0 2px 6px rgb(14 60 80 / .07)",
+        "--grid-line": "rgb(14 116 144 / .25)", "--chart-1": "#0e7490", "--chart-2": "#f97316",
+        "--skin-bg": "#1d4e5f",
+    }),
+    ("paper", "纸张", "light", "米黄色纸张，长时间阅读不刺眼", False, {
+        "--bg": "#f4efe4", "--card": "#fbf8f1", "--text": "#2b2622", "--muted": "#6b6158", "--border": "#e3dbcb",
+        "--accent": "#9a4f1c", "--danger": "#b42318", "--ok": "#3f7a1f", "--warn": "#975a00",
+        "--card-shadow": "0 1px 2px rgb(80 60 30 / .06)", "--inline-code-bg": "#efe7d6",
+        "--grid-line": "rgb(154 79 28 / .22)", "--chart-1": "#9a4f1c", "--chart-2": "#2f6f8f",
+        "--skin-bg": "#5a4a3a",
+    }),
+    ("contrast", "高对比", "light", "黑白高对比、粗边框，适合视力不好或强光下使用", False, {
+        "--bg": "#ffffff", "--card": "#ffffff", "--text": "#000000", "--muted": "#30363d", "--border": "#57606a",
+        "--accent": "#0033b3", "--danger": "#a40e26", "--ok": "#0b6b2c", "--warn": "#7a4100",
+        "--input-border": "#000000", "--card-shadow": "none", "--topbar-bg": "#ffffff",
+        "--social-mine": "#dbe4ff", "--social-game": "#eeeeee", "--social-web-name": "#0033b3",
+        "--grid-line": "rgb(0 0 0 / .35)", "--chart-1": "#0033b3", "--chart-2": "#b34700", "--chart-3": "#0b6b2c",
+        "--chart-4": "#6b21a8", "--pin": "#7a4100", "--pin-border": "#7a4100",
+    }),
+    ("nether", "下界", "dark", "暗红与熔岩橙的深色外观", True, {
+        "--bg": "#140a09", "--card": "#21110f", "--text": "#f3e7e3", "--muted": "#bba49d", "--border": "#42251f",
+        "--accent": "#c2410c", "--link": "#fdba74", "--danger": "#f87171", "--ok": "#4ade80", "--warn": "#fbbf24",
+        "--card-shadow": "0 1px 2px rgb(0 0 0 / .5)", "--grid-line": "rgb(253 186 116 / .25)",
+        "--chart-1": "#fb923c", "--chart-2": "#facc15", "--skin-bg": "#2a0f0c",
+        "--social-packet": "#d9381e",
+    }),
+    ("end", "末地", "dark", "深紫色夜空的深色外观", True, {
+        "--bg": "#0d0b17", "--card": "#17142a", "--text": "#ece8f7", "--muted": "#aaa2c6", "--border": "#302a4c",
+        "--accent": "#7c4ddb", "--link": "#c4b5fd", "--danger": "#f47174", "--ok": "#4ade80", "--warn": "#facc15",
+        "--card-shadow": "0 1px 2px rgb(0 0 0 / .5), 0 0 0 1px rgb(124 77 219 / .06)",
+        "--grid-line": "rgb(196 181 253 / .28)", "--chart-1": "#c4b5fd", "--chart-4": "#f0abfc",
+        "--skin-bg": "#120f22", "--birthday-banner-text": "#2a1440",
+    }),
+]
+
+for _key, _name, _category, _description, _dark, _values in THEMED:
+    BUILTINS[_key] = {
+        "name": _name, "category": _category, "description": _description,
+        "css": _look(_name, f"{_name}：{_description}",
+                     f":root[data-theme] {{\n{declarations(_dark, overrides=_values)}\n}}\n"),
+    }
 
 
 def builtin_entry(key: str) -> dict:

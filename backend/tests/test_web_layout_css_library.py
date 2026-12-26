@@ -163,8 +163,8 @@ class Website140Test(WebsiteTest):
         alex = self.client()
         await self.login("opal", "pw-opal", session=alex)
         _, library, _ = await self.call("GET", "/api/css/library?category=dark", session=alex)
-        self.assertEqual(["深色", "海蓝"], [e["name"] for e in library["entries"]])
-        self.assertTrue(library["entries"][1]["canEdit"])  # OP
+        self.assertEqual(["深色", "下界", "末地", "海蓝"], [e["name"] for e in library["entries"]])
+        self.assertTrue(library["entries"][3]["canEdit"])  # OP
         # the library is not used directly: loaded into a slot, then that slot is enabled
         status, state, _ = await self.call("POST", "/api/css/slots/2/load", {"from": f"public:{published['id']}"}, session=alex)
         self.assertEqual(200, status, state)

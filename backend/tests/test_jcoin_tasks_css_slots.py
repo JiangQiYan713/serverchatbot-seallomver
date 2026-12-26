@@ -155,7 +155,8 @@ class Website153Test(WebsiteTest):
         self.assertTrue(state["slots"][0]["css"].startswith("/* 深色"))   # the old theme sits under it
         self.assertTrue(state["slots"][1]["empty"])
         _, lib, _ = await self.call("GET", "/api/css/library")
-        self.assertEqual(["跟随系统", "浅色", "深色"], [e["name"] for e in lib["entries"] if e["builtin"]])
+        self.assertEqual(["跟随系统", "浅色", "深色", "草地", "海洋", "纸张", "高对比", "下界", "末地"],
+                         [e["name"] for e in lib["entries"] if e["builtin"]])
         _, state, _ = await self.call("POST", "/api/css/slots/2/load", {"from": "builtin:light"})
         self.assertEqual("内置 · 浅色", state["slots"][1]["sourceName"])
         self.assertEqual(400, (await self.call("POST", "/api/css/slots/2/load", {"from": "builtin:pink"}))[0])

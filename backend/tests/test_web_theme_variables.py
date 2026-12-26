@@ -11,7 +11,7 @@ from pathlib import Path
 
 import tests.support  # noqa: F401 - puts the module sources on sys.path
 from module_birthday.days import relative_day
-from module_mcwebsite.css.builtin import BUILTINS, REVISION, VARIABLES, declarations
+from module_mcwebsite.css.builtin import BUILTINS, REVISION, THEMED, VARIABLES, declarations
 from module_social.profile_css import profile_css
 from module_social.rich import export_html
 
@@ -40,6 +40,28 @@ class PureTest(unittest.TestCase):
             for name in names:
                 self.assertIn(f"{name}:", look["css"], f"{key} {name}")
         self.assertIn("color-mix(in srgb, var(--card) 60%, var(--bg))", declarations(True))
+
+    def test_themed_looks_are_readable(self) -> None:
+        def lum(colour: str) -> float:
+            parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        def ratio(a: str, b: str) -> float:
+            high, low = sorted((lum(a), lum(b)), reverse=True)
+            return (high + 0.05) / (low + 0.05)
+
+        names = {name for _, name, *_ in VARIABLES}
+        for key, _name, category, _desc, dark, own in THEMED:
+            self.assertEqual(set(), set(own) - names, key)              # no typos
+            values = {name: (d if dark and d is not None else light) for _, name, light, d, _ in VARIABLES} | own
+            self.assertEqual("dark" if dark else "light", category, key)
+            text_colour = values["--link"] if dark else values["--accent"]
+            for name in ("--text", "--muted", "--danger", "--ok", "--warn"):
+                self.assertGreaterEqual(ratio(values[name], values["--card"]), 4.5, f"{key} {name}")
+            self.assertGreaterEqual(ratio(text_colour, values["--card"]), 4.5, f"{key} link")
+            self.assertGreaterEqual(ratio("#ffffff", values["--accent"]), 4.5, f"{key} button text")
+            self.assertIn(f"color-scheme: {'dark' if dark else 'light'};", BUILTINS[key]["css"])
 
     def test_dark_values_are_safe_under_an_old_light_slot(self) -> None:
         base = {"--bg", "--card", "--text", "--muted", "--border", "--accent"}
