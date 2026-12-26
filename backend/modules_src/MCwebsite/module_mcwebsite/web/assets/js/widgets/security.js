@@ -119,7 +119,7 @@ export function renderAudit(data) {
     if (!data.canDelete) return;
     const before = el("input", { type: "date", "aria-label": "日期" });
     const after = () => { view.reload(); load(); };
-    view.foot.append(el("div", { class: "row gap wrap" },
+    view.foot.append(el("div", { class: "row gap wrap audit-delete" },
       el("button", { type: "button", class: "ghost danger", text: "删除选中", onclick: async () => {
         const ids = [...view.body.querySelectorAll("input[type=checkbox]:checked")].map((i) => Number(i.value));
         if (!ids.length || !(await confirmDialog("删除记录", `删除 ${ids.length} 条敏感操作记录？此操作也会被记录。`, { ok: "删除", danger: true }))) return;

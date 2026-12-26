@@ -16,8 +16,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-REVISION = 3
-UPDATED = 1797638400   # 2026-12-18, when revision 3 was written (shown with the update offer)
+REVISION = 4
+UPDATED = 1798243200   # 2026-12-26, when revision 4 was written (shown with the update offer)
 
 # (group, variable, light, dark, explanation); dark None = same as light.
 # A dark value is either one of the base colours (--bg --card --text --muted --border, the
@@ -25,29 +25,29 @@ UPDATED = 1797638400   # 2026-12-18, when revision 3 was written (shown with the
 # values when the system is dark, also under a player's own CSS that only sets the base
 # colours (e.g. a copy of the first built-in looks), which must not get dark input boxes.
 VARIABLES: list[tuple[str, str, str, str | None, str]] = [
-    ("基础颜色", "--bg", "#f4f5f7", "#111317", "页面背景"),
-    ("基础颜色", "--card", "#ffffff", "#1b1e24", "组件卡片、弹窗背景"),
-    ("基础颜色", "--text", "#1d2129", "#e6e8eb", "文字"),
-    ("基础颜色", "--muted", "#6b7280", "#9aa1ab", "次要文字（说明、时间等）"),
-    ("基础颜色", "--border", "#e3e5e8", "#2b3038", "边框、分隔线"),
-    ("基础颜色", "--accent", "#3b82f6", "#3b82f6", "主题色：按钮、选中的标签"),
+    ("基础颜色", "--bg", "#f3f4f6", "#0e1116", "页面背景"),
+    ("基础颜色", "--card", "#ffffff", "#181b21", "组件卡片、弹窗背景"),
+    ("基础颜色", "--text", "#1f2328", "#e6e8eb", "文字"),
+    ("基础颜色", "--muted", "#5f6773", "#9ba3ae", "次要文字（说明、时间等）"),
+    ("基础颜色", "--border", "#e2e5e9", "#2b3039", "边框、分隔线"),
+    ("基础颜色", "--accent", "#2563eb", "#2f6fe0", "主题色：按钮、选中的标签"),
     ("基础颜色", "--accent-text", "#ffffff", None, "主题色上面的文字（按钮文字）"),
-    ("基础颜色", "--link", "var(--accent)", "#60a5fa", "链接"),
-    ("基础颜色", "--danger", "#dc2626", "#ef4444", "删除、错误"),
+    ("基础颜色", "--link", "var(--accent)", "#7aa9ff", "链接"),
+    ("基础颜色", "--danger", "#dc2626", "#e5484d", "删除、错误"),
     ("基础颜色", "--danger-text", "#ffffff", None, "红色按钮上的文字"),
-    ("基础颜色", "--ok", "#16a34a", "#22c55e", "成功、在线"),
-    ("基础颜色", "--warn", "#d97706", "#f59e0b", "警告、待审核"),
-    ("页面元素", "--topbar-bg", "var(--card)", None, "顶栏背景"),
+    ("基础颜色", "--ok", "#15803d", "#3fb950", "成功、在线"),
+    ("基础颜色", "--warn", "#b45309", "#e3a008", "警告、待审核"),
+    ("页面元素", "--topbar-bg", "color-mix(in srgb, var(--card) 85%, transparent)", None, "顶栏背景"),
     ("页面元素", "--input-bg", "var(--card)", "color-mix(in srgb, var(--card) 60%, var(--bg))", "输入框背景"),
     ("页面元素", "--input-text", "var(--text)", None, "输入框文字"),
     ("页面元素", "--input-border", "var(--border)", "color-mix(in srgb, var(--border) 85%, var(--text))", "输入框边框"),
     ("页面元素", "--inline-code-bg", "var(--bg)", None, "文字里的 `代码` 底色"),
-    ("页面元素", "--card-shadow", "none", None, "组件卡片的阴影，例如 0 2px 8px rgb(0 0 0 / .08)"),
-    ("页面元素", "--popup-shadow", "0 8px 24px rgb(0 0 0 / .18)", "0 8px 24px rgb(0 0 0 / .5)", "弹出菜单、浮层的阴影"),
+    ("页面元素", "--card-shadow", "0 1px 2px rgb(16 24 40 / .04), 0 1px 3px rgb(16 24 40 / .06)", "0 1px 2px rgb(0 0 0 / .4)", "组件卡片的阴影，例如 0 2px 8px rgb(0 0 0 / .08)"),
+    ("页面元素", "--popup-shadow", "0 12px 32px rgb(16 24 40 / .16)", "0 12px 32px rgb(0 0 0 / .55)", "弹出菜单、浮层的阴影"),
     ("页面元素", "--backdrop", "rgb(0 0 0 / .4)", "rgb(0 0 0 / .6)", "弹窗后面的遮罩"),
     ("页面元素", "--design-shade", "rgb(110 118 128 / .45)", "rgb(20 22 26 / .55)", "组件箱编辑时组件上的灰色蒙版"),
-    ("页面元素", "--grid-line", "rgb(59 130 246 / .25)", "rgb(96 165 250 / .3)", "组件箱的网格线"),
-    ("形状与字体", "--radius", "10px", None, "卡片和弹窗的圆角"),
+    ("页面元素", "--grid-line", "rgb(37 99 235 / .22)", "rgb(122 169 255 / .28)", "组件箱的网格线"),
+    ("形状与字体", "--radius", "12px", None, "卡片和弹窗的圆角"),
     ("形状与字体", "--button-radius", "8px", None, "按钮圆角"),
     ("形状与字体", "--input-radius", "8px", None, "输入框圆角"),
     ("形状与字体", "--gap", "16px", None, "大块之间的间距"),
@@ -72,7 +72,7 @@ VARIABLES: list[tuple[str, str, str, str | None, str]] = [
     ("排行榜与生日", "--birthday-banner-text", "#3b1f2b", None, "生日横幅的文字"),
     ("排行榜与生日", "--pin", "#b45309", "#fbbf24", "“置顶”标记的文字"),
     ("排行榜与生日", "--pin-border", "#f59e0b", "#d97706", "“置顶”标记的边框"),
-    ("图表", "--chart-1", "#3b82f6", "#60a5fa", "图表第 1 条曲线（服务器性能历史等）"),
+    ("图表", "--chart-1", "#2563eb", "#60a5fa", "图表第 1 条曲线（服务器性能历史等）"),
     ("图表", "--chart-2", "#f97316", "#fb923c", "第 2 条曲线"),
     ("图表", "--chart-3", "#16a34a", "#4ade80", "第 3 条曲线"),
     ("图表", "--chart-4", "#a855f7", "#c084fc", "第 4 条曲线"),

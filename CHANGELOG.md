@@ -1,5 +1,19 @@
 # Changelog
 
+## module_MCwebsite 2.12.0-beta.8 - 2026-12-26
+
+Pre-release (module only; shell stays 2.12.0-beta.20).
+
+- Built-in looks revision 4 (跟随系统 / 浅色 / 深色; slots loaded from them are offered the update): text colours reach a
+  4.5:1 contrast — accent #2563eb (white button text 5.2:1, was 3.7:1), 成功 #15803d and 警告 #b45309 on white (were
+  3.3:1 / 3.2:1), muted #5f6773; dark: accent #2f6fe0 (white text 4.7:1), danger #e5484d, deeper background #0e1116.
+  Cards get a light shadow and 12px corners, dialogs and popups a softer, larger shadow, the top bar is translucent
+  (blurred).
+- Interaction states in style.css: buttons, chips and tabs react to hover and press; keyboard focus shows an accent
+  outline; a focused input gets an accent border and ring; table rows highlight on hover; checkboxes use the accent;
+  placeholder, selection and scrollbar colours follow the look; no transitions with “reduce motion”.
+- 敏感操作记录 dialog: the delete controls are on their own line below the pager (the date field no longer stretches).
+
 ## 2.12.0-beta.20 - 2026-12-26
 
 Pre-release. Shell 2.12.0-beta.20, plugin code unchanged (Paper as 2.12.0-beta.16, proxy as 2.12.0-beta.4); no module
