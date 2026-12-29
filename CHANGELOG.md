@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.0-beta.21 - 2026-12-29
+
+Pre-release. Shell 2.12.0-beta.21, plugin code unchanged (Paper as 2.12.0-beta.16, proxy as 2.12.0-beta.4); no module
+changes. Brings the en / ja / de / zh-TW translations of the strings added by module_MCwebsite 2.12.0-beta.8 / beta.9
+(names and descriptions of the built-in looks 草地 海洋 纸张 高对比 下界 末地, the library help text).
+
 ## module_MCwebsite 2.12.0-beta.9 - 2026-12-26
 
 Pre-release (module only; shell stays 2.12.0-beta.20 — the translations of the new names come with the next shell).
