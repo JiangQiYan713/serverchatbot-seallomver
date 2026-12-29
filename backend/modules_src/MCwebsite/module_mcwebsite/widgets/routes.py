@@ -152,6 +152,8 @@ class WidgetRoutes:
         return {
             "id": server["serverId"], "name": server["displayName"], "found": bool(info.get("found")),
             "op": bool(info.get("op")), "groups": await self._luckperms_groups(server, session.name),
+            # plugin 2.12.0-beta.22: "luckperms" = OP through LuckPerms auto-op (not in ops.json while offline)
+            "opSource": "luckperms" if info.get("opSource") == "luckperms" else ("ops" if info.get("op") else None),
             "online": bool(info.get("online")), "world": info.get("world"),
             "firstPlayed": info.get("firstPlayed"), "lastPlayed": info.get("lastPlayed"),
             "matrixId": api.binding_for_player(server["serverId"], session.name) if api else None,

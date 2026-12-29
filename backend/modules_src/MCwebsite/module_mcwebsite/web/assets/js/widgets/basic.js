@@ -178,7 +178,11 @@ export function account(data) {
     const status = s.error ? "读取失败" : !s.found ? "没进过" : s.online ? `在线${s.world ? `（${s.world}）` : ""}` : `离线 · 最近 ${time(s.lastPlayed)}`;
     const section = el("details", { class: "server-block", open: data.servers.length === 1 || s.online || s.error ? "" : null },
       el("summary", {}, el("strong", { text: s.name }),
-        s.op ? el("span", { class: "badge op", title: "你在这台服务器的 ops.json 里", text: "OP" }) : null,
+        s.op && s.opSource === "luckperms" ? el("span", { class: "op-wrap" },
+          el("span", { class: "badge op lp", text: "OP",
+            title: "这台服务器用 LuckPerms 自动 OP：你的权限（或所属权限组）里有 luckperms.autoop，上线时给 OP、下线时撤回" }),
+          el("span", { class: "op-source", "aria-hidden": "true", text: "来自 LuckPerms" }))
+          : s.op ? el("span", { class: "badge op", title: "你在这台服务器的 ops.json 里", text: "OP" }) : null,
         el("span", { class: s.error ? "error small" : "muted small", text: status })));
     if (s.error) {
       section.append(el("p", { class: "error", text: s.error }));

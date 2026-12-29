@@ -1,5 +1,14 @@
 # Changelog
 
+## module_MCwebsite 2.12.0-beta.10 - 2026-12-29
+
+Pre-release (module only; the translations of the new text come with the next shell).
+
+- 账号信息: an OP given by LuckPerms auto-op (plugin 2.12.0-beta.22 answers `opSource: "luckperms"`) shows a dashed OP
+  badge; hovering the server's row (tapping it on phones) floats a small “来自 LuckPerms” note under the badge without
+  moving the row, and the badge's tooltip explains it (luckperms.autoop, OP on join, removed on quit). The widget's
+  data carries `opSource` (`ops` / `luckperms` / none). With older plugins nothing changes.
+
 ## 2.12.0-beta.22 - 2026-12-29
 
 Pre-release. Shell and plugin 2.12.0-beta.22 (Paper plugin code changed; proxy as 2.12.0-beta.4); no module changes.

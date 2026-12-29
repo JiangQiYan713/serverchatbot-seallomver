@@ -245,6 +245,18 @@ class WebsiteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("@steve:example.org", account["servers"][0]["matrixId"])
         # Configured placeholders plus XConomy's (installed), not Residence's.
         self.assertEqual({"等级", "余额"}, set(account["servers"][0]["placeholders"]))
+        self.assertIsNone(account["servers"][0]["opSource"])
+
+        # plugin 2.12.0-beta.22: OP through LuckPerms auto-op (not in ops.json while offline) is marked as such
+        base_request = self.minecraft.request
+
+        async def autoop(server_id, action, data, timeout=10):
+            result = await base_request(server_id, action, data, timeout)
+            return {**result, "op": True, "opSource": "luckperms"} if action == "web.player" else result
+        self.minecraft.request = autoop
+        _, account, _ = await self.call("GET", "/api/widget/account")
+        self.assertEqual((True, "luckperms"), (account["servers"][0]["op"], account["servers"][0]["opSource"]))
+        self.minecraft.request = base_request
 
         op = self.client()
         await self.login("opal", "pw-opal", session=op)

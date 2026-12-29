@@ -262,6 +262,13 @@ summary { cursor: pointer; }
   background: var(--bg); color: var(--muted); border: 1px solid var(--border);
 }
 .badge.op { color: var(--accent); border-color: var(--accent); }
+/* OP 来自 LuckPerms 自动 OP：虚线边框；悬停（手机上点一下）那一行时在 OP 下面浮出小字标注，不挤动这一行（2.12.0-beta.10） */
+.badge.op.lp { border-style: dashed; cursor: help; }
+.op-wrap { position: relative; display: inline-flex; }
+.op-source { display: none; position: absolute; top: calc(100% + 3px); left: 0; z-index: 2; white-space: nowrap;
+  font-size: 11px; line-height: 1.5; padding: 0 6px; color: var(--muted); background: var(--card);
+  border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--popup-shadow); pointer-events: none; }
+summary:hover .op-source, summary:focus-visible .op-source { display: block; }
 .badge.owner { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 
 main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; }
