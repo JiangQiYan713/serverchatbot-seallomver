@@ -96,7 +96,7 @@ public final class WebRequestHandler {
             case "web.password.change" -> async(requestId, () -> AuthMeAccess.changePassword(data));
             case "web.register.rules" -> async(requestId, () -> AuthMeRegister.rules(data));
             case "web.register" -> async(requestId, () -> AuthMeRegister.register(data));
-            case "web.player" -> sync(requestId, () -> players.player(data));
+            case "web.player" -> withAutoOp(data, autoOp -> sync(requestId, () -> players.player(data, autoOp)));
             case "web.overview" -> sync(requestId, players::overview);
             case "web.groups" -> async(requestId, () -> dev.serverchatbot.matrixbridge.web.player.LuckPermsGroups.of(
                     Bukkit.getPluginManager().getPlugin("LuckPerms") != null, data));
@@ -152,13 +152,27 @@ public final class WebRequestHandler {
 
     /** The asker's CoreProtect rights (and position, and the names to suggest) on the server thread, the CoreProtect
      * call off it. */
+    /**
+     * 2.12.0-beta.22: whether LuckPerms auto-op makes data.player an OP here (not in ops.json while
+     * offline), looked up off the server thread; then {@code next} runs. Straight on without LuckPerms.
+     */
+    private void withAutoOp(JsonObject data, java.util.function.Consumer<Boolean> next) {
+        if (!dev.serverchatbot.matrixbridge.web.player.LuckPermsOp.enabled()) {
+            next.accept(false);
+            return;
+        }
+        String name = Players.string(data, "player");
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> next.accept(
+                dev.serverchatbot.matrixbridge.web.player.LuckPermsOp.isAutoOp(name, plugin.getLogger())));
+    }
+
     private void coreprotect(String requestId, JsonObject data, boolean withPlayers, CoreProtectAction action) {
-        Bukkit.getScheduler().runTask(plugin, () -> {
+        withAutoOp(data, autoOp -> Bukkit.getScheduler().runTask(plugin, () -> {
             JsonObject rights;
             JsonObject position;
             JsonObject players;
             try {
-                rights = CoreProtectAccess.permissions(data);
+                rights = CoreProtectAccess.permissions(data, autoOp);
                 position = CoreProtectAccess.position(Players.string(data, "player"));
                 players = withPlayers ? CoreProtectAccess.players() : null;
             } catch (RuntimeException error) {
@@ -166,7 +180,7 @@ public final class WebRequestHandler {
                 return;
             }
             async(requestId, () -> action.run(rights, position, players));
-        });
+        }));
     }
 
     public interface Action {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.12.0-beta.22 - 2026-12-29
+
+Pre-release. Shell and plugin 2.12.0-beta.22 (Paper plugin code changed; proxy as 2.12.0-beta.4); no module changes.
+
+- LuckPerms auto-op: on servers where LuckPerms gives OP (`auto-op: true` in its config.yml; that also turns off
+  vanilla `/op`), a player is OP only while online — LuckPerms sets OP from the `luckperms.autoop` node when they join
+  and always removes it when they quit, so ops.json never lists them while offline and the website called them a
+  player of that server once they left. `web.player` now also answers OP when LuckPerms would make the player OP here:
+  the node in their cached LuckPerms permission data with this server's static contexts (same exact-key check as
+  LuckPerms; per-world grants are not seen), the user loaded from LuckPerms' storage off the server thread (at most 5
+  s). Such answers carry `opSource: "luckperms"`. The CoreProtect rights of an offline asker use the same check.
+  Without LuckPerms, or with `auto-op: false`, nothing changes.
+
 ## 2.12.0-beta.21 - 2026-12-29
 
 Pre-release. Shell 2.12.0-beta.21, plugin code unchanged (Paper as 2.12.0-beta.16, proxy as 2.12.0-beta.4); no module

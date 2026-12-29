@@ -22,6 +22,14 @@ public final class PlayerInfo {
     }
 
     public JsonObject player(JsonObject data) throws ReflectiveOperationException {
+        return player(data, false);
+    }
+
+    /**
+     * {@code autoOp}: LuckPerms auto-op makes the player an OP here when online (2.12.0-beta.22);
+     * LuckPerms takes OP away on quit, so ops.json alone would call them a player while offline.
+     */
+    public JsonObject player(JsonObject data, boolean autoOp) throws ReflectiveOperationException {
         String name = Players.name(data);
         OfflinePlayer player = Players.find(name);
         JsonObject result = new JsonObject();
@@ -29,8 +37,11 @@ public final class PlayerInfo {
             // Never joined, but ops.json may still list the name.
             result.addProperty("found", false);
             result.addProperty("name", name);
-            result.addProperty("op", Bukkit.getOperators().stream()
+            result.addProperty("op", autoOp || Bukkit.getOperators().stream()
                     .anyMatch(op -> op.getName() != null && op.getName().equalsIgnoreCase(name)));
+            if (autoOp) {
+                result.addProperty("opSource", "luckperms");
+            }
             return result;
         }
         result.addProperty("found", true);
@@ -39,7 +50,11 @@ public final class PlayerInfo {
         // Version 3 = derived from the name (offline-mode account), 4 = Mojang account.
         result.addProperty("offlineAccount", player.getUniqueId().version() == 3);
         result.addProperty("online", player.isOnline());
-        result.addProperty("op", Players.isOp(player));
+        boolean listed = Players.isOp(player);
+        result.addProperty("op", listed || autoOp);
+        if (autoOp && !listed) {
+            result.addProperty("opSource", "luckperms");   // auto-op: not in ops.json while offline
+        }
         result.addProperty("firstPlayed", player.getFirstPlayed());
         result.addProperty("lastPlayed", player.getLastPlayed());
         Player online = player.getPlayer();

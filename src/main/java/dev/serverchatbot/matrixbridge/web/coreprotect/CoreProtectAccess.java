@@ -50,6 +50,11 @@ public final class CoreProtectAccess {
 
     /** What the asker may do here: {lookup, rollback, restore}. */
     public static JsonObject permissions(JsonObject data) {
+        return permissions(data, false);
+    }
+
+    /** {@code autoOp}: LuckPerms makes the (offline) asker an OP here (2.12.0-beta.22). */
+    public static JsonObject permissions(JsonObject data, boolean autoOp) {
         JsonObject result = new JsonObject();
         boolean owner = data.has("owner") && data.get("owner").getAsBoolean();
         String name = Players.string(data, "player");
@@ -57,7 +62,7 @@ public final class CoreProtectAccess {
         boolean op = false;
         if (online == null && !owner && !name.isBlank()) {
             OfflinePlayer offline = Players.find(name);
-            op = Players.isOp(offline);
+            op = autoOp || (offline != null && Players.isOp(offline));
         }
         for (String node : new String[]{"lookup", "rollback", "restore"}) {
             boolean allowed = owner || (online != null ? online.hasPermission("coreprotect." + node) : op);

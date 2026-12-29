@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.serverchatbot"
-version = "2.12.0-beta.21"
+version = "2.12.0-beta.22"
 
 repositories {
     mavenCentral()
@@ -44,7 +44,7 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
     // Only touched by web.SkinsRestorerSkins, which is loaded when SkinsRestorer is enabled.
     compileOnly("net.skinsrestorer:skinsrestorer-api:15.9.0")
-    // Only touched by web.player.LuckPermsGroups, when LuckPerms is installed (Paper and the proxy).
+    // Only touched by web.player.LuckPermsGroups / LuckPermsOp, when LuckPerms is installed (Paper and the proxy).
     compileOnly("net.luckperms:api:5.4")
     // Only touched by web.perf.WindowsCores, on Windows: the Minecraft server ships JNA (1.21.1: 5.14.0,
     // 26.x: 5.19.1-mojang), so the plugin does not bundle it.
