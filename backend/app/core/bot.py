@@ -26,12 +26,13 @@ from .commands import LOGGER
 from .console import ConsoleBridge
 from .host import LoadedModule, ModuleHost
 from .layout import Layout
+from .matrixlink import MatrixLink
 from .messages import MatrixMessages
 from .rooms import MatrixSession
 from .watch import UpdateWatch
 
 
-class BotCore(ModuleHost, UpdateWatch, MatrixSession, MatrixMessages, ShellCommands, ConsoleBridge):
+class BotCore(ModuleHost, UpdateWatch, MatrixLink, MatrixSession, MatrixMessages, ShellCommands, ConsoleBridge):
     def __init__(
         self,
         settings: Settings,
@@ -51,6 +52,7 @@ class BotCore(ModuleHost, UpdateWatch, MatrixSession, MatrixMessages, ShellComma
         self.room_references: dict[str, str] = {}
         self.background_tasks: set[asyncio.Task[Any]] = set()
         self.shutting_down = False
+        self._init_matrix_link()
         self.modules: list[LoadedModule] = []
         self.module_problems: list[str] = []
         self.disabled_modules: list[dict[str, str]] = []
@@ -113,15 +115,14 @@ class BotCore(ModuleHost, UpdateWatch, MatrixSession, MatrixMessages, ShellComma
                 except Exception:
                     LOGGER.exception("首次线路检测失败，使用直连")
                 self.route_monitor.start()
-            await self._authenticate_matrix()
             if self.settings.update_check_enabled:
                 self.spawn(self._update_watch_loop())
             if self.settings.module_update_check_enabled:
                 self.spawn(self._module_update_loop())
-            sync_token = await self._prepare_sync()
-            await self._join_main_room()
-            self._register_callbacks()
+            # 2.12.0-beta.23: modules and the WebSocket port no longer wait for Matrix; the
+            # connection is made (and retried after 1, 2, 4, 8 … minutes) in the background.
             await self._start_modules()
+            matrix = self.spawn(self._matrix_loop())
             if self.ws_routes:
                 LOGGER.info(
                     "监听 %s:%d，WebSocket 路径：%s",
@@ -138,10 +139,10 @@ class BotCore(ModuleHost, UpdateWatch, MatrixSession, MatrixMessages, ShellComma
                     ping_interval=20,
                     ping_timeout=20,
                 ):
-                    await self._sync_forever(sync_token)
+                    await matrix
             else:
                 LOGGER.info("没有模块注册 WebSocket 路径，不开启监听端口。")
-                await self._sync_forever(sync_token)
+                await matrix
         finally:
             self.shutting_down = True
             await self._stop_modules()

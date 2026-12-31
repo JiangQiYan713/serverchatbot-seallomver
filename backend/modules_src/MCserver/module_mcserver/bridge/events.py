@@ -135,7 +135,16 @@ class PlayerEvents:
             )
         # Reusing the Minecraft envelope ID as Matrix transaction ID makes a
         # retry idempotent at the homeserver as well as in our SQLite ledger.
-        if server.relay_group == self.context.relay_group:
+        matrix_down = getattr(self.context, "matrix_connected", True) is False
+        if matrix_down:
+            # shell 2.12.0-beta.23+: Matrix is being retried; the event is not sent there (like
+            # while the bot is offline), but the other game servers still get the chat.
+            if not getattr(self, "_matrix_down_noted", False):
+                self._matrix_down_noted = True
+                LOGGER.warning("Matrix 未连接：游戏里的消息暂不转发到 Matrix（跨服转发照常），连接恢复后继续。")
+        elif getattr(self, "_matrix_down_noted", False):
+            self._matrix_down_noted = False
+        if server.relay_group == self.context.relay_group and not matrix_down:
             await self._send_room_content(
                 content,
                 transaction_id=message_id,

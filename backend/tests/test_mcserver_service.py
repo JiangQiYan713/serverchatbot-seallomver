@@ -121,6 +121,29 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         # Other Minecraft servers still get the player's own text.
         self.assertEqual("@Steve hi", survival_socket.sent[0]["payload"]["body"])
 
+    async def test_chat_still_crosses_servers_while_matrix_is_down(self) -> None:
+        # shell 2.12.0-beta.23: Matrix is being retried; the other game servers still get the chat
+        if not hasattr(self.service.core, "matrix_ready"):
+            return   # shell before 2.12.0-beta.23 (no skipTest: a skipped test keeps its open databases alive)
+        survival_socket = FakeWebSocket()
+        self.service.servers = {"vanilla": FakeWebSocket(), "survival": survival_socket}
+        self.service.core.matrix_ready.clear()
+        with self.assertLogs("matrix_bridge", "WARNING") as logs:
+            for number in range(2):
+                await self.service._forward_player_event(
+                    self.service.database.get_server("vanilla"), "player_chat",
+                    {"playerName": "Alex", "message": {"plain": f"hi {number}"}}, f"down-{number}",
+                )
+        self.assertEqual([], self.fake_matrix.sent)
+        self.assertEqual(["hi 0", "hi 1"], [m["payload"]["body"] for m in survival_socket.sent])
+        self.assertEqual(1, sum("Matrix 未连接" in line for line in logs.output))   # said once per outage
+        self.service.core.matrix_ready.set()
+        await self.service._forward_player_event(
+            self.service.database.get_server("vanilla"), "player_chat",
+            {"playerName": "Alex", "message": {"plain": "back"}}, "up-1",
+        )
+        self.assertEqual(1, len(self.fake_matrix.sent))
+
     async def test_chat_uses_stable_id_mentions_and_relays_without_loop(self) -> None:
         self.service.database.save_binding(
             "@alice:example.org",

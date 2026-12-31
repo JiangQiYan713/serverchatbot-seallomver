@@ -14,7 +14,8 @@ RESTART_SIGNAL = "\x00restart"
 
 SHELL_HELP = [
     "stop  停止机器人",
-    "status  状态（后台、模块、已连接服务器与插件版本）",
+    "status  状态（后台、Matrix 连接、模块、已连接服务器与插件版本）",
+    "matrix retry  Matrix 未连接、正在等待重试时立即重试",
     "reload  重新读取配置并重新加载全部模块（不重启进程、不重装依赖）",
     "module  查看已加载模块和未能加载的原因",
     "module check  检查 GitHub 上各模块的新版本和可安装的模块",

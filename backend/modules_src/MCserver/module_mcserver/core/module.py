@@ -127,11 +127,16 @@ class MinecraftModule(ServerConsole, RelayGroups, ProxyNetwork, PluginConnection
     async def start(self) -> None:
         # The avatar manager was created before login; give it the live client.
         self.avatar_manager.matrix_client = self.context.matrix_client
-        await self._join_event_rooms()
         if self.settings.update_check_enabled:
             self._spawn(self._plugin_version_loop())
-        if self._avatar_emotes_enabled():
-            await self.avatar_manager.start()
+        if hasattr(self.context, "wait_matrix"):
+            # shell 2.12.0-beta.23+: modules start before Matrix is connected (and keep running
+            # while it is retried); the Matrix side waits for the connection.
+            self._spawn(self._start_matrix_side())
+        else:
+            await self._join_event_rooms()
+            if self._avatar_emotes_enabled():
+                await self.avatar_manager.start()
         if self.settings.reconnect_guard_enabled:
             self.database.expire_reconnect_mutes(self.settings.reconnect_guard_quiet_seconds)
             self.reconnect_guard_task = asyncio.create_task(
@@ -161,6 +166,19 @@ class MinecraftModule(ServerConsole, RelayGroups, ProxyNetwork, PluginConnection
                 pass
         self.servers.clear()
         self.database.close()
+
+    async def _start_matrix_side(self) -> None:
+        """Event rooms, the plugins' own room settings and player avatars, once Matrix is connected."""
+        await self.context.wait_matrix()
+        await self._join_event_rooms()
+        for server_id, payload in list(self.server_hello.items()):
+            if server_id in self.servers:
+                try:
+                    await self._apply_room_overrides(server_id, payload)
+                except Exception:
+                    LOGGER.exception("服务器 %s 的房间设置应用失败", server_id)
+        if self._avatar_emotes_enabled():
+            await self.avatar_manager.start()
 
     async def _join_event_rooms(self) -> None:
         for kind, reference in self.settings.rooms.items():

@@ -13,6 +13,9 @@ from nio import (
 
 from .commands import LOGGER, MEDIA_LABELS
 
+# errcodes that mean the saved access token is gone (anything else: the server is in trouble)
+TOKEN_INVALID = {"M_UNKNOWN_TOKEN", "M_MISSING_TOKEN", "M_FORBIDDEN"}
+
 
 class MatrixSession:
     """Matrix login, main room, room aliases, sync start and callbacks."""
@@ -28,6 +31,10 @@ class MatrixSession:
             if isinstance(whoami, WhoamiResponse) and whoami.user_id == self.settings.matrix_id:
                 LOGGER.info("已恢复 Matrix 登录会话，设备 ID: %s", saved_device or "unknown")
                 return
+            if not isinstance(whoami, WhoamiResponse) and getattr(whoami, "status_code", None) not in TOKEN_INVALID:
+                # 2.12.0-beta.23: the homeserver (or a proxy in front of it) failed; the token may be
+                # fine, so keep it and let the connection loop retry later.
+                raise RuntimeError(f"无法验证保存的 Matrix 登录会话（服务器错误，登录会话保留）: {whoami}")
             LOGGER.warning("保存的 Matrix access token 已失效，将重新登录")
             self.database.delete_setting("matrix_access_token")
             self.database.delete_setting("matrix_device_id")
@@ -62,6 +69,10 @@ class MatrixSession:
         cached = self.room_references.get(reference)
         if cached is not None:
             return cached
+        if not self.matrix_ready.is_set() and self.matrix_state["state"] != "connecting":
+            # 2.12.0-beta.23: not connected (waiting to retry): answer at once instead of hanging
+            LOGGER.warning("Matrix 未连接，暂时无法加入房间 %s", reference)
+            return None
         joined = getattr(self.matrix_client, "rooms", {})
         room_id = reference if reference.startswith("!") else None
         if reference.startswith("#"):

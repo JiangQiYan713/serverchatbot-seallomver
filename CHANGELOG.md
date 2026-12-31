@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.12.0-beta.23 + module_MCserver 1.11.0-beta.1 - 2026-12-31
+
+Pre-release. Shell 2.12.0-beta.23 (plugin code unchanged: Paper as 2.12.0-beta.22, proxy as 2.12.0-beta.4) and
+module_MCserver 1.11.0-beta.1.
+
+- The backend no longer exits (or hangs before starting the modules) when Matrix cannot be reached or refuses the login.
+  Modules and the WebSocket port start first; the Matrix connection runs in the background and a failed attempt is
+  retried after 1, 2, 4, 8, 16 … minutes (doubling, at most once a day; back to 1 minute once connected). During an
+  attempt a network error fails at once instead of nio's endless retries; once connected, nio's own retrying keeps the
+  sync loop alive as before. A server error on the saved session (e.g. 502 from a proxy) keeps the access token
+  instead of deleting it; only an invalid token (`M_UNKNOWN_TOKEN` …) triggers a new password login.
+- Console: `status` shows the Matrix state (connected / failures, next retry, reason); `matrix retry` retries at once.
+- While not connected, sending to Matrix raises at once and `ensure_room` answers None (no hanging callers).
+  Module API: `context.matrix_connected`, `await context.wait_matrix()`.
+- module_MCserver 1.11.0-beta.1 (with shell 2.12.0-beta.23+; older shells behave as before): event rooms, the plugins'
+  own room settings and player avatars wait for the Matrix connection; while Matrix is down, game chat still crosses
+  to the other game servers (not to Matrix; one warning per outage instead of an error per message).
+
 ## module_MCwebsite 2.12.0-beta.10 - 2026-12-29
 
 Pre-release (module only; the translations of the new text come with the next shell).

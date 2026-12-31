@@ -211,6 +211,17 @@ class ModuleContext:
         return self._core.matrix_client
 
     @property
+    def matrix_connected(self) -> bool:
+        """2.12.0-beta.23+: logged in and syncing. The shell starts modules before Matrix is
+        connected and retries a failed connection after 1, 2, 4, 8 … minutes; while it is not
+        connected, sending raises at once and ``ensure_room`` answers None."""
+        return self._core.matrix_ready.is_set()
+
+    async def wait_matrix(self) -> None:
+        """2.12.0-beta.23+: waits until Matrix is connected (at once when it already is)."""
+        await self._core.matrix_ready.wait()
+
+    @property
     def bot_user_id(self) -> str:
         return self._core.settings.matrix_id
 

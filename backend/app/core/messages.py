@@ -109,6 +109,9 @@ class MatrixMessages:
                 "is_falling_back": True,
                 "m.in_reply_to": {"event_id": reply_event_id or root_event_id},
             }
+        if not self.matrix_ready.is_set():
+            # 2.12.0-beta.23: fail at once while Matrix is down instead of hanging in nio's retries
+            raise RuntimeError("Matrix 未连接，消息未发送")
         response = await self.matrix_client.room_send(
             room_id=room_id or self.main_room_id,
             message_type="m.room.message",

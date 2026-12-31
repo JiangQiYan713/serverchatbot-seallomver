@@ -153,6 +153,9 @@ class ServerStartup:
             for key, value in pushed.items():
                 raw[str(key).replace("-", "_")] = value
         overrides: dict[str, str] = {}
+        if raw and getattr(self.context, "matrix_connected", True) is False:
+            # shell 2.12.0-beta.23+: Matrix not connected yet; applied again once it is
+            raw = {}
         if raw:
             for kind in ROOM_KINDS:
                 value = raw.get(kind)

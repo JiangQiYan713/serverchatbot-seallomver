@@ -890,7 +890,8 @@ MCserver 管理员命令：`#server list｜info｜rename｜port｜group｜enable
 | 输入 | 作用 |
 |---|---|
 | `stop`（或 `end` / `exit`） | 正常关闭 |
-| `status` | 版本、配置布局、模块、已连接的服务器及其插件版本 |
+| `status` | 版本、配置布局、Matrix 连接、模块、已连接的服务器及其插件版本 |
+| `matrix retry` | Matrix 未连接、正在等待重试时立即重试 |
 | `reload` | 重新读取配置并重新加载全部模块（不重启进程、不重装依赖；配置有误时保持原状） |
 | `module` | 已加载 / 未能加载的模块及原因 |
 | `module check` / `module update <模块名>\|all` / `module install <模块名>` | 检查 / 更新 / 安装模块（完成后自动 reload） |
@@ -967,6 +968,7 @@ src/bungee/java/dev/serverchatbot/matrixbridge/proxy/   BungeeCord / Waterfall �
 - 后端默认只监听 `127.0.0.1`。跨机器部署时使用 `wss://` 反向代理，详见[跨 VPS 部署指南](docs/跨VPS与多服务端部署指南.md)。
 - 每台服务器独立 token，后端只保存 SHA-256 哈希；token 只在游戏控制台与后端隐藏输入之间传递。
 - 管理命令需同时满足：已登记为管理员，且房间权限等级 ≥ `admin_power_level`。
+- 连不上 Matrix（服务器宕机、网络不通、登录被拒等）时后台不会退出：网页、游戏服务器连接、跨服聊天等模块照常运行，Matrix 在 1、2、4、8、16 …… 分钟后重试（每次翻倍，最长一天一次；连上后重新从 1 分钟算起），`status` 显示下次重试时间，`matrix retry` 立即重试。未连接期间游戏里的消息不转发到 Matrix。需要外壳 2.12.0-beta.23 和 module_MCserver 1.11.0-beta.1 或更新。
 - 消息至少送达一次，双方按消息 ID 去重。插件未确认的消息只保存在内存中，MC 进程崩溃会丢失尚未确认的事件。
 - 双向富文本都只允许一小组安全标签，Matrix 用户无法向游戏注入点击命令或链接。
 

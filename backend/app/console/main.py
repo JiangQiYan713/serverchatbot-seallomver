@@ -90,6 +90,9 @@ async def _session(
         if command == "status":
             for line in core.status_lines():
                 LOGGER.info("%s", line)
+        elif command == "matrix retry":
+            if not core.retry_matrix_now():
+                LOGGER.info("%s", core.matrix_status_line())
         elif command == "module":
             for line in core.module_summary_lines():
                 LOGGER.info("%s", line)

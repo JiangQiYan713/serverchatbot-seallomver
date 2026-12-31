@@ -25,6 +25,8 @@ def build_core(settings, root: Path, module_dir: Path = MODULES_SRC) -> BotCore:
     try:
         layout = Layout(root, False, root / "config.yml")
         core = BotCore(settings, layout)
+        if hasattr(core, "matrix_ready"):   # tests fake the Matrix client: connected (shell 2.12.0-beta.23+)
+            core.matrix_ready.set()
         core.load_modules()
     finally:
         os.environ.pop("MATRIX_BRIDGE_MODULE_DIR", None)

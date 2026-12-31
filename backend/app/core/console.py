@@ -12,6 +12,7 @@ class ConsoleBridge:
 
     def status_lines(self) -> list[str]:
         lines = [f"后台 {__version__}；{self.layout.describe()}"]
+        lines.append(self.matrix_status_line())
         running = [m for m in self.modules if m.state == "running"]
         lines.append(
             f"模块 {len(running)}/{len(self.modules)} 运行中："
